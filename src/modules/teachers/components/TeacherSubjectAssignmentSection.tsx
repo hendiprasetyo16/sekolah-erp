@@ -1,15 +1,25 @@
+// src/modules/teachers/components/TeacherSubjectAssignmentSection.tsx
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
     AlertCircle,
+    ArrowDown,
+    ArrowUp,
+    ArrowUpDown,
     BookOpen,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    ChevronsDownUp,
+    ChevronsUpDown,
     Clock,
     Edit3,
     Loader2,
     Plus,
     RefreshCw,
     Search,
+    ShieldAlert,
     Trash2,
     Users,
     X,
@@ -41,6 +51,7 @@ export interface TeacherSubjectAssignmentSectionProps {
 }
 
 type ViewMode = 'by-teacher' | 'table';
+type SortDirection = 'asc' | 'desc' | null;
 
 interface TeacherWorkloadGroup {
     teacherId: string;
@@ -53,6 +64,240 @@ interface TeacherWorkloadGroup {
 }
 
 const ALL_VALUE = '__ALL__';
+const DELETE_ALL_CONFIRM_WORD = 'HAPUS';
+const PAGE_SIZE_OPTIONS = [5, 10, 20, 50, 100] as const;
+
+const isHomeroomTeacherPosition = (position?: string | null): boolean => {
+    if (!position) return false;
+    return position.toLowerCase().includes('guru kelas');
+};
+
+function buildPageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+    if (totalPages <= 7) {
+        return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+
+    const pages: Array<number | 'ellipsis'> = [1];
+    const windowStart = Math.max(2, currentPage - 1);
+    const windowEnd = Math.min(totalPages - 1, currentPage + 1);
+
+    if (windowStart > 2) {
+        pages.push('ellipsis');
+    }
+
+    for (let p = windowStart; p <= windowEnd; p += 1) {
+        pages.push(p);
+    }
+
+    if (windowEnd < totalPages - 1) {
+        pages.push('ellipsis');
+    }
+
+    pages.push(totalPages);
+    return pages;
+}
+
+async function deleteAssignmentsInBatches(ids: string[], schoolId: string) {
+    const uniqueIds = Array.from(new Set(ids));
+    const chunkSize = 5;
+    let deletedCount = 0;
+    let failedCount = 0;
+
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize);
+        const results = await Promise.allSettled(
+            chunk.map((id) => teacherService.deleteSubjectAssignment(id, schoolId))
+        );
+        for (const result of results) {
+            if (result.status === 'fulfilled') {
+                deletedCount += 1;
+            } else {
+                failedCount += 1;
+            }
+        }
+    }
+
+    return { deletedCount, failedCount };
+}
+
+interface PaginationBarProps {
+    currentPage: number;
+    totalPages: number;
+    pageSize: number;
+    totalItems: number;
+    itemLabel: string;
+    isId: boolean;
+    onPageChange: (page: number) => void;
+    onPageSizeChange: (size: number) => void;
+}
+
+function PaginationBar({
+    currentPage,
+    totalPages,
+    pageSize,
+    totalItems,
+    itemLabel,
+    isId,
+    onPageChange,
+    onPageSizeChange,
+}: PaginationBarProps) {
+    const [jumpPageInput, setJumpPageInput] = useState(String(currentPage));
+
+    useEffect(() => {
+        setJumpPageInput(String(currentPage));
+    }, [currentPage]);
+
+    if (totalItems === 0) return null;
+
+    const startItem = (currentPage - 1) * pageSize + 1;
+    const endItem = Math.min(totalItems, currentPage * pageSize);
+    const pageTokens = buildPageNumbers(currentPage, totalPages);
+
+    const handleJumpSubmit = (e: FormEvent) => {
+        e.preventDefault();
+        const parsed = Math.trunc(Number(jumpPageInput));
+        if (!Number.isFinite(parsed) || parsed < 1) {
+            setJumpPageInput(String(currentPage));
+            return;
+        }
+        const clamped = Math.max(1, Math.min(totalPages, parsed));
+        onPageChange(clamped);
+        setJumpPageInput(String(clamped));
+    };
+
+    return (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs shadow-sm lg:flex-row lg:items-center lg:justify-between">
+            {/* Left: Item counter & Page size selector */}
+            <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+                <span>
+                    {isId ? (
+                        <>
+                            Menampilkan{' '}
+                            <strong className="font-semibold text-foreground">
+                                {startItem}–{endItem}
+                            </strong>{' '}
+                            dari{' '}
+                            <strong className="font-semibold text-foreground">
+                                {totalItems}
+                            </strong>{' '}
+                            {itemLabel}
+                        </>
+                    ) : (
+                        <>
+                            Showing{' '}
+                            <strong className="font-semibold text-foreground">
+                                {startItem}–{endItem}
+                            </strong>{' '}
+                            of{' '}
+                            <strong className="font-semibold text-foreground">
+                                {totalItems}
+                            </strong>{' '}
+                            {itemLabel}
+                        </>
+                    )}
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                    <span>{isId ? 'Per halaman:' : 'Per page:'}</span>
+                    <select
+                        aria-label={isId ? 'Jumlah data per halaman' : 'Items per page'}
+                        value={pageSize}
+                        onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                        className="h-8 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus:border-emerald-600 focus:outline-none"
+                    >
+                        {PAGE_SIZE_OPTIONS.map((size) => (
+                            <option key={size} value={size}>
+                                {size}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+
+            {/* Right: Prev, Page Numbers, Next, and Manual Page Input */}
+            <div className="flex flex-wrap items-center gap-2">
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+                    disabled={currentPage <= 1}
+                    className="h-8 px-2.5 text-xs"
+                >
+                    <ChevronLeft className="mr-1 h-3.5 w-3.5" />
+                    {isId ? 'Sebelumnya' : 'Previous'}
+                </Button>
+
+                <div className="flex flex-wrap items-center gap-1">
+                    {pageTokens.map((token, index) =>
+                        token === 'ellipsis' ? (
+                            <span
+                                key={`ellipsis-${index}`}
+                                className="px-1.5 text-muted-foreground select-none"
+                            >
+                                ...
+                            </span>
+                        ) : (
+                            <button
+                                key={token}
+                                type="button"
+                                onClick={() => onPageChange(token)}
+                                aria-current={token === currentPage ? 'page' : undefined}
+                                className={`h-8 min-w-8 rounded-md px-2 text-xs font-medium transition ${token === currentPage
+                                    ? 'bg-emerald-600 text-white shadow-sm'
+                                    : 'border border-border bg-background text-foreground hover:bg-muted'
+                                    }`}
+                            >
+                                {token}
+                            </button>
+                        )
+                    )}
+                </div>
+
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+                    disabled={currentPage >= totalPages}
+                    className="h-8 px-2.5 text-xs"
+                >
+                    {isId ? 'Selanjutnya' : 'Next'}
+                    <ChevronRight className="ml-1 h-3.5 w-3.5" />
+                </Button>
+
+                <form
+                    onSubmit={handleJumpSubmit}
+                    className="ml-1 flex items-center gap-1.5 border-l border-border pl-2.5"
+                >
+                    <label
+                        htmlFor={`jump-page-${itemLabel}`}
+                        className="whitespace-nowrap text-muted-foreground"
+                    >
+                        {isId ? 'Hal:' : 'Page:'}
+                    </label>
+                    <Input
+                        id={`jump-page-${itemLabel}`}
+                        type="number"
+                        min={1}
+                        max={totalPages}
+                        value={jumpPageInput}
+                        onChange={(e) => setJumpPageInput(e.target.value)}
+                        className="h-8 w-16 px-2 text-center text-xs"
+                    />
+                    <Button
+                        type="submit"
+                        variant="secondary"
+                        size="sm"
+                        className="h-8 px-2.5 text-xs"
+                    >
+                        {isId ? 'Buka' : 'Go'}
+                    </Button>
+                </form>
+            </div>
+        </div>
+    );
+}
 
 export function TeacherSubjectAssignmentSection({
     schoolId: propSchoolId,
@@ -72,17 +317,41 @@ export function TeacherSubjectAssignmentSection({
         [propSchoolId, school?.id, currentUser?.schoolId]
     );
 
+    const isSuperAdmin = useMemo(() => {
+        const normalizedRole = String(currentUser?.role ?? '')
+            .trim()
+            .toLowerCase()
+            .replace(/[\s-]+/g, '_');
+        return normalizedRole === 'super_admin';
+    }, [currentUser?.role]);
+
     const canCreate = !readOnly && hasPermission('teachers', 'create');
     const canUpdate = !readOnly && hasPermission('teachers', 'update');
-    const canDelete = !readOnly && hasPermission('teachers', 'delete');
+    const canDelete = !readOnly && (hasPermission('teachers', 'delete') || isSuperAdmin);
 
-    // Filter & view state
+    // Filter, sort & view state
     const [selectedYearId, setSelectedYearId] = useState<string>('');
     const [viewMode, setViewMode] = useState<ViewMode>('by-teacher');
     const [searchQuery, setSearchQuery] = useState('');
     const [filterTeacherId, setFilterTeacherId] = useState<string>(ALL_VALUE);
     const [filterSubjectId, setFilterSubjectId] = useState<string>(ALL_VALUE);
     const [filterClassId, setFilterClassId] = useState<string>(ALL_VALUE);
+    const [nameSortDirection, setNameSortDirection] = useState<SortDirection>(null);
+
+    // Collapsible state for Rekap per Guru
+    const [collapsedTeacherIds, setCollapsedTeacherIds] = useState<Set<string>>(
+        () => new Set()
+    );
+
+    // Pagination state
+    const [currentPage, setCurrentPage] = useState<number>(1);
+    const [pageSize, setPageSize] = useState<number>(10);
+
+    // Multi-select & bulk delete state (shared across both By Teacher & Detailed Table views)
+    const [selectedAssignmentIds, setSelectedAssignmentIds] = useState<string[]>([]);
+    const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+    const [isDeleteAllOpen, setIsDeleteAllOpen] = useState(false);
+    const [deleteAllConfirmText, setDeleteAllConfirmText] = useState('');
 
     // Create modal state
     const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -101,17 +370,34 @@ export function TeacherSubjectAssignmentSection({
     const [editNotes, setEditNotes] = useState('');
     const [editError, setEditError] = useState<string | null>(null);
 
-    // Delete confirmation state
+    // Single delete confirmation state
     const [deletingItem, setDeletingItem] = useState<TeacherSubjectAssignmentItem | null>(null);
 
-    // Reset filter & tahun ajaran terpilih saat sekolah aktif berpindah
+    // Reset filter, pilihan & tahun ajaran saat sekolah aktif berpindah
     useEffect(() => {
         setSelectedYearId('');
         setSearchQuery('');
         setFilterTeacherId(ALL_VALUE);
         setFilterSubjectId(ALL_VALUE);
         setFilterClassId(ALL_VALUE);
+        setNameSortDirection(null);
+        setSelectedAssignmentIds([]);
+        setCollapsedTeacherIds(new Set());
+        setCurrentPage(1);
     }, [activeSchoolId]);
+
+    // Reset ke halaman 1 setiap kali filter, mode tampilan, urutan, atau ukuran halaman berubah
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [
+        searchQuery,
+        filterTeacherId,
+        filterSubjectId,
+        filterClassId,
+        viewMode,
+        nameSortDirection,
+        pageSize,
+    ]);
 
     // 1. Fetch dropdown options (academic years, teachers, subjects, classes)
     const optionsQuery = useQuery({
@@ -151,6 +437,21 @@ export function TeacherSubjectAssignmentSection({
     const classes = optionsQuery.data?.classes ?? [];
     const assignments = assignmentsQuery.data ?? [];
 
+    const activeYearObj = useMemo(
+        () => academicYears.find((yr) => yr.id === effectiveYearId),
+        [academicYears, effectiveYearId]
+    );
+
+    // Bersihkan ID terpilih yang sudah tidak ada di daftar assignments
+    useEffect(() => {
+        if (selectedAssignmentIds.length === 0) return;
+        const validIds = new Set(assignments.map((item) => item.id));
+        setSelectedAssignmentIds((prev) => {
+            const next = prev.filter((id) => validIds.has(id));
+            return next.length === prev.length ? prev : next;
+        });
+    }, [assignments, selectedAssignmentIds.length]);
+
     // Total JP per teacher across the entire selected academic year
     const teacherHoursMap = useMemo(() => {
         const map = new Map<string, number>();
@@ -160,7 +461,7 @@ export function TeacherSubjectAssignmentSection({
         return map;
     }, [assignments]);
 
-    // Precompute homeroom classes per teacher ID (O(M))
+    // Precompute homeroom class names per teacher ID (O(M))
     const homeroomsByTeacherMap = useMemo(() => {
         const map = new Map<string, string[]>();
         for (const cls of classes) {
@@ -171,6 +472,23 @@ export function TeacherSubjectAssignmentSection({
         }
         return map;
     }, [classes]);
+
+    // Precompute homeroom class IDs per teacher ID for auto-selection in modal
+    const homeroomClassIdsByTeacherMap = useMemo(() => {
+        const map = new Map<string, string[]>();
+        for (const cls of classes) {
+            if (!cls.homeroomTeacherId) continue;
+            const existing = map.get(cls.homeroomTeacherId) ?? [];
+            existing.push(cls.id);
+            map.set(cls.homeroomTeacherId, existing);
+        }
+        return map;
+    }, [classes]);
+
+    const selectedTeacherHomeroomIds = useMemo(
+        () => (formTeacherId ? (homeroomClassIdsByTeacherMap.get(formTeacherId) ?? []) : []),
+        [formTeacherId, homeroomClassIdsByTeacherMap]
+    );
 
     // Filtered assignments
     const filteredAssignments = useMemo(() => {
@@ -198,6 +516,27 @@ export function TeacherSubjectAssignmentSection({
         });
     }, [assignments, filterTeacherId, filterSubjectId, filterClassId, searchQuery]);
 
+    // Sorted assignments for Detailed Table view
+    const sortedTableAssignments = useMemo(() => {
+        if (!nameSortDirection) return filteredAssignments;
+        const factor = nameSortDirection === 'asc' ? 1 : -1;
+        return [...filteredAssignments].sort((a, b) => {
+            const nameCmp = a.teacherName.localeCompare(b.teacherName, 'id', {
+                sensitivity: 'base',
+            });
+            if (nameCmp !== 0) return nameCmp * factor;
+
+            const subjectCmp = a.subjectName.localeCompare(b.subjectName, 'id', {
+                sensitivity: 'base',
+            });
+            if (subjectCmp !== 0) return subjectCmp;
+
+            return a.className.localeCompare(b.className, 'id', {
+                sensitivity: 'base',
+            });
+        });
+    }, [filteredAssignments, nameSortDirection]);
+
     // Grouped by teacher
     const groupedByTeacher = useMemo<TeacherWorkloadGroup[]>(() => {
         const groups = new Map<string, TeacherWorkloadGroup>();
@@ -223,6 +562,127 @@ export function TeacherSubjectAssignmentSection({
             a.teacherName.localeCompare(b.teacherName, 'id')
         );
     }, [filteredAssignments, homeroomsByTeacherMap, teacherHoursMap]);
+
+    // Pagination calculation per active view mode
+    const totalPaginatedItems =
+        viewMode === 'by-teacher' ? groupedByTeacher.length : sortedTableAssignments.length;
+    const totalPages = Math.max(1, Math.ceil(totalPaginatedItems / pageSize));
+    const safeCurrentPage = Math.min(currentPage, totalPages);
+    const pageStartIndex = (safeCurrentPage - 1) * pageSize;
+
+    useEffect(() => {
+        if (currentPage > totalPages) {
+            setCurrentPage(totalPages);
+        }
+    }, [currentPage, totalPages]);
+
+    const paginatedTeacherGroups = useMemo(
+        () => groupedByTeacher.slice(pageStartIndex, pageStartIndex + pageSize),
+        [groupedByTeacher, pageStartIndex, pageSize]
+    );
+
+    const paginatedTableAssignments = useMemo(
+        () => sortedTableAssignments.slice(pageStartIndex, pageStartIndex + pageSize),
+        [sortedTableAssignments, pageStartIndex, pageSize]
+    );
+
+    // Collapsible helpers for Rekap per Guru
+    const toggleTeacherCollapse = (teacherId: string) => {
+        setCollapsedTeacherIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(teacherId)) {
+                next.delete(teacherId);
+            } else {
+                next.add(teacherId);
+            }
+            return next;
+        });
+    };
+
+    const areAllVisibleTeachersCollapsed =
+        paginatedTeacherGroups.length > 0 &&
+        paginatedTeacherGroups.every((g) => collapsedTeacherIds.has(g.teacherId));
+
+    const toggleCollapseAllVisibleTeachers = () => {
+        setCollapsedTeacherIds((prev) => {
+            const next = new Set(prev);
+            if (areAllVisibleTeachersCollapsed) {
+                for (const g of paginatedTeacherGroups) {
+                    next.delete(g.teacherId);
+                }
+            } else {
+                for (const g of paginatedTeacherGroups) {
+                    next.add(g.teacherId);
+                }
+            }
+            return next;
+        });
+    };
+
+    // Selection helpers (works in both Rekap per Guru and Detailed Table)
+    const selectedIdSet = useMemo(
+        () => new Set(selectedAssignmentIds),
+        [selectedAssignmentIds]
+    );
+
+    const visibleTableIds = useMemo(
+        () => paginatedTableAssignments.map((item) => item.id),
+        [paginatedTableAssignments]
+    );
+
+    const visibleTeacherAssignmentIds = useMemo(
+        () => paginatedTeacherGroups.flatMap((g) => g.assignments.map((item) => item.id)),
+        [paginatedTeacherGroups]
+    );
+
+    const selectedVisibleCount = useMemo(
+        () => visibleTableIds.filter((id) => selectedIdSet.has(id)).length,
+        [visibleTableIds, selectedIdSet]
+    );
+
+    const isAllVisibleSelected =
+        visibleTableIds.length > 0 && selectedVisibleCount === visibleTableIds.length;
+    const isSomeVisibleSelected =
+        selectedVisibleCount > 0 && selectedVisibleCount < visibleTableIds.length;
+
+    const toggleSelectAllVisible = () => {
+        if (isAllVisibleSelected) {
+            const visibleSet = new Set(visibleTableIds);
+            setSelectedAssignmentIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+        } else {
+            setSelectedAssignmentIds((prev) =>
+                Array.from(new Set([...prev, ...visibleTableIds]))
+            );
+        }
+    };
+
+    const toggleSelectTeacherGroup = (groupAssignments: TeacherSubjectAssignmentItem[]) => {
+        const groupIds = groupAssignments.map((item) => item.id);
+        if (groupIds.length === 0) return;
+        const allSelected = groupIds.every((id) => selectedIdSet.has(id));
+        if (allSelected) {
+            const groupSet = new Set(groupIds);
+            setSelectedAssignmentIds((prev) => prev.filter((id) => !groupSet.has(id)));
+        } else {
+            setSelectedAssignmentIds((prev) => Array.from(new Set([...prev, ...groupIds])));
+        }
+    };
+
+    const toggleSelectRow = (assignmentId: string) => {
+        setSelectedAssignmentIds((prev) =>
+            prev.includes(assignmentId)
+                ? prev.filter((id) => id !== assignmentId)
+                : [...prev, assignmentId]
+        );
+    };
+
+    const toggleNameSort = () => {
+        setNameSortDirection((prev) => {
+            if (prev === null) return 'asc';
+            if (prev === 'asc') return 'desc';
+            return 'asc';
+        });
+    };
 
     // KPI metrics
     const summaryStats = useMemo(() => {
@@ -427,7 +887,11 @@ export function TeacherSubjectAssignmentSection({
             return teacherService.deleteSubjectAssignment(deletingItem.id, activeSchoolId);
         },
         onSuccess: (res) => {
+            const deletedId = deletingItem?.id;
             setDeletingItem(null);
+            if (deletedId) {
+                setSelectedAssignmentIds((prev) => prev.filter((id) => id !== deletedId));
+            }
             queryClient.invalidateQueries({
                 queryKey: ['teacher-subject-assignments', activeSchoolId],
             });
@@ -445,16 +909,134 @@ export function TeacherSubjectAssignmentSection({
         },
     });
 
-    const isAnyModalOpen = Boolean(isCreateOpen || editingItem || deletingItem);
+    const bulkDeleteMutation = useMutation({
+        mutationFn: async () => {
+            if (!activeSchoolId) {
+                throw new Error(
+                    isId ? 'Sekolah aktif belum dipilih.' : 'Active school is not selected.'
+                );
+            }
+            if (selectedAssignmentIds.length === 0) {
+                throw new Error(
+                    isId
+                        ? 'Tidak ada penugasan yang dipilih.'
+                        : 'No assignments selected.'
+                );
+            }
+            return deleteAssignmentsInBatches(selectedAssignmentIds, activeSchoolId);
+        },
+        onSuccess: ({ deletedCount, failedCount }) => {
+            setIsBulkDeleteOpen(false);
+            setSelectedAssignmentIds([]);
+            queryClient.invalidateQueries({
+                queryKey: ['teacher-subject-assignments', activeSchoolId],
+            });
+
+            if (failedCount === 0) {
+                toast.success(
+                    isId
+                        ? `${deletedCount} penugasan mengajar berhasil dihapus.`
+                        : `${deletedCount} teaching assignment(s) removed.`
+                );
+            } else {
+                toast.warning(
+                    isId
+                        ? `${deletedCount} penugasan dihapus, ${failedCount} gagal dihapus.`
+                        : `${deletedCount} removed, ${failedCount} failed.`
+                );
+            }
+        },
+        onError: (err: unknown) => {
+            const msg =
+                err instanceof Error
+                    ? err.message
+                    : isId
+                        ? 'Gagal menghapus penugasan terpilih.'
+                        : 'Failed to delete selected assignments.';
+            setIsBulkDeleteOpen(false);
+            toast.error(msg);
+        },
+    });
+
+    const deleteAllMutation = useMutation({
+        mutationFn: async () => {
+            if (!activeSchoolId || !isSuperAdmin) {
+                throw new Error(
+                    isId
+                        ? 'Akses ditolak. Hanya Super Admin yang dapat menghapus semua data.'
+                        : 'Access denied. Only Super Admin can delete all records.'
+                );
+            }
+            if (assignments.length === 0) {
+                throw new Error(
+                    isId
+                        ? 'Tidak ada data penugasan untuk dihapus.'
+                        : 'No assignments to delete.'
+                );
+            }
+            const allIds = assignments.map((item) => item.id);
+            return deleteAssignmentsInBatches(allIds, activeSchoolId);
+        },
+        onSuccess: ({ deletedCount, failedCount }) => {
+            setIsDeleteAllOpen(false);
+            setDeleteAllConfirmText('');
+            setSelectedAssignmentIds([]);
+            queryClient.invalidateQueries({
+                queryKey: ['teacher-subject-assignments', activeSchoolId],
+            });
+
+            if (failedCount === 0) {
+                toast.success(
+                    isId
+                        ? `Seluruh (${deletedCount}) penugasan pada tahun ajaran ini berhasil dihapus.`
+                        : `All (${deletedCount}) assignments for this academic year were deleted.`
+                );
+            } else {
+                toast.warning(
+                    isId
+                        ? `${deletedCount} penugasan dihapus, ${failedCount} gagal dihapus.`
+                        : `${deletedCount} deleted, ${failedCount} failed.`
+                );
+            }
+        },
+        onError: (err: unknown) => {
+            const msg =
+                err instanceof Error
+                    ? err.message
+                    : isId
+                        ? 'Gagal menghapus seluruh penugasan.'
+                        : 'Failed to delete all assignments.';
+            setIsDeleteAllOpen(false);
+            setDeleteAllConfirmText('');
+            toast.error(msg);
+        },
+    });
+
+    const isAnyModalOpen = Boolean(
+        isCreateOpen ||
+        editingItem ||
+        deletingItem ||
+        isBulkDeleteOpen ||
+        isDeleteAllOpen
+    );
     const isAnyMutationPending =
-        createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
+        createMutation.isPending ||
+        updateMutation.isPending ||
+        deleteMutation.isPending ||
+        bulkDeleteMutation.isPending ||
+        deleteAllMutation.isPending;
 
     // Tutup modal aktif via tombol Escape saat tidak sedang memproses mutasi
     useEffect(() => {
         if (!isAnyModalOpen) return;
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key !== 'Escape' || isAnyMutationPending) return;
-            if (deletingItem) {
+            if (isDeleteAllOpen) {
+                setIsDeleteAllOpen(false);
+                setDeleteAllConfirmText('');
+            } else if (isBulkDeleteOpen) {
+                setIsBulkDeleteOpen(false);
+            } else if (deletingItem) {
                 setDeletingItem(null);
             } else if (editingItem) {
                 setEditingItem(null);
@@ -464,12 +1046,40 @@ export function TeacherSubjectAssignmentSection({
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isAnyModalOpen, isAnyMutationPending, deletingItem, editingItem, isCreateOpen]);
+    }, [
+        isAnyModalOpen,
+        isAnyMutationPending,
+        isDeleteAllOpen,
+        isBulkDeleteOpen,
+        deletingItem,
+        editingItem,
+        isCreateOpen,
+    ]);
+
+    const handleFormTeacherChange = (teacherId: string) => {
+        setFormTeacherId(teacherId);
+        const selectedTeacher = teachers.find((t) => t.id === teacherId);
+        const shouldAutoSelectHomeroom = isHomeroomTeacherPosition(selectedTeacher?.position);
+        const homeroomIds =
+            teacherId && shouldAutoSelectHomeroom
+                ? (homeroomClassIdsByTeacherMap.get(teacherId) ?? [])
+                : [];
+        setFormClassIds(homeroomIds);
+    };
 
     const openCreateModal = (preselectedTeacherId?: string) => {
-        setFormTeacherId(preselectedTeacherId ?? '');
+        const nextTeacherId = preselectedTeacherId ?? '';
+        const selectedTeacher = nextTeacherId
+            ? teachers.find((t) => t.id === nextTeacherId)
+            : undefined;
+        const shouldAutoSelectHomeroom = isHomeroomTeacherPosition(selectedTeacher?.position);
+        const preselectedHomeroomIds =
+            nextTeacherId && shouldAutoSelectHomeroom
+                ? (homeroomClassIdsByTeacherMap.get(nextTeacherId) ?? [])
+                : [];
+        setFormTeacherId(nextTeacherId);
         setFormSubjectId('');
-        setFormClassIds([]);
+        setFormClassIds(preselectedHomeroomIds);
         setFormWeeklyHours('2');
         setFormIsPrimary('primary');
         setFormNotes('');
@@ -494,6 +1104,8 @@ export function TeacherSubjectAssignmentSection({
     const handleYearChange = (newYearId: string) => {
         setSelectedYearId(newYearId);
         setFilterClassId(ALL_VALUE);
+        setSelectedAssignmentIds([]);
+        setCurrentPage(1);
     };
 
     const resetFilters = () => {
@@ -501,6 +1113,9 @@ export function TeacherSubjectAssignmentSection({
         setFilterTeacherId(ALL_VALUE);
         setFilterSubjectId(ALL_VALUE);
         setFilterClassId(ALL_VALUE);
+        setNameSortDirection(null);
+        setSelectedAssignmentIds([]);
+        setCurrentPage(1);
     };
 
     const hasActiveFilters = Boolean(
@@ -585,6 +1200,23 @@ export function TeacherSubjectAssignmentSection({
                             >
                                 <Plus className="mr-2 h-4 w-4" />
                                 {isId ? 'Tambah Penugasan' : 'Assign Subject'}
+                            </Button>
+                        )}
+
+                        {isSuperAdmin && !readOnly && assignments.length > 0 && (
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                onClick={() => {
+                                    setDeleteAllConfirmText('');
+                                    setIsDeleteAllOpen(true);
+                                }}
+                                disabled={isLoadingData || isAnyMutationPending}
+                            >
+                                <ShieldAlert className="mr-2 h-4 w-4" />
+                                {isId
+                                    ? `Hapus Semua (${assignments.length})`
+                                    : `Delete All (${assignments.length})`}
                             </Button>
                         )}
                     </div>
@@ -878,43 +1510,229 @@ export function TeacherSubjectAssignmentSection({
             ) : viewMode === 'by-teacher' ? (
                 /* REKAP PER GURU */
                 <div className="space-y-4">
-                    {groupedByTeacher.map((group) => {
+                    {/* Bulk Selection Action Bar for Rekap per Guru */}
+                    {canDelete && selectedAssignmentIds.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-xs shadow-sm dark:border-rose-500/30 dark:bg-rose-500/10">
+                            <div className="flex flex-wrap items-center gap-2 font-medium text-rose-900 dark:text-rose-200">
+                                <span>
+                                    {isId
+                                        ? `${selectedAssignmentIds.length} penugasan dipilih`
+                                        : `${selectedAssignmentIds.length} assignment(s) selected`}
+                                </span>
+                                {visibleTeacherAssignmentIds.length > 0 &&
+                                    visibleTeacherAssignmentIds.some(
+                                        (id) => !selectedIdSet.has(id)
+                                    ) && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setSelectedAssignmentIds((prev) =>
+                                                    Array.from(
+                                                        new Set([
+                                                            ...prev,
+                                                            ...visibleTeacherAssignmentIds,
+                                                        ])
+                                                    )
+                                                )
+                                            }
+                                            className="font-semibold text-emerald-700 underline hover:text-emerald-900 dark:text-emerald-300"
+                                        >
+                                            {isId
+                                                ? `Pilih semua mapel di halaman ini (${visibleTeacherAssignmentIds.length})`
+                                                : `Select all on this page (${visibleTeacherAssignmentIds.length})`}
+                                        </button>
+                                    )}
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedAssignmentIds([])}
+                                    className="text-rose-700 underline hover:text-rose-900 dark:text-rose-300"
+                                >
+                                    {isId ? 'Batalkan pilihan' : 'Clear selection'}
+                                </button>
+                            </div>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => setIsBulkDeleteOpen(true)}
+                                disabled={isAnyMutationPending}
+                            >
+                                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                                {isId
+                                    ? `Hapus Terpilih (${selectedAssignmentIds.length})`
+                                    : `Delete Selected (${selectedAssignmentIds.length})`}
+                            </Button>
+                        </div>
+                    )}
+
+                    {/* Bulk Expand/Collapse Controls for Teacher Cards */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+                        <span>
+                            {isId
+                                ? 'Klik nama guru untuk menyembunyikan atau menampilkan rincian mapel & kelas.'
+                                : 'Click a teacher name to hide or show their subject and class details.'}
+                        </span>
+                        {paginatedTeacherGroups.length > 1 && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={toggleCollapseAllVisibleTeachers}
+                                className="h-8 text-xs"
+                            >
+                                {areAllVisibleTeachersCollapsed ? (
+                                    <>
+                                        <ChevronsUpDown className="mr-1.5 h-3.5 w-3.5" />
+                                        {isId
+                                            ? 'Bentangkan Semua Guru'
+                                            : 'Expand All Teachers'}
+                                    </>
+                                ) : (
+                                    <>
+                                        <ChevronsDownUp className="mr-1.5 h-3.5 w-3.5" />
+                                        {isId
+                                            ? 'Lipat Semua Guru'
+                                            : 'Collapse All Teachers'}
+                                    </>
+                                )}
+                            </Button>
+                        )}
+                    </div>
+
+                    {paginatedTeacherGroups.map((group, groupIdx) => {
+                        const teacherNumber = pageStartIndex + groupIdx + 1;
+                        const isCollapsed = collapsedTeacherIds.has(group.teacherId);
                         const ratio = group.maxHours > 0 ? group.totalHours / group.maxHours : 0;
                         const isOverload = group.totalHours > group.maxHours;
                         const isNearLimit = !isOverload && ratio >= 0.85;
                         const barWidth = Math.min(100, Math.round(ratio * 100));
+
+                        const groupSelectedCount = group.assignments.filter((item) =>
+                            selectedIdSet.has(item.id)
+                        ).length;
+                        const isAllTeacherAssignmentsSelected =
+                            group.assignments.length > 0 &&
+                            groupSelectedCount === group.assignments.length;
+                        const isSomeTeacherAssignmentsSelected =
+                            groupSelectedCount > 0 &&
+                            groupSelectedCount < group.assignments.length;
 
                         return (
                             <Card
                                 key={group.teacherId}
                                 className="overflow-hidden border-border shadow-sm"
                             >
-                                <div className="flex flex-col gap-4 border-b border-border bg-muted/30 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-                                    <div>
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <h3 className="text-base font-semibold text-foreground">
-                                                {group.teacherName}
-                                            </h3>
-                                            {group.teacherNip && (
-                                                <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
-                                                    NIP {group.teacherNip}
+                                <div
+                                    onClick={() => toggleTeacherCollapse(group.teacherId)}
+                                    className={`flex cursor-pointer flex-col gap-4 bg-muted/30 px-5 py-4 transition-colors hover:bg-muted/50 lg:flex-row lg:items-center lg:justify-between ${isCollapsed ? '' : 'border-b border-border'
+                                        }`}
+                                >
+                                    <div className="flex items-start gap-3">
+                                        {/* Select All Subjects for This Teacher Checkbox */}
+                                        {canDelete && (
+                                            <div
+                                                className="mt-1 flex items-center"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    ref={(el) => {
+                                                        if (el) {
+                                                            el.indeterminate =
+                                                                isSomeTeacherAssignmentsSelected;
+                                                        }
+                                                    }}
+                                                    checked={isAllTeacherAssignmentsSelected}
+                                                    onChange={() =>
+                                                        toggleSelectTeacherGroup(group.assignments)
+                                                    }
+                                                    aria-label={
+                                                        isId
+                                                            ? `Pilih semua mapel milik ${group.teacherName}`
+                                                            : `Select all subjects for ${group.teacherName}`
+                                                    }
+                                                    title={
+                                                        isId
+                                                            ? `Pilih semua (${group.assignments.length}) mapel milik ${group.teacherName}`
+                                                            : `Select all (${group.assignments.length}) subjects for ${group.teacherName}`
+                                                    }
+                                                    className="h-4 w-4 cursor-pointer rounded border-border accent-emerald-600"
+                                                />
+                                            </div>
+                                        )}
+
+                                        {/* Teacher Number Badge */}
+                                        <span className="mt-0.5 inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600/15 px-2 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                                            {teacherNumber}
+                                        </span>
+
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        toggleTeacherCollapse(group.teacherId);
+                                                    }}
+                                                    aria-expanded={!isCollapsed}
+                                                    className="inline-flex items-center gap-1.5 text-left text-base font-semibold text-foreground transition-colors hover:text-emerald-600 dark:hover:text-emerald-400"
+                                                >
+                                                    <span>{group.teacherName}</span>
+                                                    {isCollapsed ? (
+                                                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                                    ) : (
+                                                        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                                    )}
+                                                </button>
+                                                {group.teacherNip && (
+                                                    <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                                                        NIP {group.teacherNip}
+                                                    </span>
+                                                )}
+                                                {group.homeroomClasses.length > 0 && (
+                                                    <span className="rounded-full bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300">
+                                                        {isId ? 'Wali Kelas:' : 'Homeroom:'}{' '}
+                                                        {group.homeroomClasses.join(', ')}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                                {isId
+                                                    ? `Mengampu ${group.assignments.length} rombel/mapel pada tahun ajaran ini`
+                                                    : `Teaching ${group.assignments.length} class/subject assignment(s) this academic year`}{' '}
+                                                <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                                                    •{' '}
+                                                    {isCollapsed
+                                                        ? isId
+                                                            ? 'Klik untuk tampilkan'
+                                                            : 'Click to expand'
+                                                        : isId
+                                                            ? 'Klik untuk sembunyikan'
+                                                            : 'Click to collapse'}
                                                 </span>
-                                            )}
-                                            {group.homeroomClasses.length > 0 && (
-                                                <span className="rounded-full bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300">
-                                                    {isId ? 'Wali Kelas:' : 'Homeroom:'}{' '}
-                                                    {group.homeroomClasses.join(', ')}
-                                                </span>
-                                            )}
+                                            </p>
                                         </div>
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
-                                            {isId
-                                                ? `Mengampu ${group.assignments.length} rombel/mapel pada tahun ajaran ini`
-                                                : `Teaching ${group.assignments.length} class/subject assignment(s) this academic year`}
-                                        </p>
                                     </div>
 
-                                    <div className="flex flex-wrap items-center gap-4">
+                                    <div
+                                        className="flex flex-wrap items-center gap-3"
+                                        onClick={(e) => e.stopPropagation()}
+                                    >
+                                        {canDelete && groupSelectedCount > 0 && (
+                                            <Button
+                                                type="button"
+                                                variant="destructive"
+                                                size="sm"
+                                                onClick={() => setIsBulkDeleteOpen(true)}
+                                                disabled={isAnyMutationPending}
+                                            >
+                                                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                                                {isId
+                                                    ? `Hapus Terpilih (${selectedAssignmentIds.length})`
+                                                    : `Delete Selected (${selectedAssignmentIds.length})`}
+                                            </Button>
+                                        )}
+
                                         <div className="min-w-47.5">
                                             <div className="flex items-center justify-between text-xs font-medium">
                                                 <span className="text-muted-foreground">
@@ -959,81 +1777,405 @@ export function TeacherSubjectAssignmentSection({
                                     </div>
                                 </div>
 
-                                <div className="divide-y divide-border">
-                                    {group.assignments.map((item) => {
-                                        const isOwnHomeroom = item.homeroomTeacherId === item.teacherId;
-                                        return (
-                                            <div
-                                                key={item.id}
-                                                className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-                                            >
-                                                <div className="space-y-1">
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <span className="font-medium text-foreground">
-                                                            {item.subjectName}
-                                                        </span>
-                                                        {item.subjectCode && (
-                                                            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-                                                                {item.subjectCode}
-                                                            </span>
+                                {!isCollapsed && (
+                                    <div className="divide-y divide-border">
+                                        {group.assignments.map((item, itemIdx) => {
+                                            const isOwnHomeroom =
+                                                item.homeroomTeacherId === item.teacherId;
+                                            const isItemSelected = selectedIdSet.has(item.id);
+                                            return (
+                                                <div
+                                                    key={item.id}
+                                                    className={`flex flex-col gap-3 px-5 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${isItemSelected
+                                                        ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+                                                        : 'hover:bg-muted/20'
+                                                        }`}
+                                                >
+                                                    <div className="flex items-start gap-3">
+                                                        {/* Individual Subject Row Checkbox */}
+                                                        {canDelete && (
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={isItemSelected}
+                                                                onChange={() =>
+                                                                    toggleSelectRow(item.id)
+                                                                }
+                                                                aria-label={
+                                                                    isId
+                                                                        ? `Pilih mapel ${item.subjectName} kelas ${item.className}`
+                                                                        : `Select ${item.subjectName} class ${item.className}`
+                                                                }
+                                                                className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-border accent-emerald-600"
+                                                            />
                                                         )}
-                                                        <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                                                            {isId ? 'Kelas' : 'Class'} {item.className}
-                                                            {item.classMajor ? ` (${item.classMajor})` : ''}
+
+                                                        {/* Subject/Assignment Number */}
+                                                        <span className="mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                                                            {itemIdx + 1}
                                                         </span>
-                                                        <span
-                                                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${item.isPrimary
-                                                                ? 'bg-muted text-foreground'
-                                                                : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                                                                }`}
-                                                        >
-                                                            {item.isPrimary
-                                                                ? isId
-                                                                    ? 'Pengampu Utama'
-                                                                    : 'Primary Teacher'
-                                                                : isId
-                                                                    ? 'Pendamping'
-                                                                    : 'Co-Teacher'}
-                                                        </span>
-                                                        {isOwnHomeroom && (
-                                                            <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-xs text-sky-700 dark:text-sky-300">
-                                                                {isId ? 'Kelas Perwalian' : 'Homeroom Class'}
-                                                            </span>
-                                                        )}
+
+                                                        <div className="space-y-1">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <span className="font-medium text-foreground">
+                                                                    {item.subjectName}
+                                                                </span>
+                                                                {item.subjectCode && (
+                                                                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                                                                        {item.subjectCode}
+                                                                    </span>
+                                                                )}
+                                                                <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                                                                    {isId ? 'Kelas' : 'Class'}{' '}
+                                                                    {item.className}
+                                                                    {item.classMajor
+                                                                        ? ` (${item.classMajor})`
+                                                                        : ''}
+                                                                </span>
+                                                                <span
+                                                                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${item.isPrimary
+                                                                        ? 'bg-muted text-foreground'
+                                                                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                                                        }`}
+                                                                >
+                                                                    {item.isPrimary
+                                                                        ? isId
+                                                                            ? 'Pengampu Utama'
+                                                                            : 'Primary Teacher'
+                                                                        : isId
+                                                                            ? 'Pendamping'
+                                                                            : 'Co-Teacher'}
+                                                                </span>
+                                                                {isOwnHomeroom && (
+                                                                    <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-xs text-sky-700 dark:text-sky-300">
+                                                                        {isId
+                                                                            ? 'Kelas Perwalian'
+                                                                            : 'Homeroom Class'}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+
+                                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                                                                {item.homeroomTeacherName && (
+                                                                    <span>
+                                                                        {isId
+                                                                            ? 'Wali Kelas:'
+                                                                            : 'Homeroom:'}{' '}
+                                                                        {item.homeroomTeacherName}
+                                                                    </span>
+                                                                )}
+                                                                {item.notes && (
+                                                                    <span>
+                                                                        {isId
+                                                                            ? 'Catatan:'
+                                                                            : 'Notes:'}{' '}
+                                                                        {item.notes}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
                                                     </div>
 
-                                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                                                        {item.homeroomTeacherName && (
-                                                            <span>
-                                                                {isId ? 'Wali Kelas:' : 'Homeroom:'}{' '}
-                                                                {item.homeroomTeacherName}
-                                                            </span>
-                                                        )}
-                                                        {item.notes && (
-                                                            <span>
-                                                                {isId ? 'Catatan:' : 'Notes:'}{' '}
-                                                                {item.notes}
-                                                            </span>
+                                                    <div className="flex items-center justify-between gap-3 sm:justify-end">
+                                                        <span className="rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold text-foreground">
+                                                            {item.weeklyHours} JP /{' '}
+                                                            {isId ? 'minggu' : 'week'}
+                                                        </span>
+
+                                                        {(canUpdate || canDelete) && (
+                                                            <div className="flex items-center gap-1">
+                                                                {canUpdate && (
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="ghost"
+                                                                        size="sm"
+                                                                        onClick={() =>
+                                                                            openEditModal(item)
+                                                                        }
+                                                                    >
+                                                                        <Edit3 className="mr-1 h-3.5 w-3.5" />
+                                                                        {isId ? 'Ubah' : 'Edit'}
+                                                                    </Button>
+                                                                )}
+                                                                {canDelete && (
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="ghost"
+                                                                        size="sm"
+                                                                        onClick={() =>
+                                                                            setDeletingItem(item)
+                                                                        }
+                                                                        className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                                                                    >
+                                                                        <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                                                        {isId ? 'Hapus' : 'Delete'}
+                                                                    </Button>
+                                                                )}
+                                                            </div>
                                                         )}
                                                     </div>
                                                 </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </Card>
+                        );
+                    })}
 
-                                                <div className="flex items-center justify-between gap-3 sm:justify-end">
-                                                    <span className="rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold text-foreground">
-                                                        {item.weeklyHours} JP /{' '}
-                                                        {isId ? 'minggu' : 'week'}
+                    <PaginationBar
+                        currentPage={safeCurrentPage}
+                        totalPages={totalPages}
+                        pageSize={pageSize}
+                        totalItems={totalPaginatedItems}
+                        itemLabel={isId ? 'guru' : 'teachers'}
+                        isId={isId}
+                        onPageChange={setCurrentPage}
+                        onPageSizeChange={(nextSize) => {
+                            setPageSize(nextSize);
+                            setCurrentPage(1);
+                        }}
+                    />
+                </div>
+            ) : (
+                /* TABEL RINCIAN */
+                <div className="space-y-4">
+                    <Card className="overflow-hidden border-border shadow-sm">
+                        {/* Bulk Selection Action Bar */}
+                        {canDelete && selectedAssignmentIds.length > 0 && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-200 bg-rose-50/80 px-4 py-3 text-xs dark:border-rose-500/30 dark:bg-rose-500/10">
+                                <div className="flex flex-wrap items-center gap-2 font-medium text-rose-900 dark:text-rose-200">
+                                    <span>
+                                        {isId
+                                            ? `${selectedAssignmentIds.length} penugasan dipilih`
+                                            : `${selectedAssignmentIds.length} assignment(s) selected`}
+                                    </span>
+                                    {sortedTableAssignments.length >
+                                        selectedAssignmentIds.length && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setSelectedAssignmentIds(
+                                                        sortedTableAssignments.map((item) => item.id)
+                                                    )
+                                                }
+                                                className="font-semibold text-emerald-700 underline hover:text-emerald-900 dark:text-emerald-300"
+                                            >
+                                                {isId
+                                                    ? `Pilih semua ${sortedTableAssignments.length} hasil filter`
+                                                    : `Select all ${sortedTableAssignments.length} filtered`}
+                                            </button>
+                                        )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedAssignmentIds([])}
+                                        className="text-rose-700 underline hover:text-rose-900 dark:text-rose-300"
+                                    >
+                                        {isId ? 'Batalkan pilihan' : 'Clear selection'}
+                                    </button>
+                                </div>
+                                <Button
+                                    type="button"
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={() => setIsBulkDeleteOpen(true)}
+                                    disabled={isAnyMutationPending}
+                                >
+                                    <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                                    {isId
+                                        ? `Hapus Terpilih (${selectedAssignmentIds.length})`
+                                        : `Delete Selected (${selectedAssignmentIds.length})`}
+                                </Button>
+                            </div>
+                        )}
+
+                        <div className="overflow-x-auto">
+                            <table className="min-w-full divide-y divide-border text-left text-sm">
+                                <thead className="bg-muted/50 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                    <tr>
+                                        {canDelete && (
+                                            <th scope="col" className="w-10 px-4 py-3.5">
+                                                <input
+                                                    type="checkbox"
+                                                    ref={(el) => {
+                                                        if (el) {
+                                                            el.indeterminate =
+                                                                isSomeVisibleSelected;
+                                                        }
+                                                    }}
+                                                    checked={isAllVisibleSelected}
+                                                    onChange={toggleSelectAllVisible}
+                                                    aria-label={
+                                                        isId
+                                                            ? 'Pilih semua baris di halaman ini'
+                                                            : 'Select all rows on this page'
+                                                    }
+                                                    className="h-4 w-4 cursor-pointer rounded border-border accent-emerald-600"
+                                                />
+                                            </th>
+                                        )}
+                                        <th scope="col" className="w-14 px-3 py-3.5 text-center">
+                                            No
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            aria-sort={
+                                                nameSortDirection === 'asc'
+                                                    ? 'ascending'
+                                                    : nameSortDirection === 'desc'
+                                                        ? 'descending'
+                                                        : 'none'
+                                            }
+                                            className="px-4 py-3.5"
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={toggleNameSort}
+                                                className="inline-flex items-center gap-1.5 uppercase tracking-wider text-muted-foreground transition hover:text-foreground"
+                                                title={
+                                                    isId
+                                                        ? 'Klik untuk mengurutkan nama guru (A-Z / Z-A)'
+                                                        : 'Click to sort teacher name (A-Z / Z-A)'
+                                                }
+                                            >
+                                                <span>
+                                                    {isId ? 'Guru Pengampu' : 'Teacher'}
+                                                </span>
+                                                {nameSortDirection === 'asc' ? (
+                                                    <ArrowUp className="h-3.5 w-3.5 text-emerald-600" />
+                                                ) : nameSortDirection === 'desc' ? (
+                                                    <ArrowDown className="h-3.5 w-3.5 text-emerald-600" />
+                                                ) : (
+                                                    <ArrowUpDown className="h-3.5 w-3.5 opacity-60" />
+                                                )}
+                                            </button>
+                                        </th>
+                                        <th scope="col" className="px-4 py-3.5">
+                                            {isId ? 'Mata Pelajaran' : 'Subject'}
+                                        </th>
+                                        <th scope="col" className="px-4 py-3.5">
+                                            {isId ? 'Kelas / Rombel' : 'Class'}
+                                        </th>
+                                        <th scope="col" className="px-4 py-3.5">
+                                            {isId ? 'Peran' : 'Role'}
+                                        </th>
+                                        <th scope="col" className="px-4 py-3.5 text-right">
+                                            {isId ? 'Beban (JP)' : 'Load (JP)'}
+                                        </th>
+                                        {(canUpdate || canDelete) && (
+                                            <th scope="col" className="px-4 py-3.5 text-right">
+                                                {isId ? 'Aksi' : 'Actions'}
+                                            </th>
+                                        )}
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                    {paginatedTableAssignments.map((item, idx) => {
+                                        const rowNumber = pageStartIndex + idx + 1;
+                                        const totalTeacherHours =
+                                            teacherHoursMap.get(item.teacherId) ?? 0;
+                                        const isOverload =
+                                            totalTeacherHours > (item.teacherMaxHours || 24);
+                                        const isSelected = selectedIdSet.has(item.id);
+
+                                        return (
+                                            <tr
+                                                key={item.id}
+                                                className={`transition-colors ${isSelected
+                                                    ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+                                                    : 'hover:bg-muted/30'
+                                                    }`}
+                                            >
+                                                {canDelete && (
+                                                    <td className="px-4 py-3.5">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={isSelected}
+                                                            onChange={() => toggleSelectRow(item.id)}
+                                                            aria-label={
+                                                                isId
+                                                                    ? `Pilih penugasan ${item.teacherName} - ${item.subjectName} (${item.className})`
+                                                                    : `Select ${item.teacherName} - ${item.subjectName} (${item.className})`
+                                                            }
+                                                            className="h-4 w-4 cursor-pointer rounded border-border accent-emerald-600"
+                                                        />
+                                                    </td>
+                                                )}
+                                                <td className="px-3 py-3.5 text-center font-medium tabular-nums text-muted-foreground">
+                                                    {rowNumber}
+                                                </td>
+                                                <td className="px-4 py-3.5">
+                                                    <div className="font-medium text-foreground">
+                                                        {item.teacherName}
+                                                    </div>
+                                                    <div className="text-xs text-muted-foreground">
+                                                        Total:{' '}
+                                                        <span
+                                                            className={
+                                                                isOverload
+                                                                    ? 'font-semibold text-rose-600 dark:text-rose-400'
+                                                                    : 'text-foreground'
+                                                            }
+                                                        >
+                                                            {totalTeacherHours}/
+                                                            {item.teacherMaxHours} JP
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                                <td className="px-4 py-3.5">
+                                                    <div className="font-medium text-foreground">
+                                                        {item.subjectName}
+                                                    </div>
+                                                    {item.subjectCode && (
+                                                        <div className="font-mono text-xs text-muted-foreground">
+                                                            {item.subjectCode}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-3.5">
+                                                    <div className="font-medium text-foreground">
+                                                        {item.className}
+                                                        {item.classMajor
+                                                            ? ` (${item.classMajor})`
+                                                            : ''}
+                                                    </div>
+                                                    {item.homeroomTeacherName && (
+                                                        <div className="text-xs text-muted-foreground">
+                                                            {isId ? 'Wali:' : 'Homeroom:'}{' '}
+                                                            {item.homeroomTeacherName}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-3.5">
+                                                    <span
+                                                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${item.isPrimary
+                                                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                                            : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                                            }`}
+                                                    >
+                                                        {item.isPrimary
+                                                            ? isId
+                                                                ? 'Utama'
+                                                                : 'Primary'
+                                                            : isId
+                                                                ? 'Pendamping'
+                                                                : 'Co-Teacher'}
                                                     </span>
-
-                                                    {(canUpdate || canDelete) && (
-                                                        <div className="flex items-center gap-1">
+                                                </td>
+                                                <td className="px-4 py-3.5 text-right font-semibold text-foreground">
+                                                    {item.weeklyHours} JP
+                                                </td>
+                                                {(canUpdate || canDelete) && (
+                                                    <td className="px-4 py-3.5 text-right">
+                                                        <div className="inline-flex items-center gap-1">
                                                             {canUpdate && (
                                                                 <Button
                                                                     type="button"
                                                                     variant="ghost"
                                                                     size="sm"
-                                                                    onClick={() => openEditModal(item)}
+                                                                    onClick={() =>
+                                                                        openEditModal(item)
+                                                                    }
                                                                 >
-                                                                    <Edit3 className="mr-1 h-3.5 w-3.5" />
                                                                     {isId ? 'Ubah' : 'Edit'}
                                                                 </Button>
                                                             )}
@@ -1042,152 +2184,39 @@ export function TeacherSubjectAssignmentSection({
                                                                     type="button"
                                                                     variant="ghost"
                                                                     size="sm"
-                                                                    onClick={() => setDeletingItem(item)}
+                                                                    onClick={() =>
+                                                                        setDeletingItem(item)
+                                                                    }
                                                                     className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
                                                                 >
-                                                                    <Trash2 className="mr-1 h-3.5 w-3.5" />
                                                                     {isId ? 'Hapus' : 'Delete'}
                                                                 </Button>
                                                             )}
                                                         </div>
-                                                    )}
-                                                </div>
-                                            </div>
+                                                    </td>
+                                                )}
+                                            </tr>
                                         );
                                     })}
-                                </div>
-                            </Card>
-                        );
-                    })}
-                </div>
-            ) : (
-                /* TABEL RINCIAN */
-                <Card className="overflow-hidden border-border shadow-sm">
-                    <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-border text-left text-sm">
-                            <thead className="bg-muted/50 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                <tr>
-                                    <th scope="col" className="px-4 py-3.5">
-                                        {isId ? 'Guru Pengampu' : 'Teacher'}
-                                    </th>
-                                    <th scope="col" className="px-4 py-3.5">
-                                        {isId ? 'Mata Pelajaran' : 'Subject'}
-                                    </th>
-                                    <th scope="col" className="px-4 py-3.5">
-                                        {isId ? 'Kelas / Rombel' : 'Class'}
-                                    </th>
-                                    <th scope="col" className="px-4 py-3.5">
-                                        {isId ? 'Peran' : 'Role'}
-                                    </th>
-                                    <th scope="col" className="px-4 py-3.5 text-right">
-                                        {isId ? 'Beban (JP)' : 'Load (JP)'}
-                                    </th>
-                                    {(canUpdate || canDelete) && (
-                                        <th scope="col" className="px-4 py-3.5 text-right">
-                                            {isId ? 'Aksi' : 'Actions'}
-                                        </th>
-                                    )}
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border">
-                                {filteredAssignments.map((item) => {
-                                    const totalTeacherHours = teacherHoursMap.get(item.teacherId) ?? 0;
-                                    const isOverload = totalTeacherHours > (item.teacherMaxHours || 24);
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
 
-                                    return (
-                                        <tr key={item.id} className="hover:bg-muted/30">
-                                            <td className="px-4 py-3.5">
-                                                <div className="font-medium text-foreground">
-                                                    {item.teacherName}
-                                                </div>
-                                                <div className="text-xs text-muted-foreground">
-                                                    Total:{' '}
-                                                    <span
-                                                        className={
-                                                            isOverload
-                                                                ? 'font-semibold text-rose-600 dark:text-rose-400'
-                                                                : 'text-foreground'
-                                                        }
-                                                    >
-                                                        {totalTeacherHours}/{item.teacherMaxHours} JP
-                                                    </span>
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3.5">
-                                                <div className="font-medium text-foreground">
-                                                    {item.subjectName}
-                                                </div>
-                                                {item.subjectCode && (
-                                                    <div className="font-mono text-xs text-muted-foreground">
-                                                        {item.subjectCode}
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3.5">
-                                                <div className="font-medium text-foreground">
-                                                    {item.className}
-                                                    {item.classMajor ? ` (${item.classMajor})` : ''}
-                                                </div>
-                                                {item.homeroomTeacherName && (
-                                                    <div className="text-xs text-muted-foreground">
-                                                        {isId ? 'Wali:' : 'Homeroom:'}{' '}
-                                                        {item.homeroomTeacherName}
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3.5">
-                                                <span
-                                                    className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${item.isPrimary
-                                                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                                                        }`}
-                                                >
-                                                    {item.isPrimary
-                                                        ? isId
-                                                            ? 'Utama'
-                                                            : 'Primary'
-                                                        : isId
-                                                            ? 'Pendamping'
-                                                            : 'Co-Teacher'}
-                                                </span>
-                                            </td>
-                                            <td className="px-4 py-3.5 text-right font-semibold text-foreground">
-                                                {item.weeklyHours} JP
-                                            </td>
-                                            {(canUpdate || canDelete) && (
-                                                <td className="px-4 py-3.5 text-right">
-                                                    <div className="inline-flex items-center gap-1">
-                                                        {canUpdate && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                onClick={() => openEditModal(item)}
-                                                            >
-                                                                {isId ? 'Ubah' : 'Edit'}
-                                                            </Button>
-                                                        )}
-                                                        {canDelete && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                onClick={() => setDeletingItem(item)}
-                                                                className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                                                            >
-                                                                {isId ? 'Hapus' : 'Delete'}
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                            )}
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </Card>
+                    <PaginationBar
+                        currentPage={safeCurrentPage}
+                        totalPages={totalPages}
+                        pageSize={pageSize}
+                        totalItems={totalPaginatedItems}
+                        itemLabel={isId ? 'penugasan' : 'assignments'}
+                        isId={isId}
+                        onPageChange={setCurrentPage}
+                        onPageSizeChange={(nextSize) => {
+                            setPageSize(nextSize);
+                            setCurrentPage(1);
+                        }}
+                    />
+                </div>
             )}
 
             {/* MODAL: TAMBAH PENUGASAN MULTI-KELAS */}
@@ -1257,7 +2286,7 @@ export function TeacherSubjectAssignmentSection({
                                     </label>
                                     <Select
                                         value={formTeacherId || undefined}
-                                        onValueChange={setFormTeacherId}
+                                        onValueChange={handleFormTeacherChange}
                                     >
                                         <SelectTrigger>
                                             <SelectValue
@@ -1271,7 +2300,9 @@ export function TeacherSubjectAssignmentSection({
                                                 const used = teacherHoursMap.get(t.id) ?? 0;
                                                 return (
                                                     <SelectItem key={t.id} value={t.id}>
-                                                        {t.fullName} ({used}/{t.maxHoursPerWeek} JP)
+                                                        {t.fullName}
+                                                        {t.position ? ` • ${t.position}` : ''} (
+                                                        {used}/{t.maxHoursPerWeek} JP)
                                                     </SelectItem>
                                                 );
                                             })}
@@ -1310,7 +2341,7 @@ export function TeacherSubjectAssignmentSection({
 
                             {/* Multi-class checkbox selector */}
                             <div>
-                                <div className="flex items-center justify-between">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-xs font-semibold text-foreground">
                                         {isId ? 'Kelas / Rombel Tujuan' : 'Target Classes'}{' '}
                                         <span className="text-rose-600">*</span> (
@@ -1318,7 +2349,23 @@ export function TeacherSubjectAssignmentSection({
                                         {isId ? 'dipilih' : 'selected'})
                                     </span>
                                     {classes.length > 0 && (
-                                        <div className="flex items-center gap-2 text-xs">
+                                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                                            {selectedTeacherHomeroomIds.length > 0 && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setFormClassIds(selectedTeacherHomeroomIds)
+                                                        }
+                                                        className="font-medium text-sky-600 hover:underline dark:text-sky-400"
+                                                    >
+                                                        {isId
+                                                            ? `Kelas Perwalian (${selectedTeacherHomeroomIds.length})`
+                                                            : `Homeroom (${selectedTeacherHomeroomIds.length})`}
+                                                    </button>
+                                                    <span className="text-muted-foreground">|</span>
+                                                </>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={() => setFormClassIds(classes.map((c) => c.id))}
@@ -1349,6 +2396,9 @@ export function TeacherSubjectAssignmentSection({
                                         {classes.map((cls) => {
                                             const checked = formClassIds.includes(cls.id);
                                             const existing = existingClassAssignmentsForForm.get(cls.id);
+                                            const isSelectedTeacherHomeroom =
+                                                Boolean(formTeacherId) &&
+                                                cls.homeroomTeacherId === formTeacherId;
                                             return (
                                                 <label
                                                     key={cls.id}
@@ -1364,8 +2414,18 @@ export function TeacherSubjectAssignmentSection({
                                                         className="mt-0.5 h-4 w-4 rounded border-border accent-emerald-600"
                                                     />
                                                     <div className="min-w-0 flex-1">
-                                                        <div className="font-semibold text-foreground">
-                                                            {cls.name} {cls.major ? `(${cls.major})` : ''}
+                                                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground">
+                                                            <span>
+                                                                {cls.name}{' '}
+                                                                {cls.major ? `(${cls.major})` : ''}
+                                                            </span>
+                                                            {isSelectedTeacherHomeroom && (
+                                                                <span className="rounded bg-sky-500/15 px-1.5 py-0.2 text-[10px] font-medium text-sky-700 dark:text-sky-300">
+                                                                    {isId
+                                                                        ? 'Perwalian'
+                                                                        : 'Homeroom'}
+                                                                </span>
+                                                            )}
                                                         </div>
                                                         {cls.homeroomTeacherName && (
                                                             <div className="truncate text-[11px] text-muted-foreground">
@@ -1644,7 +2704,7 @@ export function TeacherSubjectAssignmentSection({
                 </div>
             )}
 
-            {/* MODAL: KONFIRMASI HAPUS */}
+            {/* MODAL: KONFIRMASI HAPUS SATUAN */}
             {deletingItem && (
                 <div
                     role="dialog"
@@ -1722,6 +2782,172 @@ export function TeacherSubjectAssignmentSection({
                                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                                 )}
                                 {isId ? 'Ya, Hapus' : 'Yes, Remove'}
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: KONFIRMASI HAPUS TERPILIH (BULK DELETE) */}
+            {isBulkDeleteOpen && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="modal-bulk-delete-title"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+                    onClick={() => {
+                        if (!bulkDeleteMutation.isPending) setIsBulkDeleteOpen(false);
+                    }}
+                >
+                    <div
+                        className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-foreground shadow-xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <h3
+                            id="modal-bulk-delete-title"
+                            className="text-lg font-semibold"
+                        >
+                            {isId
+                                ? `Hapus ${selectedAssignmentIds.length} Penugasan Terpilih?`
+                                : `Delete ${selectedAssignmentIds.length} Selected Assignment(s)?`}
+                        </h3>
+                        <p className="mt-2 text-sm text-muted-foreground">
+                            {isId
+                                ? `Sebanyak ${selectedAssignmentIds.length} data penugasan mata pelajaran yang Anda centang akan dihapus secara permanen.`
+                                : `${selectedAssignmentIds.length} checked subject assignment record(s) will be permanently removed.`}
+                        </p>
+
+                        <div className="mt-6 flex items-center justify-end gap-3">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setIsBulkDeleteOpen(false)}
+                                disabled={bulkDeleteMutation.isPending}
+                            >
+                                {isId ? 'Batal' : 'Cancel'}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                onClick={() => bulkDeleteMutation.mutate()}
+                                disabled={bulkDeleteMutation.isPending}
+                            >
+                                {bulkDeleteMutation.isPending && (
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                )}
+                                {isId
+                                    ? `Ya, Hapus (${selectedAssignmentIds.length})`
+                                    : `Yes, Delete (${selectedAssignmentIds.length})`}
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: KONFIRMASI HAPUS SEMUA (KHUSUS SUPER ADMIN) */}
+            {isDeleteAllOpen && isSuperAdmin && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="modal-delete-all-title"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+                    onClick={() => {
+                        if (!deleteAllMutation.isPending) {
+                            setIsDeleteAllOpen(false);
+                            setDeleteAllConfirmText('');
+                        }
+                    }}
+                >
+                    <div
+                        className="w-full max-w-md rounded-2xl border border-rose-300 bg-card p-6 text-foreground shadow-xl dark:border-rose-500/40"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-400">
+                            <ShieldAlert className="h-5 w-5 shrink-0" />
+                            <h3
+                                id="modal-delete-all-title"
+                                className="text-lg font-semibold"
+                            >
+                                {isId
+                                    ? 'Hapus Semua Penugasan (Super Admin)'
+                                    : 'Delete All Assignments (Super Admin)'}
+                            </h3>
+                        </div>
+
+                        <p className="mt-2 text-sm text-muted-foreground">
+                            {isId ? (
+                                <>
+                                    Tindakan ini akan menghapus{' '}
+                                    <strong className="text-foreground">
+                                        seluruh {assignments.length} data penugasan mata pelajaran
+                                    </strong>{' '}
+                                    pada{' '}
+                                    <strong className="text-foreground">
+                                        TA {activeYearObj?.name ?? ''}
+                                    </strong>{' '}
+                                    di sekolah ini. Ketik{' '}
+                                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-bold text-rose-600">
+                                        {DELETE_ALL_CONFIRM_WORD}
+                                    </code>{' '}
+                                    untuk melanjutkan.
+                                </>
+                            ) : (
+                                <>
+                                    This action will permanently delete{' '}
+                                    <strong className="text-foreground">
+                                        all {assignments.length} subject assignments
+                                    </strong>{' '}
+                                    for{' '}
+                                    <strong className="text-foreground">
+                                        AY {activeYearObj?.name ?? ''}
+                                    </strong>
+                                    . Type{' '}
+                                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-bold text-rose-600">
+                                        {DELETE_ALL_CONFIRM_WORD}
+                                    </code>{' '}
+                                    to confirm.
+                                </>
+                            )}
+                        </p>
+
+                        <div className="mt-4">
+                            <Input
+                                type="text"
+                                value={deleteAllConfirmText}
+                                onChange={(e) => setDeleteAllConfirmText(e.target.value)}
+                                placeholder={DELETE_ALL_CONFIRM_WORD}
+                                autoComplete="off"
+                            />
+                        </div>
+
+                        <div className="mt-6 flex items-center justify-end gap-3">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => {
+                                    setIsDeleteAllOpen(false);
+                                    setDeleteAllConfirmText('');
+                                }}
+                                disabled={deleteAllMutation.isPending}
+                            >
+                                {isId ? 'Batal' : 'Cancel'}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                onClick={() => deleteAllMutation.mutate()}
+                                disabled={
+                                    deleteAllMutation.isPending ||
+                                    deleteAllConfirmText.trim().toUpperCase() !==
+                                    DELETE_ALL_CONFIRM_WORD
+                                }
+                            >
+                                {deleteAllMutation.isPending && (
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                )}
+                                {isId
+                                    ? `Hapus Semua (${assignments.length})`
+                                    : `Delete All (${assignments.length})`}
                             </Button>
                         </div>
                     </div>
