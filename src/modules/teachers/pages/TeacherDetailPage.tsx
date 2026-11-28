@@ -39,6 +39,8 @@ import {
   MonitorSmartphone,
   BookOpen,
   Plus,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -107,8 +109,8 @@ async function deleteAssignmentsInBatches(ids: string[], schoolId: string) {
 }
 
 /**
- * Menerjemahkan error teknis (API, Supabase, Jaringan, atau UUID tidak valid)
- * menjadi pesan yang ramah bagi pengguna.
+- Menerjemahkan error teknis (API, Supabase, Jaringan, atau UUID tidak valid)
+- menjadi pesan yang ramah bagi pengguna.
  */
 const extractFriendlyErrorMessage = (
   error: unknown,
@@ -246,6 +248,9 @@ export function TeacherDetailPage() {
   const [deleteDialogState, setDeleteDialogState] = useState<DeletePhotoDialogState>(null);
   const [selectedAssignmentYearId, setSelectedAssignmentYearId] = useState<string>('');
 
+  // Toggle visibility for subject assignment list (collapsed by default for clean layout)
+  const [isAssignmentsExpanded, setIsAssignmentsExpanded] = useState(false);
+
   // Multi-select & CRUD state for subject assignments on this teacher
   const [selectedAssignmentIds, setSelectedAssignmentIds] = useState<string[]>([]);
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
@@ -336,6 +341,7 @@ export function TeacherDetailPage() {
 
   // Reset state modal & pilihan saat berpindah ID guru
   useEffect(() => {
+    setIsAssignmentsExpanded(false);
     setSelectedAssignmentIds([]);
     setIsBulkDeleteOpen(false);
     setIsCreateAssignmentOpen(false);
@@ -523,6 +529,16 @@ export function TeacherDetailPage() {
         ? prev.filter((item) => item !== assignmentId)
         : [...prev, assignmentId]
     );
+  };
+
+  const handleToggleAssignmentsVisibility = () => {
+    setIsAssignmentsExpanded((prev) => {
+      const next = !prev;
+      if (!next) {
+        setSelectedAssignmentIds([]);
+      }
+      return next;
+    });
   };
 
   // Guru pemilik profil ATAU pengelola administrasi/Super Admin berhak mengganti foto
@@ -753,6 +769,7 @@ export function TeacherDetailPage() {
     onSuccess: (res) => {
       setFormError(null);
       setIsCreateAssignmentOpen(false);
+      setIsAssignmentsExpanded(true);
       if (teacher?.schoolId) {
         queryClient.invalidateQueries({
           queryKey: ['teacher-subject-assignments', teacher.schoolId],
@@ -2689,26 +2706,46 @@ export function TeacherDetailPage() {
                 </div>
 
                 {/* PENUGASAN MATA PELAJARAN & ROMBEL AKTIF (TERSINKRON DENGAN REKAP PENUGASAN) */}
-                <div className="mt-5 space-y-4 border-t border-border/50 pt-5 sm:col-span-2">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-2">
-                      <BookOpen className="h-4 w-4 text-emerald-600" />
-                      <h3 className="text-sm font-semibold text-foreground">
-                        {isId
-                          ? 'Penugasan Mata Pelajaran & Kelas (Rombel)'
-                          : 'Assigned Subjects & Classes'}
-                      </h3>
-                    </div>
+                <div className="mt-5 space-y-3.5 border-t border-border/50 pt-5 sm:col-span-2">
+                  {/* Header Seksi: Baris 1 (Judul + TA satu baris), Baris 2 (Tombol Aksi berwarna di bawah TA) */}
+                  <div className="space-y-2.5">
+                    {/* Baris 1: Judul Seksi (Kiri) & Dropdown Tahun Ajaran (Kanan) */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div
+                        className="flex flex-1 items-center gap-2"
+                        style={{ minWidth: 'min(100%, 16rem)' }}
+                      >
+                        <BookOpen className="h-4 w-4 shrink-0 text-emerald-600" />
+                        <h3
+                          title={
+                            isId
+                              ? 'Penugasan Mata Pelajaran & Kelas (Rombel)'
+                              : 'Assigned Subjects & Classes'
+                          }
+                          className="truncate text-sm font-semibold text-foreground"
+                        >
+                          {isId
+                            ? 'Penugasan Mata Pelajaran & Kelas (Rombel)'
+                            : 'Assigned Subjects & Classes'}
+                        </h3>
+                        {!isAssignmentOptionsLoading && !isAssignmentsLoading && (
+                          <Badge variant="secondary" className="h-5 shrink-0 px-2 text-xs">
+                            {teacherAssignments.length}
+                          </Badge>
+                        )}
+                      </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
                       {academicYearsList.length > 0 && (
-                        <div className="w-full sm:w-48">
+                        <div
+                          className="shrink-0"
+                          style={{ width: '12.5rem', maxWidth: '100%' }}
+                        >
                           <Select
                             value={effectiveAssignmentYearId || undefined}
                             onValueChange={setSelectedAssignmentYearId}
                             disabled={isAssignmentOptionsLoading}
                           >
-                            <SelectTrigger className="h-8 text-xs">
+                            <SelectTrigger className="h-8 w-full border-border bg-muted/40 text-xs font-medium hover:bg-muted/70">
                               <SelectValue
                                 placeholder={
                                   isId ? 'Pilih Tahun Ajaran' : 'Select Academic Year'
@@ -2726,23 +2763,58 @@ export function TeacherDetailPage() {
                           </Select>
                         </div>
                       )}
+                    </div>
 
+                    {/* Baris 2: Tombol Aksi Berwarna di Bawah Dropdown TA */}
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                       {canCreateAssignment && effectiveAssignmentYearId && (
                         <Button
                           type="button"
                           size="sm"
                           onClick={openCreateAssignmentModal}
                           disabled={isAssignmentOptionsLoading}
-                          className="h-8 bg-emerald-600 px-3 text-xs text-white hover:bg-emerald-700"
+                          className="h-8 shrink-0 bg-emerald-600 px-3 text-xs font-medium text-white shadow-xs transition-colors hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                         >
                           <Plus className="mr-1.5 h-3.5 w-3.5" />
                           {isId ? 'Tambah Penugasan' : 'Add Assignment'}
                         </Button>
                       )}
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        aria-expanded={isAssignmentsExpanded}
+                        aria-controls="teacher-assignments-collapsible-panel"
+                        onClick={handleToggleAssignmentsVisibility}
+                        className={cn(
+                          'h-8 shrink-0 gap-1.5 px-3 text-xs font-medium shadow-xs transition-colors',
+                          isAssignmentsExpanded
+                            ? 'bg-sky-600 text-white hover:bg-sky-700 dark:bg-sky-600 dark:hover:bg-sky-500'
+                            : 'border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25'
+                        )}
+                      >
+                        {isAssignmentsExpanded ? (
+                          <>
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            <span>
+                              {isId ? 'Sembunyikan Daftar' : 'Hide List'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="h-3.5 w-3.5" />
+                            <span>
+                              {isId
+                                ? `Tampilkan Daftar (${teacherAssignments.length})`
+                                : `Show List (${teacherAssignments.length})`}
+                            </span>
+                          </>
+                        )}
+                      </Button>
                     </div>
                   </div>
 
-                  {/* Ringkasan Beban Jam Pelajaran Mingguan */}
+                  {/* Ringkasan Beban Jam Pelajaran Mingguan (Selalu terlihat agar ringkas) */}
                   <div className="rounded-xl border border-border/70 bg-muted/25 p-3.5">
                     <div className="flex items-center justify-between text-xs font-medium">
                       <span className="text-muted-foreground">
@@ -2777,249 +2849,254 @@ export function TeacherDetailPage() {
                     </div>
                   </div>
 
-                  {isAssignmentOptionsLoading || isAssignmentsLoading ? (
-                    <div className="flex items-center justify-center py-6">
-                      <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
-                    </div>
-                  ) : isAssignmentsError ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50/70 p-3 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
-                      <span>
-                        {isId
-                          ? 'Gagal memuat rincian penugasan mengajar.'
-                          : 'Failed to load subject assignments.'}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
-                        onClick={() => void refetchAssignments()}
-                      >
-                        <RefreshCw className="mr-1 h-3 w-3" />
-                        {dict.retry}
-                      </Button>
-                    </div>
-                  ) : teacherAssignments.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-border p-5 text-center">
-                      <p className="text-xs text-muted-foreground">
-                        {isId
-                          ? 'Belum ada penugasan mata pelajaran & rombel pada tahun ajaran ini.'
-                          : 'No subject and class assignments recorded for this academic year.'}
-                      </p>
-                      {canCreateAssignment && effectiveAssignmentYearId && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={openCreateAssignmentModal}
-                          className="mt-3 h-8 text-xs"
-                        >
-                          <Plus className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
-                          {isId ? 'Tambah Penugasan Pertama' : 'Add First Assignment'}
-                        </Button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {/* Bar Pilih Semua & Hapus Terpilih (Bulk Delete) */}
-                      {canDeleteAssignment && (
-                        <div
-                          className={cn(
-                            'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs transition-colors',
-                            selectedAssignmentIds.length > 0
-                              ? 'border-rose-200 bg-rose-50/80 dark:border-rose-500/30 dark:bg-rose-500/10'
-                              : 'border-border/70 bg-muted/30'
-                          )}
-                        >
-                          <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
-                            <input
-                              type="checkbox"
-                              ref={(el) => {
-                                if (el) {
-                                  el.indeterminate = isSomeAssignmentsSelected;
-                                }
-                              }}
-                              checked={isAllAssignmentsSelected}
-                              onChange={toggleSelectAllAssignments}
-                              aria-label={
-                                isId
-                                  ? 'Pilih semua mata pelajaran guru ini'
-                                  : 'Select all subjects for this teacher'
-                              }
-                              className="h-4 w-4 cursor-pointer rounded border-border accent-emerald-600"
-                            />
-                            <span>
-                              {selectedAssignmentIds.length > 0
-                                ? isId
-                                  ? `${selectedAssignmentIds.length} dari ${teacherAssignments.length} penugasan dipilih`
-                                  : `${selectedAssignmentIds.length} of ${teacherAssignments.length} selected`
-                                : isId
-                                  ? `Pilih Semua (${teacherAssignments.length} mapel/rombel)`
-                                  : `Select All (${teacherAssignments.length} assignment(s))`}
-                            </span>
-                          </label>
-
-                          {selectedAssignmentIds.length > 0 && (
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedAssignmentIds([])}
-                                className="text-rose-700 underline hover:text-rose-900 dark:text-rose-300"
-                              >
-                                {isId ? 'Batalkan' : 'Clear'}
-                              </button>
-                              <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                onClick={() => setIsBulkDeleteOpen(true)}
-                                disabled={isAssignmentMutationPending}
-                                className="h-7 px-2.5 text-xs"
-                              >
-                                <Trash2 className="mr-1 h-3.5 w-3.5" />
-                                {isId
-                                  ? `Hapus Terpilih (${selectedAssignmentIds.length})`
-                                  : `Delete Selected (${selectedAssignmentIds.length})`}
-                              </Button>
-                            </div>
+                  {/* Daftar Rincian Penugasan (Dapat di-Hide / Show) */}
+                  {isAssignmentsExpanded && (
+                    <div id="teacher-assignments-collapsible-panel" className="space-y-2.5">
+                      {isAssignmentOptionsLoading || isAssignmentsLoading ? (
+                        <div className="flex items-center justify-center py-6">
+                          <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+                        </div>
+                      ) : isAssignmentsError ? (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50/70 p-3 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                          <span>
+                            {isId
+                              ? 'Gagal memuat rincian penugasan mengajar.'
+                              : 'Failed to load subject assignments.'}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => void refetchAssignments()}
+                          >
+                            <RefreshCw className="mr-1 h-3 w-3" />
+                            {dict.retry}
+                          </Button>
+                        </div>
+                      ) : teacherAssignments.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-border p-5 text-center">
+                          <p className="text-xs text-muted-foreground">
+                            {isId
+                              ? 'Belum ada penugasan mata pelajaran & rombel pada tahun ajaran ini.'
+                              : 'No subject and class assignments recorded for this academic year.'}
+                          </p>
+                          {canCreateAssignment && effectiveAssignmentYearId && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={openCreateAssignmentModal}
+                              className="mt-3 h-8 text-xs"
+                            >
+                              <Plus className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                              {isId ? 'Tambah Penugasan Pertama' : 'Add First Assignment'}
+                            </Button>
                           )}
                         </div>
-                      )}
-
-                      <div className="divide-y divide-border rounded-xl border border-border/70 bg-background">
-                        {teacherAssignments.map((item, idx) => {
-                          const isOwnHomeroom = item.homeroomTeacherId === teacher.id;
-                          const isItemSelected = selectedIdSet.has(item.id);
-                          return (
+                      ) : (
+                        <div className="space-y-2.5">
+                          {/* Bar Pilih Semua & Hapus Terpilih (Bulk Delete) */}
+                          {canDeleteAssignment && (
                             <div
-                              key={item.id}
                               className={cn(
-                                'flex flex-col gap-2.5 px-4 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between',
-                                isItemSelected
-                                  ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
-                                  : 'hover:bg-muted/20'
+                                'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs transition-colors',
+                                selectedAssignmentIds.length > 0
+                                  ? 'border-rose-200 bg-rose-50/80 dark:border-rose-500/30 dark:bg-rose-500/10'
+                                  : 'border-border/70 bg-muted/30'
                               )}
                             >
-                              <div className="flex items-start gap-3">
-                                {canDeleteAssignment && (
-                                  <input
-                                    type="checkbox"
-                                    checked={isItemSelected}
-                                    onChange={() => toggleSelectAssignmentRow(item.id)}
-                                    aria-label={
-                                      isId
-                                        ? `Pilih mapel ${item.subjectName} kelas ${item.className}`
-                                        : `Select ${item.subjectName} class ${item.className}`
+                              <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                                <input
+                                  type="checkbox"
+                                  ref={(el) => {
+                                    if (el) {
+                                      el.indeterminate = isSomeAssignmentsSelected;
                                     }
-                                    className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-border accent-emerald-600"
-                                  />
-                                )}
-
-                                <span className="mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-xs font-semibold tabular-nums text-muted-foreground">
-                                  {idx + 1}
+                                  }}
+                                  checked={isAllAssignmentsSelected}
+                                  onChange={toggleSelectAllAssignments}
+                                  aria-label={
+                                    isId
+                                      ? 'Pilih semua mata pelajaran guru ini'
+                                      : 'Select all subjects for this teacher'
+                                  }
+                                  className="h-4 w-4 cursor-pointer rounded border-border accent-emerald-600"
+                                />
+                                <span>
+                                  {selectedAssignmentIds.length > 0
+                                    ? isId
+                                      ? `${selectedAssignmentIds.length} dari ${teacherAssignments.length} penugasan dipilih`
+                                      : `${selectedAssignmentIds.length} of ${teacherAssignments.length} selected`
+                                    : isId
+                                      ? `Pilih Semua (${teacherAssignments.length} mapel/rombel)`
+                                      : `Select All (${teacherAssignments.length} assignment(s))`}
                                 </span>
+                              </label>
 
-                                <div className="space-y-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-sm font-semibold text-foreground">
-                                      {item.subjectName}
+                              {selectedAssignmentIds.length > 0 && (
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedAssignmentIds([])}
+                                    className="text-rose-700 underline hover:text-rose-900 dark:text-rose-300"
+                                  >
+                                    {isId ? 'Batalkan' : 'Clear'}
+                                  </button>
+                                  <Button
+                                    type="button"
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={() => setIsBulkDeleteOpen(true)}
+                                    disabled={isAssignmentMutationPending}
+                                    className="h-7 px-2.5 text-xs"
+                                  >
+                                    <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                    {isId
+                                      ? `Hapus Terpilih (${selectedAssignmentIds.length})`
+                                      : `Delete Selected (${selectedAssignmentIds.length})`}
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="divide-y divide-border rounded-xl border border-border/70 bg-background">
+                            {teacherAssignments.map((item, idx) => {
+                              const isOwnHomeroom = item.homeroomTeacherId === teacher.id;
+                              const isItemSelected = selectedIdSet.has(item.id);
+                              return (
+                                <div
+                                  key={item.id}
+                                  className={cn(
+                                    'flex flex-col gap-2.5 px-4 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between',
+                                    isItemSelected
+                                      ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+                                      : 'hover:bg-muted/20'
+                                  )}
+                                >
+                                  <div className="flex items-start gap-3">
+                                    {canDeleteAssignment && (
+                                      <input
+                                        type="checkbox"
+                                        checked={isItemSelected}
+                                        onChange={() => toggleSelectAssignmentRow(item.id)}
+                                        aria-label={
+                                          isId
+                                            ? `Pilih mapel ${item.subjectName} kelas ${item.className}`
+                                            : `Select ${item.subjectName} class ${item.className}`
+                                        }
+                                        className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-border accent-emerald-600"
+                                      />
+                                    )}
+
+                                    <span className="mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                                      {idx + 1}
                                     </span>
-                                    {item.subjectCode && (
-                                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                                        {item.subjectCode}
-                                      </span>
-                                    )}
-                                    <Badge
-                                      variant="outline"
-                                      className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
-                                    >
-                                      {isId ? 'Kelas' : 'Class'} {item.className}
-                                      {item.classMajor ? ` (${item.classMajor})` : ''}
-                                    </Badge>
-                                    <Badge
-                                      variant="secondary"
-                                      className={cn(
-                                        'text-[11px]',
-                                        !item.isPrimary &&
-                                        'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                      )}
-                                    >
-                                      {item.isPrimary
-                                        ? isId
-                                          ? 'Pengampu Utama'
-                                          : 'Primary Teacher'
-                                        : isId
-                                          ? 'Pendamping'
-                                          : 'Co-Teacher'}
-                                    </Badge>
-                                    {isOwnHomeroom && (
-                                      <Badge
-                                        variant="outline"
-                                        className="border-sky-200 bg-sky-500/10 text-[11px] text-sky-700 dark:border-sky-500/30 dark:text-sky-300"
-                                      >
-                                        {isId ? 'Kelas Perwalian' : 'Homeroom Class'}
-                                      </Badge>
-                                    )}
+
+                                    <div className="space-y-1">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-sm font-semibold text-foreground">
+                                          {item.subjectName}
+                                        </span>
+                                        {item.subjectCode && (
+                                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                            {item.subjectCode}
+                                          </span>
+                                        )}
+                                        <Badge
+                                          variant="outline"
+                                          className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+                                        >
+                                          {isId ? 'Kelas' : 'Class'} {item.className}
+                                          {item.classMajor ? ` (${item.classMajor})` : ''}
+                                        </Badge>
+                                        <Badge
+                                          variant="secondary"
+                                          className={cn(
+                                            'text-[11px]',
+                                            !item.isPrimary &&
+                                            'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                          )}
+                                        >
+                                          {item.isPrimary
+                                            ? isId
+                                              ? 'Pengampu Utama'
+                                              : 'Primary Teacher'
+                                            : isId
+                                              ? 'Pendamping'
+                                              : 'Co-Teacher'}
+                                        </Badge>
+                                        {isOwnHomeroom && (
+                                          <Badge
+                                            variant="outline"
+                                            className="border-sky-200 bg-sky-500/10 text-[11px] text-sky-700 dark:border-sky-500/30 dark:text-sky-300"
+                                          >
+                                            {isId ? 'Kelas Perwalian' : 'Homeroom Class'}
+                                          </Badge>
+                                        )}
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                                        {item.homeroomTeacherName && (
+                                          <span>
+                                            {isId ? 'Wali Kelas:' : 'Homeroom:'}{' '}
+                                            {item.homeroomTeacherName}
+                                          </span>
+                                        )}
+                                        {item.notes && (
+                                          <span>
+                                            {isId ? 'Catatan:' : 'Notes:'} {item.notes}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
                                   </div>
 
-                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                                    {item.homeroomTeacherName && (
-                                      <span>
-                                        {isId ? 'Wali Kelas:' : 'Homeroom:'}{' '}
-                                        {item.homeroomTeacherName}
-                                      </span>
-                                    )}
-                                    {item.notes && (
-                                      <span>
-                                        {isId ? 'Catatan:' : 'Notes:'} {item.notes}
-                                      </span>
+                                  <div className="flex items-center justify-between gap-2 sm:justify-end">
+                                    <span className="w-fit shrink-0 rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold text-foreground">
+                                      {item.weeklyHours} JP / {isId ? 'minggu' : 'week'}
+                                    </span>
+
+                                    {(canUpdateAssignment || canDeleteAssignment) && (
+                                      <div className="flex items-center gap-1">
+                                        {canUpdateAssignment && (
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => openEditAssignmentModal(item)}
+                                            className="h-8 px-2 text-xs"
+                                          >
+                                            <Edit3 className="mr-1 h-3.5 w-3.5" />
+                                            {isId ? 'Ubah' : 'Edit'}
+                                          </Button>
+                                        )}
+                                        {canDeleteAssignment && (
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => setDeletingAssignment(item)}
+                                            className="h-8 px-2 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                                          >
+                                            <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                            {isId ? 'Hapus' : 'Delete'}
+                                          </Button>
+                                        )}
+                                      </div>
                                     )}
                                   </div>
                                 </div>
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2 sm:justify-end">
-                                <span className="w-fit shrink-0 rounded-md border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold text-foreground">
-                                  {item.weeklyHours} JP / {isId ? 'minggu' : 'week'}
-                                </span>
-
-                                {(canUpdateAssignment || canDeleteAssignment) && (
-                                  <div className="flex items-center gap-1">
-                                    {canUpdateAssignment && (
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => openEditAssignmentModal(item)}
-                                        className="h-8 px-2 text-xs"
-                                      >
-                                        <Edit3 className="mr-1 h-3.5 w-3.5" />
-                                        {isId ? 'Ubah' : 'Edit'}
-                                      </Button>
-                                    )}
-                                    {canDeleteAssignment && (
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => setDeletingAssignment(item)}
-                                        className="h-8 px-2 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                                      >
-                                        <Trash2 className="mr-1 h-3.5 w-3.5" />
-                                        {isId ? 'Hapus' : 'Delete'}
-                                      </Button>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  {/* Referensi Mapel dari Biodata Dapodik (Legacy/String) */}
+                  {/* Referensi Mapel dari Biodata Dapodik (Tetap ditampilkan di bawah) */}
                   {teacher.subjects && (
                     <div className="pt-2">
                       <div className="mb-2 text-xs font-medium text-muted-foreground">
