@@ -1,3 +1,4 @@
+// src/modules/teachers/pages/TeacherListPage.tsx
 import { useState, useRef, useEffect, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
@@ -42,6 +43,7 @@ type PhotoPreviewState = { id: string; fullName: string; photoUrl: string } | nu
 type ActiveMainTab = 'directory' | 'subject_assignments' | 'security_audit';
 
 const PAGE_SIZE = 10;
+const AUDIT_PAGE_SIZE_OPTIONS = [5, 10, 20, 50, 100] as const;
 const FALLBACK_HEADER_ROW = 4;
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
@@ -975,13 +977,17 @@ export function TeacherListPage() {
   const [selectedRows, setSelectedRows] = useState<string[]>([]);
   const [sortConfig, setSortConfig] = useState<SortConfig>({ key: 'fullName', direction: 'asc' });
 
-  // State Filter & Modal Log Keamanan (Khusus Super Admin)
+  // State Filter, Sort, Pagination & Modal Log Keamanan (Khusus Super Admin)
   const [auditSearchInput, setAuditSearchInput] = useState('');
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
   const [auditRoleFilter, setAuditRoleFilter] = useState<'all' | 'ADMIN' | 'TEACHER'>('all');
   const [auditFilterMode, setAuditFilterMode] = useState<
     'all' | 'logged_in' | 'never_logged_in' | 'password_changed'
   >('all');
+  const [auditSortDirection, setAuditSortDirection] = useState<'asc' | 'desc' | null>(null);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPageSize, setAuditPageSize] = useState<number>(10);
+  const [auditPageInputValue, setAuditPageInputValue] = useState('1');
   const [selectedAuditTeacher, setSelectedAuditTeacher] =
     useState<TeacherSecurityAuditItem | null>(null);
 
@@ -1015,6 +1021,8 @@ export function TeacherListPage() {
     setImportDuplicateCount(0);
     setDeleteModal({ isOpen: false, type: 'single' });
     setSelectedAuditTeacher(null);
+    setAuditPage(1);
+    setAuditPageInputValue('1');
   }, [activeSchoolId]);
 
   useEffect(() => {
@@ -1036,6 +1044,7 @@ export function TeacherListPage() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setAuditSearchQuery(auditSearchInput);
+      setAuditPage(1);
     }, 300);
     return () => clearTimeout(timer);
   }, [auditSearchInput]);
@@ -1043,6 +1052,10 @@ export function TeacherListPage() {
   useEffect(() => {
     setPageInputValue(currentPage.toString());
   }, [currentPage]);
+
+  useEffect(() => {
+    setAuditPageInputValue(auditPage.toString());
+  }, [auditPage]);
 
   useEffect(() => {
     if (!canDeleteTeacher && selectedRows.length > 0) {
@@ -1169,7 +1182,7 @@ export function TeacherListPage() {
   }, [securityAuditItems]);
 
   const filteredSecurityAuditItems = useMemo(() => {
-    return securityAuditItems.filter((item) => {
+    const filtered = securityAuditItems.filter((item) => {
       if (auditRoleFilter === 'ADMIN' && !isSchoolAdminAuditAccount(item)) {
         return false;
       }
@@ -1184,7 +1197,55 @@ export function TeacherListPage() {
         return item.passwordChangeCount > 0 || Boolean(item.passwordChangedAt);
       return true;
     });
-  }, [securityAuditItems, auditRoleFilter, auditFilterMode]);
+
+    if (!auditSortDirection) return filtered;
+
+    const factor = auditSortDirection === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const nameCmp = (a.fullName || '').localeCompare(b.fullName || '', 'id', {
+        sensitivity: 'base',
+      });
+      if (nameCmp !== 0) return nameCmp * factor;
+
+      return (a.schoolName || '').localeCompare(b.schoolName || '', 'id', {
+        sensitivity: 'base',
+      }) * factor;
+    });
+  }, [securityAuditItems, auditRoleFilter, auditFilterMode, auditSortDirection]);
+
+  // Pagination calculation untuk Audit Login & Password
+  const auditTotalItems = filteredSecurityAuditItems.length;
+  const auditTotalPages = Math.max(1, Math.ceil(auditTotalItems / auditPageSize));
+  const safeAuditPage = Math.min(auditPage, auditTotalPages);
+  const auditPageStartIndex = (safeAuditPage - 1) * auditPageSize;
+
+  useEffect(() => {
+    if (auditPage > auditTotalPages) {
+      setAuditPage(auditTotalPages);
+    }
+  }, [auditPage, auditTotalPages]);
+
+  const paginatedSecurityAuditItems = useMemo(
+    () =>
+      filteredSecurityAuditItems.slice(
+        auditPageStartIndex,
+        auditPageStartIndex + auditPageSize
+      ),
+    [filteredSecurityAuditItems, auditPageStartIndex, auditPageSize]
+  );
+
+  const toggleAuditUserSort = () => {
+    setAuditSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    setAuditPage(1);
+  };
+
+  const handleAuditPageSubmit = () => {
+    let p = parseInt(auditPageInputValue, 10);
+    if (Number.isNaN(p) || p < 1) p = 1;
+    if (p > auditTotalPages && auditTotalPages > 0) p = auditTotalPages;
+    setAuditPage(p);
+    setAuditPageInputValue(p.toString());
+  };
 
   const isLoading = teacherScope.isLoading || isTeachersQueryLoading;
 
@@ -2111,7 +2172,7 @@ export function TeacherListPage() {
                   )}
                   value={auditSearchInput}
                   onChange={(e) => setAuditSearchInput(e.target.value)}
-                  className="w-full pl-9 pr-8 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:border-amber-500"
+                  className="w-full pl-9 pr-8 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all"
                 />
                 {auditSearchInput && (
                   <button
@@ -2129,9 +2190,10 @@ export function TeacherListPage() {
                 <select
                   aria-label={tr('Filter peran akun', 'Filter account role')}
                   value={auditRoleFilter}
-                  onChange={(e) =>
-                    setAuditRoleFilter(e.target.value as 'all' | 'ADMIN' | 'TEACHER')
-                  }
+                  onChange={(e) => {
+                    setAuditRoleFilter(e.target.value as 'all' | 'ADMIN' | 'TEACHER');
+                    setAuditPage(1);
+                  }}
                   className="px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground focus:outline-none focus:border-amber-500"
                 >
                   <option value="all">
@@ -2148,15 +2210,16 @@ export function TeacherListPage() {
                 <select
                   aria-label={tr('Filter status login', 'Filter login status')}
                   value={auditFilterMode}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setAuditFilterMode(
                       e.target.value as
                       | 'all'
                       | 'logged_in'
                       | 'never_logged_in'
                       | 'password_changed'
-                    )
-                  }
+                    );
+                    setAuditPage(1);
+                  }}
                   className="px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground focus:outline-none focus:border-amber-500"
                 >
                   <option value="all">
@@ -2192,22 +2255,59 @@ export function TeacherListPage() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-muted/50 border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
-                    <th scope="col" className="px-4 py-3 font-semibold">
-                      {tr('Pengguna & Sekolah', 'User & School')}
+                    <th
+                      scope="col"
+                      className="w-14 whitespace-nowrap px-3 py-3.5 text-center font-semibold"
+                    >
+                      No
                     </th>
-                    <th scope="col" className="px-4 py-3 font-semibold">
+                    <th
+                      scope="col"
+                      tabIndex={0}
+                      aria-sort={
+                        auditSortDirection === 'asc'
+                          ? 'ascending'
+                          : auditSortDirection === 'desc'
+                            ? 'descending'
+                            : 'none'
+                      }
+                      onClick={toggleAuditUserSort}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleAuditUserSort();
+                        }
+                      }}
+                      title={tr(
+                        'Klik untuk mengurutkan nama pengguna (A-Z / Z-A)',
+                        'Click to sort user name (A-Z / Z-A)'
+                      )}
+                      className="min-w-60 whitespace-nowrap px-4 py-3.5 font-semibold cursor-pointer select-none transition-colors hover:bg-muted/80 hover:text-foreground focus:bg-muted/80 focus:outline-none"
+                    >
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{tr('Pengguna & Sekolah', 'User & School')}</span>
+                        {auditSortDirection === 'asc' ? (
+                          <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        ) : auditSortDirection === 'desc' ? (
+                          <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        ) : (
+                          <ArrowUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
+                        )}
+                      </div>
+                    </th>
+                    <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
                       {tr('Akun & Peran', 'Account & Role')}
                     </th>
-                    <th scope="col" className="px-4 py-3 font-semibold">
+                    <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
                       {tr('Login Terakhir (Tgl & Jam)', 'Last Login (Date & Time)')}
                     </th>
-                    <th scope="col" className="px-4 py-3 font-semibold">
+                    <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
                       {tr('Alamat IP & Perangkat', 'IP Address & Device')}
                     </th>
-                    <th scope="col" className="px-4 py-3 font-semibold">
+                    <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
                       {tr('Riwayat Ganti Password', 'Password Change History')}
                     </th>
-                    <th scope="col" className="px-4 py-3 text-right font-semibold">
+                    <th scope="col" className="whitespace-nowrap px-4 py-3.5 text-right font-semibold">
                       {tr('Log', 'Logs')}
                     </th>
                   </tr>
@@ -2215,14 +2315,14 @@ export function TeacherListPage() {
                 <tbody className="divide-y divide-border bg-card text-sm">
                   {isSecurityAuditLoading ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
+                      <td colSpan={7} className="px-6 py-12 text-center text-muted-foreground">
                         <Loader2 className="h-7 w-7 animate-spin text-amber-600 mx-auto mb-2" />
                         {tr('Memuat audit keamanan akun...', 'Loading account security audit...')}
                       </td>
                     </tr>
-                  ) : filteredSecurityAuditItems.length === 0 ? (
+                  ) : paginatedSecurityAuditItems.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
+                      <td colSpan={7} className="px-6 py-12 text-center text-muted-foreground">
                         {tr(
                           'Tidak ada data audit akun yang sesuai dengan filter.',
                           'No account audit records match your filter.'
@@ -2230,7 +2330,8 @@ export function TeacherListPage() {
                       </td>
                     </tr>
                   ) : (
-                    filteredSecurityAuditItems.map((item) => {
+                    paginatedSecurityAuditItems.map((item, idx) => {
+                      const rowNumber = auditPageStartIndex + idx + 1;
                       const lastLoginFmt = formatAuditDateTime(item.lastLogin, locale);
                       const pwdChangedFmt = formatAuditDateTime(item.passwordChangedAt, locale);
                       const hasChangedPassword =
@@ -2242,7 +2343,11 @@ export function TeacherListPage() {
 
                       return (
                         <tr key={rowKey} className="hover:bg-muted/40 transition-colors">
-                          <td className="px-4 py-3">
+                          <td className="whitespace-nowrap px-3 py-3.5 text-center font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                            {rowNumber}
+                          </td>
+
+                          <td className="px-4 py-3.5">
                             <div className="flex items-center gap-3">
                               <TeacherAvatarCell
                                 id={avatarId}
@@ -2271,7 +2376,7 @@ export function TeacherListPage() {
                             </div>
                           </td>
 
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             {item.userId ? (
                               <div className="space-y-1">
                                 <div className="text-xs font-medium text-foreground">
@@ -2309,7 +2414,7 @@ export function TeacherListPage() {
                             )}
                           </td>
 
-                          <td className="px-4 py-3 whitespace-nowrap">
+                          <td className="px-4 py-3.5 whitespace-nowrap">
                             {lastLoginFmt ? (
                               <div className="space-y-0.5">
                                 <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -2327,7 +2432,7 @@ export function TeacherListPage() {
                             )}
                           </td>
 
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             {item.lastLoginIp ? (
                               <div className="space-y-1">
                                 <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-border font-mono text-xs font-semibold text-foreground">
@@ -2344,7 +2449,7 @@ export function TeacherListPage() {
                             )}
                           </td>
 
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             {!item.userId ? (
                               <span className="text-xs text-muted-foreground">-</span>
                             ) : hasChangedPassword ? (
@@ -2374,7 +2479,7 @@ export function TeacherListPage() {
                             )}
                           </td>
 
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap">
                             {item.userId && (
                               <button
                                 type="button"
@@ -2393,6 +2498,131 @@ export function TeacherListPage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Audit Login & Password */}
+            {auditTotalItems > 0 && (
+              <div className="p-4 border-t border-border flex flex-col lg:flex-row items-center justify-between gap-4 bg-muted/20">
+                <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                  <span>
+                    {tr('Menampilkan', 'Showing')}{' '}
+                    <span className="font-semibold text-foreground">
+                      {auditPageStartIndex + 1}
+                    </span>{' '}
+                    {tr('sampai', 'to')}{' '}
+                    <span className="font-semibold text-foreground">
+                      {Math.min(safeAuditPage * auditPageSize, auditTotalItems)}
+                    </span>{' '}
+                    {tr('dari', 'of')}{' '}
+                    <span className="font-semibold text-foreground">{auditTotalItems}</span>{' '}
+                    {tr('akun', 'accounts')}
+                  </span>
+
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span>{tr('Per halaman:', 'Per page:')}</span>
+                    <select
+                      aria-label={tr('Jumlah akun per halaman', 'Accounts per page')}
+                      value={auditPageSize}
+                      onChange={(e) => {
+                        setAuditPageSize(Number(e.target.value));
+                        setAuditPage(1);
+                      }}
+                      className="h-8 rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground focus:border-amber-500 focus:outline-none"
+                    >
+                      {AUDIT_PAGE_SIZE_OPTIONS.map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {auditTotalPages > 1 && (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setAuditPage(1)}
+                        disabled={safeAuditPage === 1}
+                        className="p-1.5 rounded-lg border border-border bg-background hover:bg-muted disabled:opacity-30 transition-colors"
+                        title={tr('Halaman Pertama', 'First Page')}
+                        aria-label={tr('Halaman Pertama', 'First Page')}
+                      >
+                        <ChevronsLeft size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                        disabled={safeAuditPage === 1}
+                        className="p-1.5 rounded-lg border border-border bg-background hover:bg-muted disabled:opacity-30 transition-colors"
+                        title={tr('Sebelumnya', 'Previous')}
+                        aria-label={tr('Halaman Sebelumnya', 'Previous Page')}
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+                      {generatePagination(safeAuditPage, auditTotalPages).map((item, idx) =>
+                        typeof item === 'number' ? (
+                          <button
+                            type="button"
+                            key={idx}
+                            onClick={() => setAuditPage(item)}
+                            aria-current={safeAuditPage === item ? 'page' : undefined}
+                            className={cn(
+                              'w-8 h-8 flex items-center justify-center rounded-lg text-sm font-medium transition-colors',
+                              safeAuditPage === item
+                                ? 'bg-amber-600 text-white shadow-sm'
+                                : 'border border-border bg-background hover:bg-muted text-foreground'
+                            )}
+                          >
+                            {item}
+                          </button>
+                        ) : (
+                          <span key={idx} className="px-1 text-muted-foreground select-none">
+                            {item}
+                          </span>
+                        )
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setAuditPage((p) => Math.min(auditTotalPages, p + 1))}
+                        disabled={safeAuditPage === auditTotalPages}
+                        className="p-1.5 rounded-lg border border-border bg-background hover:bg-muted disabled:opacity-30 transition-colors"
+                        title={tr('Selanjutnya', 'Next')}
+                        aria-label={tr('Halaman Selanjutnya', 'Next Page')}
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAuditPage(auditTotalPages)}
+                        disabled={safeAuditPage === auditTotalPages}
+                        className="p-1.5 rounded-lg border border-border bg-background hover:bg-muted disabled:opacity-30 transition-colors"
+                        title={tr('Halaman Terakhir', 'Last Page')}
+                        aria-label={tr('Halaman Terakhir', 'Last Page')}
+                      >
+                        <ChevronsRight size={16} />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-sm text-muted-foreground pl-2 sm:border-l border-border">
+                      <span>{tr('Hal:', 'Go:')}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={auditTotalPages}
+                        aria-label={tr('Nomor halaman audit', 'Audit page number')}
+                        value={auditPageInputValue}
+                        onChange={(e) => setAuditPageInputValue(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleAuditPageSubmit()}
+                        onBlur={handleAuditPageSubmit}
+                        className="w-14 px-2 py-1 text-center bg-background border border-border rounded-lg text-sm focus:outline-none focus:border-amber-500"
+                      />
+                      <span className="text-xs">/ {auditTotalPages}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       ) : (
