@@ -12,6 +12,7 @@ import {
     Download,
     FileSpreadsheet,
     FileText,
+    IdCard,
     Loader2,
     Pencil,
     Plus,
@@ -38,6 +39,7 @@ import { supabase } from '@/services/supabase.client';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { useTeacherScope } from '@/hooks/useTeacherScope';
 import { useTranslation } from '@/hooks/useTranslation';
+import { getKurikulumMerdekaReportTitle } from '@/lib/reportFormatters';
 import type { TranslationKey } from '@/constants/translations';
 import {
     gradeService,
@@ -55,6 +57,7 @@ import type {
     ReportExamMode,
     StudentReportNoteRecord,
     SubjectOption,
+    TeacherIdLabelType,
 } from '../types/grade.types';
 
 interface AcademicYearOption {
@@ -89,8 +92,21 @@ interface StudentCrossSubjectGrade {
 
 type ActiveTab = 'GRADES' | 'NOTES' | 'RANKING';
 type P5LevelCode = 'MB' | 'SB' | 'BSH' | 'SAB';
+type SignerDropdownOption = 'AUTO' | TeacherIdLabelType;
 
 const ID_COLLATOR = new Intl.Collator('id', { sensitivity: 'base' });
+const VALID_ID_LABEL_TYPES: SignerDropdownOption[] = [
+    'AUTO',
+    'NIP',
+    'NUPTK',
+    'NIY',
+    'NBM',
+    'NONE',
+];
+
+function getTeacherIdStorageKey(schoolId: string): string {
+    return `raport_teacher_id_label_${schoolId || 'default'}`;
+}
 
 const P5_THEMES: { id: string; idLabel: string; enLabel: string }[] = [
     {
@@ -517,12 +533,8 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                             min={0}
                             max={100}
                             step="0.01"
-                            value={
-                                val !== undefined && !Number.isNaN(val) ? val : ''
-                            }
-                            onChange={(e) =>
-                                onTpChange(studentId, tpIdx, e.target.value)
-                            }
+                            value={val !== undefined && !Number.isNaN(val) ? val : ''}
+                            onChange={(e) => onTpChange(studentId, tpIdx, e.target.value)}
                             className="w-14 px-1.5 py-1.5 text-center rounded border bg-background font-medium"
                         />
                     </td>
@@ -608,11 +620,7 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                     rows={2}
                     value={row.grade.competencyDescription ?? ''}
                     onChange={(e) =>
-                        onDescChange(
-                            studentId,
-                            'competencyDescription',
-                            e.target.value
-                        )
+                        onDescChange(studentId, 'competencyDescription', e.target.value)
                     }
                     placeholder={placeholderDescSas}
                     className="w-full p-2 rounded border bg-background text-xs resize-y"
@@ -705,22 +713,13 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                         type="number"
                         min={0}
                         title={labels.attSickTitle}
-                        value={
-                            examMode === 'STS'
-                                ? note.stsSickDays
-                                : note.sickDays
-                        }
+                        value={examMode === 'STS' ? note.stsSickDays : note.sickDays}
                         onChange={(e) => {
-                            const val = Math.max(
-                                0,
-                                Number(e.target.value) || 0
-                            );
+                            const val = Math.max(0, Number(e.target.value) || 0);
                             onUpdateNote(studentId, (prev) => ({
                                 ...prev,
-                                stsSickDays:
-                                    examMode === 'STS' ? val : prev.stsSickDays,
-                                sickDays:
-                                    examMode === 'SAS' ? val : prev.sickDays,
+                                stsSickDays: examMode === 'STS' ? val : prev.stsSickDays,
+                                sickDays: examMode === 'SAS' ? val : prev.sickDays,
                             }));
                         }}
                         className="w-10 px-1 py-1.5 text-center rounded border bg-background font-semibold"
@@ -735,20 +734,13 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                                 : note.permissionDays
                         }
                         onChange={(e) => {
-                            const val = Math.max(
-                                0,
-                                Number(e.target.value) || 0
-                            );
+                            const val = Math.max(0, Number(e.target.value) || 0);
                             onUpdateNote(studentId, (prev) => ({
                                 ...prev,
                                 stsPermissionDays:
-                                    examMode === 'STS'
-                                        ? val
-                                        : prev.stsPermissionDays,
+                                    examMode === 'STS' ? val : prev.stsPermissionDays,
                                 permissionDays:
-                                    examMode === 'SAS'
-                                        ? val
-                                        : prev.permissionDays,
+                                    examMode === 'SAS' ? val : prev.permissionDays,
                             }));
                         }}
                         className="w-10 px-1 py-1.5 text-center rounded border bg-background font-semibold"
@@ -757,24 +749,13 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                         type="number"
                         min={0}
                         title={labels.attAlphaTitle}
-                        value={
-                            examMode === 'STS'
-                                ? note.stsAlphaDays
-                                : note.alphaDays
-                        }
+                        value={examMode === 'STS' ? note.stsAlphaDays : note.alphaDays}
                         onChange={(e) => {
-                            const val = Math.max(
-                                0,
-                                Number(e.target.value) || 0
-                            );
+                            const val = Math.max(0, Number(e.target.value) || 0);
                             onUpdateNote(studentId, (prev) => ({
                                 ...prev,
-                                stsAlphaDays:
-                                    examMode === 'STS'
-                                        ? val
-                                        : prev.stsAlphaDays,
-                                alphaDays:
-                                    examMode === 'SAS' ? val : prev.alphaDays,
+                                stsAlphaDays: examMode === 'STS' ? val : prev.stsAlphaDays,
+                                alphaDays: examMode === 'SAS' ? val : prev.alphaDays,
                             }));
                         }}
                         className="w-10 px-1 py-1.5 text-center rounded border bg-background font-semibold"
@@ -792,10 +773,7 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                     <select
                         value={p5Code}
                         onChange={(e) =>
-                            onP5LevelChange(
-                                row,
-                                e.target.value as P5LevelCode
-                            )
+                            onP5LevelChange(row, e.target.value as P5LevelCode)
                         }
                         className={cn(
                             'w-full px-2 py-1.5 rounded-lg border text-xs font-semibold',
@@ -809,8 +787,7 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                         ))}
                     </select>
                     <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
-                        {note.cocurricularNote?.trim() ||
-                            labels.p5EmptyPreview}
+                        {note.cocurricularNote?.trim() || labels.p5EmptyPreview}
                     </p>
                 </td>
             )}
@@ -829,13 +806,8 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                             onUpdateNote(studentId, (prev) => ({
                                 ...prev,
                                 stsHomeroomNote:
-                                    examMode === 'STS'
-                                        ? val
-                                        : prev.stsHomeroomNote,
-                                homeroomNote:
-                                    examMode === 'SAS'
-                                        ? val
-                                        : prev.homeroomNote,
+                                    examMode === 'STS' ? val : prev.stsHomeroomNote,
+                                homeroomNote: examMode === 'SAS' ? val : prev.homeroomNote,
                             }));
                         }}
                         placeholder={labels.homeroomNotePlaceholder}
@@ -876,13 +848,9 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                     >
                         <option value="PROSES">{labels.promoProses}</option>
                         <option value="NAIK_KELAS">{labels.promoNaik}</option>
-                        <option value="TINGGAL_KELAS">
-                            {labels.promoTinggal}
-                        </option>
+                        <option value="TINGGAL_KELAS">{labels.promoTinggal}</option>
                         <option value="LULUS">{labels.promoLulus}</option>
-                        <option value="TIDAK_LULUS">
-                            {labels.promoTidakLulus}
-                        </option>
+                        <option value="TIDAK_LULUS">{labels.promoTidakLulus}</option>
                     </select>
                 )}
             </td>
@@ -897,20 +865,14 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                             onUpdateNote(studentId, (prev) => ({
                                 ...prev,
                                 isStsPublished:
-                                    examMode === 'STS'
-                                        ? checked
-                                        : prev.isStsPublished,
+                                    examMode === 'STS' ? checked : prev.isStsPublished,
                                 isSasPublished:
-                                    examMode === 'SAS'
-                                        ? checked
-                                        : prev.isSasPublished,
+                                    examMode === 'SAS' ? checked : prev.isSasPublished,
                             }));
                         }}
                     />
                     <span>
-                        {isPublished
-                            ? labels.statusPublished
-                            : labels.statusDraft}
+                        {isPublished ? labels.statusPublished : labels.statusDraft}
                     </span>
                 </label>
             </td>
@@ -964,6 +926,12 @@ export default function GradesAndReportPage() {
         useTeacherScope(resolvedSchoolId);
     const homeroomClassIdsKey = homeroomClassIds.join(',');
 
+    // Pengaturan Label Identitas Wali Kelas & Kepala Sekolah (Default: AUTO mengikuti profil sekolah)
+    const [teacherIdLabelType, setTeacherIdLabelType] =
+        useState<SignerDropdownOption>('AUTO');
+    const teacherIdLabelTypeRef = useRef(teacherIdLabelType);
+    teacherIdLabelTypeRef.current = teacherIdLabelType;
+
     // Filter Akademik
     const [academicYears, setAcademicYears] = useState<AcademicYearOption[]>([]);
     const [selectedYearId, setSelectedYearId] = useState<string>('');
@@ -976,6 +944,11 @@ export default function GradesAndReportPage() {
 
     const [examMode, setExamMode] = useState<ReportExamMode>('SAS');
     const [activeTab, setActiveTab] = useState<ActiveTab>('GRADES');
+
+    const reportHeader = useMemo(
+        () => getKurikulumMerdekaReportTitle(examMode, activeLang),
+        [examMode, activeLang]
+    );
 
     // Pengurutan Abjad Kolom Student Name / Nama Siswa
     const [nameSortOrder, setNameSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -1076,6 +1049,47 @@ export default function GradesAndReportPage() {
         semesterId: selectedSemesterId,
         classId: selectedClassId,
         examMode,
+    };
+
+    // Muat preferensi format identitas Wali Kelas / Kepsek dari localStorage per sekolah
+    useEffect(() => {
+        if (!resolvedSchoolId) return;
+        try {
+            const saved = localStorage.getItem(
+                getTeacherIdStorageKey(resolvedSchoolId)
+            ) as SignerDropdownOption | null;
+            if (saved && VALID_ID_LABEL_TYPES.includes(saved)) {
+                setTeacherIdLabelType(saved);
+            }
+        } catch {
+            // Abaikan jika storage tidak tersedia
+        }
+    }, [resolvedSchoolId]);
+
+    const handleTeacherIdLabelTypeChange = (nextType: SignerDropdownOption) => {
+        setTeacherIdLabelType(nextType);
+        if (!resolvedSchoolId) return;
+        try {
+            localStorage.setItem(
+                getTeacherIdStorageKey(resolvedSchoolId),
+                nextType
+            );
+        } catch {
+            // Abaikan jika storage penuh/diblokir
+        }
+        toast.success(
+            nextType === 'AUTO'
+                ? activeLang === 'en'
+                    ? 'Report signature ID set to automatic (NIP / NUPTK from school profile).'
+                    : 'Identitas tanda tangan raport diatur ke Otomatis (NIP / NUPTK profil sekolah).'
+                : nextType === 'NONE'
+                    ? activeLang === 'en'
+                        ? 'Teacher & principal ID number hidden from report PDF.'
+                        : 'Nomor induk Wali Kelas & Kepala Sekolah disembunyikan pada PDF.'
+                    : activeLang === 'en'
+                        ? `Report signature ID format set to ${nextType}.`
+                        : `Format identitas tanda tangan raport diatur ke ${nextType}.`
+        );
     };
 
     // 1. Resolusi School ID & Teacher ID
@@ -1192,7 +1206,7 @@ export default function GradesAndReportPage() {
         }
     }, [filteredSemesters, selectedSemesterId]);
 
-    // 3. Muat Daftar Kelas (stabilized dependencies)
+    // 3. Muat Daftar Kelas
     useEffect(() => {
         if (!resolvedSchoolId || !selectedYearId) return;
         let active = true;
@@ -1295,7 +1309,6 @@ export default function GradesAndReportPage() {
             setTpCount(Math.max(3, maxExistingTp));
             setGradeRows(sortedRows);
 
-            // Pre-populate notesMap untuk seluruh siswa agar referensi objek stabil
             const hydratedMap = new Map<string, StudentReportNoteRecord>();
             const detectedLevels: Record<string, P5LevelCode> = {};
 
@@ -1426,7 +1439,7 @@ export default function GradesAndReportPage() {
         }
     }, [activeTab, loadRankings]);
 
-    // Handler Input Tab 1 (Referensi stabil agar React.memo bekerja maksimal)
+    // Handler Input Tab 1
     const handleFormativeTpChange = useCallback(
         (studentId: string, tpIndex: number, rawValue: string) => {
             const parsedVal = clampScore(rawValue);
@@ -1438,10 +1451,8 @@ export default function GradesAndReportPage() {
                     while (nextScores.length <= tpIndex) {
                         nextScores.push(Number.NaN);
                     }
-                    nextScores[tpIndex] =
-                        parsedVal === null ? Number.NaN : parsedVal;
+                    nextScores[tpIndex] = parsedVal === null ? Number.NaN : parsedVal;
 
-                    // Hapus slot NaN di bagian paling belakang saja agar posisi TP tidak bergeser
                     while (
                         nextScores.length > 0 &&
                         Number.isNaN(nextScores[nextScores.length - 1])
@@ -1591,10 +1602,9 @@ export default function GradesAndReportPage() {
                             row.grade.stsCompetencyDescription?.trim()
                                 ? row.grade.stsCompetencyDescription
                                 : buildAutoDescription(subjName, stsBasis, true),
-                        competencyDescription:
-                            row.grade.competencyDescription?.trim()
-                                ? row.grade.competencyDescription
-                                : buildAutoDescription(subjName, sasBasis, false),
+                        competencyDescription: row.grade.competencyDescription?.trim()
+                            ? row.grade.competencyDescription
+                            : buildAutoDescription(subjName, sasBasis, false),
                     },
                 };
             })
@@ -1624,7 +1634,7 @@ export default function GradesAndReportPage() {
         }
     };
 
-    // Handler Input Tab 2 (Referensi stabil agar React.memo bekerja maksimal)
+    // Handler Input Tab 2
     const updateStudentNoteState = useCallback(
         (
             studentId: string,
@@ -1659,13 +1669,9 @@ export default function GradesAndReportPage() {
                 next.set(sId, {
                     ...current,
                     reportDateSts:
-                        examMode === 'STS'
-                            ? newDate || null
-                            : current.reportDateSts,
+                        examMode === 'STS' ? newDate || null : current.reportDateSts,
                     reportDateSas:
-                        examMode === 'SAS'
-                            ? newDate || null
-                            : current.reportDateSas,
+                        examMode === 'SAS' ? newDate || null : current.reportDateSas,
                 });
             });
             return next;
@@ -1754,14 +1760,10 @@ export default function GradesAndReportPage() {
                     studentName: row.student.fullName,
                     mode,
                     subjectScores,
-                    sickDays:
-                        mode === 'STS' ? prev.stsSickDays : prev.sickDays,
+                    sickDays: mode === 'STS' ? prev.stsSickDays : prev.sickDays,
                     permissionDays:
-                        mode === 'STS'
-                            ? prev.stsPermissionDays
-                            : prev.permissionDays,
-                    alphaDays:
-                        mode === 'STS' ? prev.stsAlphaDays : prev.alphaDays,
+                        mode === 'STS' ? prev.stsPermissionDays : prev.permissionDays,
+                    alphaDays: mode === 'STS' ? prev.stsAlphaDays : prev.alphaDays,
                     extracurriculars: prev.extracurriculars,
                 });
 
@@ -1777,10 +1779,8 @@ export default function GradesAndReportPage() {
                     ...prev,
                     stsHomeroomNote:
                         mode === 'STS' ? autoHomeroom : prev.stsHomeroomNote,
-                    homeroomNote:
-                        mode === 'SAS' ? autoHomeroom : prev.homeroomNote,
-                    cocurricularNote:
-                        mode === 'SAS' ? autoP5 : prev.cocurricularNote,
+                    homeroomNote: mode === 'SAS' ? autoHomeroom : prev.homeroomNote,
+                    cocurricularNote: mode === 'SAS' ? autoP5 : prev.cocurricularNote,
                 };
             });
 
@@ -1840,17 +1840,13 @@ export default function GradesAndReportPage() {
                     mode: examMode,
                     subjectScores,
                     sickDays:
-                        examMode === 'STS'
-                            ? current.stsSickDays
-                            : current.sickDays,
+                        examMode === 'STS' ? current.stsSickDays : current.sickDays,
                     permissionDays:
                         examMode === 'STS'
                             ? current.stsPermissionDays
                             : current.permissionDays,
                     alphaDays:
-                        examMode === 'STS'
-                            ? current.stsAlphaDays
-                            : current.alphaDays,
+                        examMode === 'STS' ? current.stsAlphaDays : current.alphaDays,
                     extracurriculars: current.extracurriculars,
                 });
 
@@ -1872,9 +1868,7 @@ export default function GradesAndReportPage() {
                         examMode === 'SAS' && shouldFillHomeroom
                             ? autoHomeroom
                             : current.homeroomNote,
-                    cocurricularNote: shouldFillP5
-                        ? autoP5
-                        : current.cocurricularNote,
+                    cocurricularNote: shouldFillP5 ? autoP5 : current.cocurricularNote,
                 });
             });
             return next;
@@ -1939,10 +1933,9 @@ export default function GradesAndReportPage() {
             }
             setHasUnsavedNotes(false);
             toast.success(
-                tr('grades.toastAllNotesSaved', {
-                    mode: examMode,
-                    count: gradeRows.length,
-                })
+                activeLang === 'en'
+                    ? `${reportHeader.title} notes saved for ${gradeRows.length} students.`
+                    : `Catatan ${reportHeader.title} untuk ${gradeRows.length} siswa berhasil disimpan.`
             );
             await loadGradeAndNotesData();
         } catch (err) {
@@ -2030,6 +2023,8 @@ export default function GradesAndReportPage() {
             semesterType: sem.type,
             homeroomTeacherName: cls.homeroomTeacherName,
             homeroomTeacherNip: cls.homeroomTeacherNip,
+            teacherIdLabelType:
+                teacherIdLabelType === 'AUTO' ? undefined : teacherIdLabelType,
         };
     }, [
         classes,
@@ -2038,6 +2033,7 @@ export default function GradesAndReportPage() {
         selectedYearId,
         semesters,
         selectedSemesterId,
+        teacherIdLabelType,
     ]);
 
     const currentClassContextRef = useRef(currentClassContext);
@@ -2059,7 +2055,30 @@ export default function GradesAndReportPage() {
                         schoolId,
                         semesterId,
                         studentId: row.student.id,
+                        classId: ctx.classId,
                     });
+
+                const resolvedSigners = bundleRes.data.signers;
+                const manualOverride =
+                    teacherIdLabelTypeRef.current === 'AUTO'
+                        ? undefined
+                        : teacherIdLabelTypeRef.current;
+
+                const effectiveClassContext: ClassReportContext = {
+                    ...ctx,
+                    homeroomTeacherName:
+                        resolvedSigners?.homeroomName ?? ctx.homeroomTeacherName,
+                    homeroomTeacherNip:
+                        resolvedSigners?.homeroomNip ?? ctx.homeroomTeacherNip,
+                    homeroomTeacherNuptk:
+                        resolvedSigners?.homeroomNuptk ??
+                        ctx.homeroomTeacherNuptk ??
+                        null,
+                    reportSignerIdMode:
+                        resolvedSigners?.signerIdMode ??
+                        bundleRes.data.school.reportSignerIdMode,
+                    teacherIdLabelType: manualOverride,
+                };
 
                 const note =
                     notesMapRef.current.get(row.student.id) ??
@@ -2075,8 +2094,9 @@ export default function GradesAndReportPage() {
                 await generateCurriculumMerdekaReportPdf({
                     mode,
                     lang: activeLang,
+                    teacherIdLabelType: manualOverride,
                     school: bundleRes.data.school,
-                    classContext: ctx,
+                    classContext: effectiveClassContext,
                     student: row.student,
                     subjects: bundleRes.data.subjects,
                     grades: bundleRes.data.grades,
@@ -2084,11 +2104,11 @@ export default function GradesAndReportPage() {
                     achievements: bundleRes.data.achievements,
                 });
 
+                const docTitle = getKurikulumMerdekaReportTitle(mode, activeLang).title;
                 toast.success(
-                    trRef.current('grades.toastSinglePdfDownloaded', {
-                        mode,
-                        name: row.student.fullName,
-                    })
+                    activeLang === 'en'
+                        ? `${docTitle} PDF for ${row.student.fullName} downloaded.`
+                        : `PDF ${docTitle} untuk ${row.student.fullName} berhasil diunduh.`
                 );
             } catch (err) {
                 toast.error(
@@ -2123,11 +2143,34 @@ export default function GradesAndReportPage() {
                 studentIds,
             });
 
+            const resolvedSigners = batchRes.data.signers;
+            const manualOverride =
+                teacherIdLabelType === 'AUTO' ? undefined : teacherIdLabelType;
+
+            const effectiveClassContext: ClassReportContext = {
+                ...currentClassContext,
+                homeroomTeacherName:
+                    resolvedSigners?.homeroomName ??
+                    currentClassContext.homeroomTeacherName,
+                homeroomTeacherNip:
+                    resolvedSigners?.homeroomNip ??
+                    currentClassContext.homeroomTeacherNip,
+                homeroomTeacherNuptk:
+                    resolvedSigners?.homeroomNuptk ??
+                    currentClassContext.homeroomTeacherNuptk ??
+                    null,
+                reportSignerIdMode:
+                    resolvedSigners?.signerIdMode ??
+                    batchRes.data.school.reportSignerIdMode,
+                teacherIdLabelType: manualOverride,
+            };
+
             const inputs = gradeRows.map((row) => ({
                 mode: examMode,
                 lang: activeLang,
+                teacherIdLabelType: manualOverride,
                 school: batchRes.data.school,
-                classContext: currentClassContext,
+                classContext: effectiveClassContext,
                 student: row.student,
                 subjects: batchRes.data.subjects,
                 grades: batchRes.data.gradesByStudent.get(row.student.id) ?? [],
@@ -2147,10 +2190,9 @@ export default function GradesAndReportPage() {
 
             await generateClassBatchReportPdf(inputs);
             toast.success(
-                tr('grades.toastClassPdfDownloaded', {
-                    mode: examMode,
-                    count: inputs.length,
-                })
+                activeLang === 'en'
+                    ? `${inputs.length} ${reportHeader.title} PDFs downloaded.`
+                    : `PDF ${reportHeader.title} untuk ${inputs.length} siswa berhasil diunduh.`
             );
         } catch (err) {
             toast.error(
@@ -2232,32 +2274,47 @@ export default function GradesAndReportPage() {
                     </p>
                 </div>
 
-                {/* Saklar Mode Raport STS / SAS */}
-                <div className="inline-flex items-center p-1 rounded-xl border bg-muted/50">
-                    <button
-                        type="button"
-                        onClick={() => setExamMode('STS')}
-                        className={cn(
-                            'px-4 py-2 rounded-lg text-sm font-semibold transition-all',
-                            examMode === 'STS'
-                                ? 'bg-primary text-primary-foreground shadow-xs'
-                                : 'text-muted-foreground hover:text-foreground'
-                        )}
-                    >
-                        {tr('grades.modeSts')}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setExamMode('SAS')}
-                        className={cn(
-                            'px-4 py-2 rounded-lg text-sm font-semibold transition-all',
-                            examMode === 'SAS'
-                                ? 'bg-primary text-primary-foreground shadow-xs'
-                                : 'text-muted-foreground hover:text-foreground'
-                        )}
-                    >
-                        {tr('grades.modeSas')}
-                    </button>
+                {/* Saklar Mode Laporan Tengah Semester / Laporan Hasil Belajar (Akhir Semester) */}
+                <div className="flex flex-col items-start lg:items-end gap-1.5">
+                    <div className="inline-flex items-center p-1 rounded-xl border bg-muted/50">
+                        <button
+                            type="button"
+                            onClick={() => setExamMode('STS')}
+                            className={cn(
+                                'px-4 py-2 rounded-lg text-sm font-semibold transition-all',
+                                examMode === 'STS'
+                                    ? 'bg-primary text-primary-foreground shadow-xs'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            )}
+                        >
+                            {activeLang === 'en'
+                                ? 'Mid-Semester Report'
+                                : 'Laporan Tengah Semester'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setExamMode('SAS')}
+                            className={cn(
+                                'px-4 py-2 rounded-lg text-sm font-semibold transition-all',
+                                examMode === 'SAS'
+                                    ? 'bg-primary text-primary-foreground shadow-xs'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            )}
+                        >
+                            {activeLang === 'en'
+                                ? 'Semester Learning Report'
+                                : 'Laporan Hasil Belajar'}
+                        </button>
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                        {examMode === 'SAS'
+                            ? activeLang === 'en'
+                                ? `Active Document: ${reportHeader.title} (Extracurricular, P5, Principal Signature & Stamp)`
+                                : `Dokumen Aktif: ${reportHeader.title} (Ekskul, P5, TTD Kepsek & Stempel)`
+                            : activeLang === 'en'
+                                ? `Active Document: ${reportHeader.title}`
+                                : `Dokumen Aktif: ${reportHeader.title}`}
+                    </span>
                 </div>
             </div>
 
@@ -2626,9 +2683,9 @@ export default function GradesAndReportPage() {
                                 <div>
                                     <CardTitle className="text-lg flex items-center gap-2">
                                         <span>
-                                            {tr('grades.classSettingsTitle', {
-                                                mode: examMode,
-                                            })}
+                                            {activeLang === 'en'
+                                                ? `Class Report Settings — ${reportHeader.title}`
+                                                : `Pengaturan Rapor Kelas — ${reportHeader.title}`}
                                         </span>
                                         {hasUnsavedNotes && (
                                             <Badge className="bg-amber-500 text-white text-[11px]">
@@ -2669,9 +2726,9 @@ export default function GradesAndReportPage() {
                                         ) : (
                                             <Download className="w-4 h-4" />
                                         )}
-                                        {tr('grades.btnDownloadClassPdf', {
-                                            count: gradeRows.length,
-                                        })}
+                                        {activeLang === 'en'
+                                            ? `Download Class PDF (${gradeRows.length})`
+                                            : `Unduh PDF Satu Kelas (${gradeRows.length})`}
                                     </button>
                                 </div>
                             </div>
@@ -2696,10 +2753,7 @@ export default function GradesAndReportPage() {
                                                 className="w-full px-3 py-2 rounded-lg border bg-background font-medium"
                                             >
                                                 {P5_THEMES.map((theme) => (
-                                                    <option
-                                                        key={theme.id}
-                                                        value={theme.idLabel}
-                                                    >
+                                                    <option key={theme.id} value={theme.idLabel}>
                                                         {activeLang === 'en'
                                                             ? theme.enLabel
                                                             : theme.idLabel}
@@ -2718,12 +2772,8 @@ export default function GradesAndReportPage() {
                                             <input
                                                 type="text"
                                                 value={p5ActivityTitle}
-                                                onChange={(e) =>
-                                                    setP5ActivityTitle(e.target.value)
-                                                }
-                                                placeholder={tr(
-                                                    'grades.p5ActivityPlaceholder'
-                                                )}
+                                                onChange={(e) => setP5ActivityTitle(e.target.value)}
+                                                placeholder={tr('grades.p5ActivityPlaceholder')}
                                                 className="w-full px-3 py-2 rounded-lg border bg-background"
                                             />
                                         </div>
@@ -2735,16 +2785,12 @@ export default function GradesAndReportPage() {
                                         </label>
                                         <div className="flex flex-wrap gap-2">
                                             {P5_DIMENSION_KEYS.map((dim) => {
-                                                const active = p5Dimensions.includes(
-                                                    dim.idText
-                                                );
+                                                const active = p5Dimensions.includes(dim.idText);
                                                 return (
                                                     <button
                                                         key={dim.id}
                                                         type="button"
-                                                        onClick={() =>
-                                                            toggleP5Dimension(dim.idText)
-                                                        }
+                                                        onClick={() => toggleP5Dimension(dim.idText)}
                                                         className={cn(
                                                             'px-3 py-1.5 rounded-full border text-xs font-medium transition-colors',
                                                             active
@@ -2764,12 +2810,58 @@ export default function GradesAndReportPage() {
 
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                                 <div className="flex flex-wrap items-center gap-2.5">
+                                    {/* Pengaturan Format Nomor Identitas Wali Kelas & Kepsek */}
+                                    <div className="flex items-center gap-2 bg-muted/50 px-3 py-1.5 rounded-lg border text-xs">
+                                        <IdCard className="w-3.5 h-3.5 text-primary shrink-0" />
+                                        <span className="font-semibold">
+                                            {activeLang === 'en'
+                                                ? 'Teacher ID Label:'
+                                                : 'Identitas Pendidik:'}
+                                        </span>
+                                        <select
+                                            value={teacherIdLabelType}
+                                            onChange={(e) =>
+                                                handleTeacherIdLabelTypeChange(
+                                                    e.target.value as SignerDropdownOption
+                                                )
+                                            }
+                                            className="px-2 py-1 text-xs rounded border bg-background font-medium"
+                                        >
+                                            <option value="AUTO">
+                                                {activeLang === 'en'
+                                                    ? 'Automatic (School Profile)'
+                                                    : 'Otomatis (Profil Sekolah)'}
+                                            </option>
+                                            <option value="NIP">
+                                                {activeLang === 'en'
+                                                    ? 'Public School (NIP)'
+                                                    : 'Sekolah Negeri (NIP)'}
+                                            </option>
+                                            <option value="NUPTK">
+                                                {activeLang === 'en'
+                                                    ? 'Private School (NUPTK)'
+                                                    : 'Sekolah Swasta (NUPTK)'}
+                                            </option>
+                                            <option value="NIY">
+                                                {activeLang === 'en'
+                                                    ? 'Foundation ID (NIY)'
+                                                    : 'Yayasan / Swasta (NIY)'}
+                                            </option>
+                                            <option value="NBM">Muhammadiyah (NBM)</option>
+                                            <option value="NONE">
+                                                {activeLang === 'en'
+                                                    ? 'Hide ID Number'
+                                                    : 'Sembunyikan Nomor'}
+                                            </option>
+                                        </select>
+                                    </div>
+
                                     <div className="flex items-center gap-2 bg-muted/50 px-3 py-1.5 rounded-lg border text-xs">
                                         <Calendar className="w-3.5 h-3.5 text-primary" />
                                         <span className="font-semibold">
-                                            {tr('grades.reportDateLabel', {
-                                                mode: examMode,
-                                            })}
+                                            {activeLang === 'en'
+                                                ? 'Report Date:'
+                                                : 'Tanggal Rapor:'}
                                         </span>
                                         <input
                                             type="date"
@@ -2839,13 +2931,13 @@ export default function GradesAndReportPage() {
                                         onClick={() =>
                                             handlePublishAllClassReports(examMode, true)
                                         }
-                                        disabled={
-                                            isPublishingBatch || gradeRows.length === 0
-                                        }
+                                        disabled={isPublishingBatch || gradeRows.length === 0}
                                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300 disabled:opacity-50"
                                     >
                                         <CheckCircle2 className="w-3.5 h-3.5" />
-                                        {tr('grades.btnPublishAll', { mode: examMode })}
+                                        {activeLang === 'en'
+                                            ? `Publish All (${gradeRows.length})`
+                                            : `Publikasikan Semua (${gradeRows.length})`}
                                     </button>
                                 </div>
                             </div>
@@ -2914,9 +3006,9 @@ export default function GradesAndReportPage() {
                                                     </th>
                                                 )}
                                                 <th className="px-3 py-3 min-w-65">
-                                                    {tr('grades.colHomeroomNote', {
-                                                        mode: examMode,
-                                                    })}
+                                                    {activeLang === 'en'
+                                                        ? 'Homeroom Teacher Notes'
+                                                        : 'Catatan Wali Kelas'}
                                                 </th>
                                                 <th className="px-3 py-3 min-w-41.25">
                                                     {tr('grades.colEkskulStatus')}
@@ -2949,14 +3041,9 @@ export default function GradesAndReportPage() {
                                                         index={idx}
                                                         note={note}
                                                         examMode={examMode}
-                                                        p5Code={
-                                                            p5LevelByStudent[
-                                                            row.student.id
-                                                            ] ?? 'BSH'
-                                                        }
+                                                        p5Code={p5LevelByStudent[row.student.id] ?? 'BSH'}
                                                         isPrintingThis={
-                                                            printingStudentId ===
-                                                            row.student.id
+                                                            printingStudentId === row.student.id
                                                         }
                                                         p5LevelOptions={p5LevelOptions}
                                                         labels={{
@@ -2964,27 +3051,17 @@ export default function GradesAndReportPage() {
                                                             ekskulBtnText: tr(
                                                                 'grades.ekskulAndNarrativeBtn',
                                                                 {
-                                                                    count: note
-                                                                        .extracurriculars
-                                                                        .length,
+                                                                    count: note.extracurriculars.length,
                                                                 }
                                                             ),
                                                         }}
-                                                        onUpdateNote={
-                                                            updateStudentNoteState
-                                                        }
-                                                        onP5LevelChange={
-                                                            handleStudentP5LevelChange
-                                                        }
+                                                        onUpdateNote={updateStudentNoteState}
+                                                        onP5LevelChange={handleStudentP5LevelChange}
                                                         onGenerateSingle={
                                                             handleGenerateSingleStudentNotes
                                                         }
-                                                        onOpenDetail={
-                                                            setDetailStudentRow
-                                                        }
-                                                        onPrintSingle={
-                                                            handlePrintSingleStudentPdf
-                                                        }
+                                                        onOpenDetail={setDetailStudentRow}
+                                                        onPrintSingle={handlePrintSingleStudentPdf}
                                                     />
                                                 );
                                             })}
@@ -3028,8 +3105,8 @@ export default function GradesAndReportPage() {
                                                 {detailStudentRow.student.fullName}
                                             </h3>
                                             <p className="text-xs text-muted-foreground">
-                                                NIS: {detailStudentRow.student.nis || '-'} |
-                                                NISN: {detailStudentRow.student.nisn}
+                                                NIS: {detailStudentRow.student.nis || '-'} | NISN:{' '}
+                                                {detailStudentRow.student.nisn}
                                             </p>
                                         </div>
                                         <button
@@ -3052,9 +3129,8 @@ export default function GradesAndReportPage() {
                                                     onClick={() =>
                                                         handleStudentP5LevelChange(
                                                             detailStudentRow,
-                                                            p5LevelByStudent[
-                                                            detailStudentRow.student.id
-                                                            ] ?? 'BSH'
+                                                            p5LevelByStudent[detailStudentRow.student.id] ??
+                                                            'BSH'
                                                         )
                                                     }
                                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded border bg-indigo-50 text-indigo-700 font-medium hover:bg-indigo-100"
@@ -3118,10 +3194,7 @@ export default function GradesAndReportPage() {
                                             ) : (
                                                 <div className="space-y-2">
                                                     {note.extracurriculars.map(
-                                                        (
-                                                            ex: ExtracurricularItem,
-                                                            exIdx: number
-                                                        ) => (
+                                                        (ex: ExtracurricularItem, exIdx: number) => (
                                                             <div
                                                                 key={exIdx}
                                                                 className="grid grid-cols-12 gap-2 items-center"
@@ -3131,21 +3204,18 @@ export default function GradesAndReportPage() {
                                                                     value={ex.name}
                                                                     onChange={(e) =>
                                                                         updateStudentNoteState(
-                                                                            detailStudentRow
-                                                                                .student.id,
+                                                                            detailStudentRow.student.id,
                                                                             (prev) => {
                                                                                 const list = [
                                                                                     ...prev.extracurriculars,
                                                                                 ];
                                                                                 list[exIdx] = {
                                                                                     ...list[exIdx],
-                                                                                    name: e.target
-                                                                                        .value,
+                                                                                    name: e.target.value,
                                                                                 };
                                                                                 return {
                                                                                     ...prev,
-                                                                                    extracurriculars:
-                                                                                        list,
+                                                                                    extracurriculars: list,
                                                                                 };
                                                                             }
                                                                         )
@@ -3159,22 +3229,18 @@ export default function GradesAndReportPage() {
                                                                     value={ex.predicate}
                                                                     onChange={(e) =>
                                                                         updateStudentNoteState(
-                                                                            detailStudentRow
-                                                                                .student.id,
+                                                                            detailStudentRow.student.id,
                                                                             (prev) => {
                                                                                 const list = [
                                                                                     ...prev.extracurriculars,
                                                                                 ];
                                                                                 list[exIdx] = {
                                                                                     ...list[exIdx],
-                                                                                    predicate:
-                                                                                        e.target
-                                                                                            .value,
+                                                                                    predicate: e.target.value,
                                                                                 };
                                                                                 return {
                                                                                     ...prev,
-                                                                                    extracurriculars:
-                                                                                        list,
+                                                                                    extracurriculars: list,
                                                                                 };
                                                                             }
                                                                         )
@@ -3196,22 +3262,18 @@ export default function GradesAndReportPage() {
                                                                     value={ex.description}
                                                                     onChange={(e) =>
                                                                         updateStudentNoteState(
-                                                                            detailStudentRow
-                                                                                .student.id,
+                                                                            detailStudentRow.student.id,
                                                                             (prev) => {
                                                                                 const list = [
                                                                                     ...prev.extracurriculars,
                                                                                 ];
                                                                                 list[exIdx] = {
                                                                                     ...list[exIdx],
-                                                                                    description:
-                                                                                        e.target
-                                                                                            .value,
+                                                                                    description: e.target.value,
                                                                                 };
                                                                                 return {
                                                                                     ...prev,
-                                                                                    extracurriculars:
-                                                                                        list,
+                                                                                    extracurriculars: list,
                                                                                 };
                                                                             }
                                                                         )
@@ -3225,18 +3287,12 @@ export default function GradesAndReportPage() {
                                                                     type="button"
                                                                     onClick={() =>
                                                                         updateStudentNoteState(
-                                                                            detailStudentRow
-                                                                                .student.id,
+                                                                            detailStudentRow.student.id,
                                                                             (prev) => ({
                                                                                 ...prev,
                                                                                 extracurriculars:
                                                                                     prev.extracurriculars.filter(
-                                                                                        (
-                                                                                            _,
-                                                                                            i
-                                                                                        ) =>
-                                                                                            i !==
-                                                                                            exIdx
+                                                                                        (_, i) => i !== exIdx
                                                                                     ),
                                                                             })
                                                                         )
@@ -3277,7 +3333,9 @@ export default function GradesAndReportPage() {
                     <CardHeader className="border-b flex flex-row items-center justify-between">
                         <div>
                             <CardTitle className="text-lg">
-                                {tr('grades.rankingTitle', { mode: examMode })}
+                                {activeLang === 'en'
+                                    ? `Class Ranking (${examMode === 'SAS' ? 'End of Semester' : 'Mid-Semester'})`
+                                    : `Peringkat Kelas (${examMode === 'SAS' ? 'Akhir Semester' : 'Tengah Semester'})`}
                             </CardTitle>
                             <CardDescription>
                                 {tr('grades.rankingSubtitle')}

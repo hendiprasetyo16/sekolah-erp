@@ -21,6 +21,11 @@ import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import {
+    formatSignerIdentityLine,
+    resolveSignerIdDisplayMode,
+    type SignerIdDisplayMode,
+} from '@/lib/reportFormatters';
 
 // ============================================================================
 // PARAMETER YANG DAPAT DISESUAIKAN
@@ -59,6 +64,14 @@ interface SchoolBrandingRow {
     principalNip: string | null;
     principalSignatureUrl: string | null;
     schoolStampUrl: string | null;
+    settings?: Record<string, unknown> | null;
+}
+
+function parseSettingsObject(raw: unknown): Record<string, unknown> {
+    if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+        return raw as Record<string, unknown>;
+    }
+    return {};
 }
 
 // ============================================================================
@@ -126,6 +139,7 @@ export function SchoolBrandingTab() {
 
     // Ambil nilai awal langsung dari store global agar tampilan langsung muncul tanpa delay
     const initialSchool = school as Partial<SchoolBrandingRow> | null;
+    const initialSettings = parseSettingsObject(initialSchool?.settings);
 
     const logoInputRef = useRef<HTMLInputElement | null>(null);
     const sigInputRef = useRef<HTMLInputElement | null>(null);
@@ -143,6 +157,13 @@ export function SchoolBrandingTab() {
     const [logoUrl, setLogoUrl] = useState<string>(initialSchool?.logoUrl ?? '');
     const [principalName, setPrincipalName] = useState<string>(initialSchool?.principalName ?? '');
     const [principalNip, setPrincipalNip] = useState<string>(initialSchool?.principalNip ?? '');
+    const [principalNuptk, setPrincipalNuptk] = useState<string>(
+        typeof initialSettings.principalNuptk === 'string' ? initialSettings.principalNuptk : ''
+    );
+    const [reportSignerIdMode, setReportSignerIdMode] = useState<SignerIdDisplayMode>(
+        resolveSignerIdDisplayMode(initialSettings.reportSignerIdMode)
+    );
+    const [schoolSettings, setSchoolSettings] = useState<Record<string, unknown>>(initialSettings);
     const [principalSignatureUrl, setPrincipalSignatureUrl] = useState<string>(
         initialSchool?.principalSignatureUrl ?? ''
     );
@@ -172,7 +193,7 @@ export function SchoolBrandingTab() {
                 const { data, error } = await supabase
                     .from('schools')
                     .select(
-                        'id, name, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl'
+                        'id, name, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
                     )
                     .eq('id', schoolId)
                     .maybeSingle();
@@ -181,10 +202,21 @@ export function SchoolBrandingTab() {
                 if (!mounted || !data) return;
 
                 const row = data as SchoolBrandingRow;
+                const parsedSettings = parseSettingsObject(row.settings);
+
                 setSchoolName(row.name ?? '');
                 setLogoUrl(row.logoUrl ?? '');
                 setPrincipalName(row.principalName ?? '');
                 setPrincipalNip(row.principalNip ?? '');
+                setPrincipalNuptk(
+                    typeof parsedSettings.principalNuptk === 'string'
+                        ? parsedSettings.principalNuptk
+                        : ''
+                );
+                setReportSignerIdMode(
+                    resolveSignerIdDisplayMode(parsedSettings.reportSignerIdMode)
+                );
+                setSchoolSettings(parsedSettings);
                 setPrincipalSignatureUrl(row.principalSignatureUrl ?? '');
                 setSchoolStampUrl(row.schoolStampUrl ?? '');
             } catch (err: unknown) {
@@ -413,12 +445,29 @@ export function SchoolBrandingTab() {
 
         setIsSaving(true);
         try {
+            const storeSettings = parseSettingsObject(
+                (school as Partial<SchoolBrandingRow> | null)?.settings
+            );
+            const mergedSettings: Record<string, unknown> = {
+                ...storeSettings,
+                ...schoolSettings,
+                reportSignerIdMode,
+            };
+
+            const cleanedNuptk = principalNuptk.trim();
+            if (cleanedNuptk) {
+                mergedSettings.principalNuptk = cleanedNuptk;
+            } else {
+                delete mergedSettings.principalNuptk;
+            }
+
             const payload = {
                 logoUrl: logoUrl.trim() || null,
                 principalName: principalName.trim() || null,
                 principalNip: principalNip.trim() || null,
                 principalSignatureUrl: principalSignatureUrl.trim() || null,
                 schoolStampUrl: schoolStampUrl.trim() || null,
+                settings: mergedSettings,
             };
 
             const { data, error } = await supabase
@@ -430,7 +479,9 @@ export function SchoolBrandingTab() {
 
             if (error) throw error;
 
-            // Sinkronkan store global agar Logo, TTD & Stempel langsung aktif di seluruh modul
+            setSchoolSettings(mergedSettings);
+
+            // Sinkronkan store global agar Logo, TTD, Stempel & Mode Raport langsung aktif di seluruh modul
             if (data && school) {
                 setSchool({
                     ...school,
@@ -440,8 +491,8 @@ export function SchoolBrandingTab() {
 
             toast.success(
                 isId
-                    ? 'Logo sekolah, TTD Kepala Sekolah, dan Stempel berhasil disimpan.'
-                    : 'School logo, principal signature, and stamp saved successfully.'
+                    ? 'Logo sekolah, TTD Kepala Sekolah, Stempel, dan format penandatangan raport berhasil disimpan.'
+                    : 'School logo, principal signature, stamp, and report signer settings saved successfully.'
             );
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.';
@@ -476,6 +527,15 @@ export function SchoolBrandingTab() {
             </div>
         );
     }
+
+    const previewIdentityLine = formatSignerIdentityLine(
+        {
+            fullName: principalName || 'Nama Kepala Sekolah',
+            nip: principalNip,
+            nuptk: principalNuptk,
+        },
+        reportSignerIdMode
+    );
 
     // Metadata modal konfirmasi sesuai item yang dipilih
     const deleteDialogDetails = deleteTarget
@@ -644,17 +704,32 @@ export function SchoolBrandingTab() {
                                             className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
                                         />
                                     </div>
-                                    <div>
-                                        <label className="mb-1 block text-[11px] font-semibold text-foreground">
-                                            {isId ? 'NIP / NBM Kepala Sekolah' : 'Principal NIP / ID'}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={principalNip}
-                                            onChange={(e) => setPrincipalNip(e.target.value)}
-                                            placeholder="19750412 200003 1 004"
-                                            className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
-                                        />
+
+                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                        <div>
+                                            <label className="mb-1 block text-[11px] font-semibold text-foreground">
+                                                {isId ? 'NIP Kepala Sekolah' : 'Principal NIP'}
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={principalNip}
+                                                onChange={(e) => setPrincipalNip(e.target.value)}
+                                                placeholder="19750412 200003 1 004"
+                                                className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block text-[11px] font-semibold text-foreground">
+                                                {isId ? 'NUPTK (Opsional)' : 'NUPTK (Optional)'}
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={principalNuptk}
+                                                onChange={(e) => setPrincipalNuptk(e.target.value)}
+                                                placeholder="1234567890123456"
+                                                className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                                            />
+                                        </div>
                                     </div>
                                 </div>
 
@@ -822,26 +897,70 @@ export function SchoolBrandingTab() {
                     </Card>
                 </div>
 
-                {/* PRATINJAU GABUNGAN PENGESAHAN (TTD + STEMPEL) */}
+                {/* PENGATURAN FORMAT NOMOR INDUK RAPORT & PRATINJAU GABUNGAN PENGESAHAN */}
                 <Card className="border-border bg-card shadow-sm">
-                    <CardContent className="flex flex-col items-center justify-between gap-4 p-5 sm:flex-row">
-                        <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
-                            <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                            <div className="space-y-1">
-                                <p className="font-semibold text-foreground">
+                    <CardContent className="flex flex-col justify-between gap-5 p-5 lg:flex-row lg:items-center">
+                        <div className="flex-1 space-y-3">
+                            <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
+                                <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                                <div className="space-y-1">
+                                    <p className="font-semibold text-foreground">
+                                        {isId
+                                            ? 'Aturan Nomor Induk Penandatangan Raport & Pratinjau Pengesahan'
+                                            : 'Report Signer ID Format & Digital Validation Preview'}
+                                    </p>
+                                    <p>
+                                        {isId
+                                            ? 'Berlaku untuk Kepala Sekolah dan Wali Kelas di Raport. Jika tidak diubah, sistem otomatis memakai NIP (jika ada) lalu fallback ke NUPTK.'
+                                            : 'Applies to Principal and Homeroom Teacher on Reports. Defaults to automatic NIP priority with NUPTK fallback.'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="max-w-md pl-6.5">
+                                <label
+                                    htmlFor="report-signer-id-mode"
+                                    className="mb-1 block text-[11px] font-semibold text-foreground"
+                                >
                                     {isId
-                                        ? 'Pratinjau Pengesahan Digital (TTD + Stempel Terpisah)'
-                                        : 'Digital Validation Preview (Separate Signature + Stamp)'}
-                                </p>
-                                <p>
-                                    {isId
-                                        ? 'Gunakan format PNG dengan latar belakang transparan untuk TTD dan Stempel agar keduanya menyatu alami saat dicetak di Kartu Pelajar maupun Raport.'
-                                        : 'Use transparent PNG files for both Signature and Stamp so they overlay cleanly when printed on Student ID Cards and Reports.'}
-                                </p>
+                                        ? 'Mode Tampilan NIP / NUPTK di Raport'
+                                        : 'Report NIP / NUPTK Display Mode'}
+                                </label>
+                                <select
+                                    id="report-signer-id-mode"
+                                    value={reportSignerIdMode}
+                                    onChange={(e) =>
+                                        setReportSignerIdMode(
+                                            resolveSignerIdDisplayMode(e.target.value)
+                                        )
+                                    }
+                                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground focus:border-emerald-500 focus:outline-none"
+                                >
+                                    <option value="AUTO">
+                                        {isId
+                                            ? 'Otomatis (Default): Tampilkan NIP, jika kosong tampilkan NUPTK'
+                                            : 'Automatic (Default): Show NIP, fallback to NUPTK'}
+                                    </option>
+                                    <option value="NIP_ONLY">
+                                        {isId
+                                            ? 'Hanya NIP (Tampil "NIP. -" jika non-ASN)'
+                                            : 'NIP Only (Shows "NIP. -" if unavailable)'}
+                                    </option>
+                                    <option value="NUPTK_ONLY">
+                                        {isId
+                                            ? 'Prioritaskan NUPTK (Cocok untuk sekolah swasta/yayasan)'
+                                            : 'NUPTK Only (Suitable for private schools)'}
+                                    </option>
+                                    <option value="NONE">
+                                        {isId
+                                            ? 'Sembunyikan baris NIP / NUPTK'
+                                            : 'Hide NIP / NUPTK line'}
+                                    </option>
+                                </select>
                             </div>
                         </div>
 
-                        <div className="flex shrink-0 flex-col items-center rounded-xl border border-border bg-white px-7 py-3 text-center text-slate-900 shadow-2xs">
+                        <div className="flex shrink-0 flex-col items-center self-center rounded-xl border border-border bg-white px-7 py-3 text-center text-slate-900 shadow-2xs">
                             <span className="text-[11px] text-slate-600">Kepala Sekolah,</span>
                             <div className="relative my-1 flex h-16 w-44 items-center justify-center">
                                 {schoolStampUrl && (
@@ -866,9 +985,9 @@ export function SchoolBrandingTab() {
                             <p className="text-xs font-bold underline">
                                 {principalName || 'Nama Kepala Sekolah'}
                             </p>
-                            {principalNip && (
+                            {previewIdentityLine && (
                                 <p className="font-mono text-[10px] text-slate-600">
-                                    NIP/NBM. {principalNip}
+                                    {previewIdentityLine}
                                 </p>
                             )}
                         </div>

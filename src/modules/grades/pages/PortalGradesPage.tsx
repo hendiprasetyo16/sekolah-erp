@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/utils/cn';
 import { supabase } from '@/services/supabase.client';
 import { useTranslation } from '@/hooks/useTranslation';
+import { getKurikulumMerdekaReportTitle } from '@/lib/reportFormatters';
 import type { TranslationKey } from '@/constants/translations';
 import { gradeService } from '../services/grade.service';
 import { generateCurriculumMerdekaReportPdf } from '../utils/reportPdfGenerator';
@@ -61,7 +62,6 @@ const CATEGORY_KEY_MAP: Record<string, TranslationKey> = {
 };
 
 export default function PortalGradesPage() {
-    // Perbaikan TS2339: gunakan `locale` sesuai tipe kembalian useTranslation()
     const { t, locale } = useTranslation();
     const activeLang: 'id' | 'en' = locale === 'en' ? 'en' : 'id';
 
@@ -98,6 +98,11 @@ export default function PortalGradesPage() {
     const [isLoadingInitial, setIsLoadingInitial] = useState<boolean>(true);
     const [isLoadingReport, setIsLoadingReport] = useState<boolean>(false);
     const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
+
+    const reportHeader = useMemo(
+        () => getKurikulumMerdekaReportTitle(examMode, activeLang),
+        [examMode, activeLang]
+    );
 
     // 1. Ambil daftar siswa yang terhubung dengan akun Siswa / Orang Tua
     useEffect(() => {
@@ -320,6 +325,7 @@ export default function PortalGradesPage() {
                     schoolId: currentStudent.schoolId,
                     semesterId: activeReportSummary.note.semesterId,
                     studentId: currentStudent.id,
+                    classId: activeReportSummary.note.classId,
                 });
 
                 if (!active) return;
@@ -341,7 +347,7 @@ export default function PortalGradesPage() {
         return () => {
             active = false;
         };
-    }, [currentStudent, activeReportSummary, tr]);
+    }, [currentStudent, activeReportSummary, examMode, tr]);
 
     const handleDownloadPdf = useCallback(async () => {
         if (!currentStudent || !activeReportSummary) return;
@@ -351,16 +357,26 @@ export default function PortalGradesPage() {
                 schoolId: currentStudent.schoolId,
                 semesterId: activeReportSummary.note.semesterId,
                 studentId: currentStudent.id,
+                classId: activeReportSummary.note.classId,
             });
 
+            const resolvedSigners = bundleRes.data.signers;
             const classContext: ClassReportContext = {
                 classId: activeReportSummary.note.classId,
                 className: activeReportSummary.className,
                 gradeLevel: activeReportSummary.gradeLevel,
                 academicYearName: activeReportSummary.academicYearName,
                 semesterType: activeReportSummary.semesterType,
-                homeroomTeacherName: activeReportSummary.homeroomTeacherName,
-                homeroomTeacherNip: activeReportSummary.homeroomTeacherNip,
+                homeroomTeacherName:
+                    resolvedSigners?.homeroomName ??
+                    activeReportSummary.homeroomTeacherName,
+                homeroomTeacherNip:
+                    resolvedSigners?.homeroomNip ??
+                    activeReportSummary.homeroomTeacherNip,
+                homeroomTeacherNuptk: resolvedSigners?.homeroomNuptk ?? null,
+                reportSignerIdMode:
+                    resolvedSigners?.signerIdMode ??
+                    bundleRes.data.school.reportSignerIdMode,
             };
 
             await generateCurriculumMerdekaReportPdf({
@@ -376,7 +392,9 @@ export default function PortalGradesPage() {
             });
 
             toast.success(
-                tr('portalGrades.toastPdfDownloaded', { mode: examMode })
+                activeLang === 'en'
+                    ? 'Report PDF downloaded successfully.'
+                    : 'PDF Laporan Hasil Belajar berhasil diunduh.'
             );
         } catch (err) {
             toast.error(
@@ -429,7 +447,13 @@ export default function PortalGradesPage() {
                         ) : (
                             <Download className="w-4 h-4" />
                         )}
-                        {tr('portalGrades.btnDownloadPdf', { mode: examMode })}
+                        {examMode === 'SAS'
+                            ? activeLang === 'en'
+                                ? 'Download Learning Report (PDF)'
+                                : 'Unduh Laporan Hasil Belajar (PDF)'
+                            : activeLang === 'en'
+                                ? 'Download Mid-Semester Report (PDF)'
+                                : 'Unduh Laporan Tengah Semester (PDF)'}
                     </button>
                 )}
             </div>
@@ -498,7 +522,9 @@ export default function PortalGradesPage() {
                                             : 'bg-background hover:bg-muted'
                                     )}
                                 >
-                                    {tr('portalGrades.btnReportSts')}
+                                    {activeLang === 'en'
+                                        ? 'Mid-Semester Report'
+                                        : 'Laporan Tengah Semester'}
                                 </button>
                             )}
                             {activeReportSummary.note.isSasPublished && (
@@ -512,7 +538,9 @@ export default function PortalGradesPage() {
                                             : 'bg-background hover:bg-muted'
                                     )}
                                 >
-                                    {tr('portalGrades.btnReportSas')}
+                                    {activeLang === 'en'
+                                        ? 'Semester Learning Report'
+                                        : 'Laporan Hasil Belajar'}
                                 </button>
                             )}
                         </div>
@@ -582,9 +610,9 @@ export default function PortalGradesPage() {
                                 </div>
                                 <div>
                                     <p className="text-xs text-muted-foreground">
-                                        {tr('portalGrades.cardAbsence', {
-                                            mode: examMode,
-                                        })}
+                                        {activeLang === 'en'
+                                            ? 'Attendance Summary'
+                                            : 'Rekap Ketidakhadiran'}
                                     </p>
                                     <p className="font-bold text-sm">
                                         {tr('portalGrades.sickLabel')}:{' '}
@@ -610,7 +638,9 @@ export default function PortalGradesPage() {
                         <CardHeader className="border-b">
                             <CardTitle className="text-lg flex items-center gap-2">
                                 <BookOpen className="w-5 h-5 text-primary" />
-                                {tr('portalGrades.tableTitle', { mode: examMode })}
+                                <span>
+                                    {reportHeader.title} ({reportHeader.subtitle})
+                                </span>
                             </CardTitle>
                             <CardDescription>
                                 {tr('portalGrades.tableSubtitle', {
@@ -630,8 +660,12 @@ export default function PortalGradesPage() {
                                         </th>
                                         <th className="px-5 py-3.5 w-28 text-center">
                                             {examMode === 'STS'
-                                                ? tr('portalGrades.colScoreSts')
-                                                : tr('portalGrades.colScoreSas')}
+                                                ? activeLang === 'en'
+                                                    ? 'Mid-Term'
+                                                    : 'Nilai Tengah Semester'
+                                                : activeLang === 'en'
+                                                    ? 'Final Score'
+                                                    : 'Nilai Akhir'}
                                         </th>
                                         <th className="px-5 py-3.5">
                                             {tr('portalGrades.colCompetency')}
@@ -671,15 +705,12 @@ export default function PortalGradesPage() {
                                                     </div>
                                                 </td>
                                                 <td className="px-5 py-4 text-center">
-                                                    {rawScore !== null &&
-                                                        rawScore !== undefined ? (
+                                                    {rawScore !== null && rawScore !== undefined ? (
                                                         <span className="inline-flex items-center justify-center px-3 py-1 rounded-lg bg-primary/10 text-primary font-bold">
                                                             {Math.round(rawScore)}
                                                         </span>
                                                     ) : (
-                                                        <span className="text-muted-foreground">
-                                                            -
-                                                        </span>
+                                                        <span className="text-muted-foreground">-</span>
                                                     )}
                                                 </td>
                                                 <td className="px-5 py-4 text-xs leading-relaxed text-foreground/90">
@@ -693,7 +724,7 @@ export default function PortalGradesPage() {
                         </CardContent>
                     </Card>
 
-                    {/* Kokurikuler / Projek P5 (Mode SAS) */}
+                    {/* Kokurikuler / Projek P5 (Mode Laporan Hasil Belajar) */}
                     {examMode === 'SAS' &&
                         activeReportSummary.note.cocurricularNote &&
                         activeReportSummary.note.cocurricularNote.trim() !== '' && (
@@ -737,8 +768,7 @@ export default function PortalGradesPage() {
                                     </CardTitle>
                                 </CardHeader>
                                 <CardContent className="p-5 space-y-3 text-xs">
-                                    {activeReportSummary.note.extracurriculars.length >
-                                        0 ? (
+                                    {activeReportSummary.note.extracurriculars.length > 0 ? (
                                         <div className="space-y-2">
                                             {activeReportSummary.note.extracurriculars.map(
                                                 (ex, i) => (
@@ -754,9 +784,7 @@ export default function PortalGradesPage() {
                                                                 {ex.description}
                                                             </p>
                                                         </div>
-                                                        <Badge variant="outline">
-                                                            {ex.predicate}
-                                                        </Badge>
+                                                        <Badge variant="outline">{ex.predicate}</Badge>
                                                     </div>
                                                 )
                                             )}
