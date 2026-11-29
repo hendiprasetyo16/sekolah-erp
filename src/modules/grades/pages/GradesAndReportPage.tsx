@@ -22,6 +22,7 @@ import {
     Pencil,
     Plus,
     RefreshCw,
+    RotateCcw,
     Save,
     Search,
     SlidersHorizontal,
@@ -29,7 +30,6 @@ import {
     Trash2,
     TrendingUp,
     Trophy,
-    UserCheck,
     Users,
     X,
 } from 'lucide-react';
@@ -56,6 +56,7 @@ import type {
     ExtracurricularItem,
     PromotionStatus,
     ReportExamMode,
+    ReportPrintContext,
     StudentReportNoteRecord,
     SubjectOption,
     TeacherIdLabelType,
@@ -107,6 +108,29 @@ const VALID_ID_LABEL_TYPES: SignerDropdownOption[] = [
 
 function getTeacherIdStorageKey(schoolId: string): string {
     return `raport_teacher_id_label_${schoolId || 'default'}`;
+}
+
+function formatShortReportDate(
+    dateStr?: string | null,
+    lang: 'id' | 'en' = 'id'
+): string | null {
+    if (!dateStr || !dateStr.trim()) return null;
+    const locale = lang === 'en' ? 'en-US' : 'id-ID';
+    const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+    const parsed = isoMatch
+        ? new Date(
+            Number(isoMatch[1]),
+            Number(isoMatch[2]) - 1,
+            Number(isoMatch[3])
+        )
+        : new Date(dateStr);
+
+    if (Number.isNaN(parsed.getTime())) return dateStr;
+    return parsed.toLocaleDateString(locale, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+    });
 }
 
 const P5_THEMES: { id: string; idLabel: string; enLabel: string }[] = [
@@ -340,7 +364,7 @@ function composeP5Narrative(params: {
         SAB: 'dengan menunjukkan inisiatif tinggi, konsistensi kolaborasi, serta mampu menjadi teladan dalam kelompok.',
         BSH: 'melalui partisipasi aktif dalam diskusi kelompok dan penyelesaian produk projek sesuai target yang ditetapkan.',
         SB: 'dan mulai menunjukkan keterlibatan positif dalam tahapan projek, namun masih memerlukan penguatan pada konsistensi kerja mandiri.',
-        MB: 'dengan pendampingan bertahap dari fasilitator untuk menumbuhkan keberanian berpendapat dan kerja sama kelompok.',
+        MB: 'dengan pendampingan bertapah dari fasilitator untuk menumbuhkan keberanian berpendapat dan kerja sama kelompok.',
     };
 
     return `Dalam kegiatan Kokurikuler / Projek Penguatan Profil Pelajar Pancasila (P5) bertema "${params.theme}"${activityClause}, ananda ${firstName} menunjukkan capaian ${levelObj.fullTitle} pada dimensi ${dimList} ${behaviorTail[params.level]}`;
@@ -462,7 +486,8 @@ function createDefaultNoteRecord(params: {
     semesterId: string;
     classId: string;
     studentId: string;
-    reportDate: string;
+    stsOverrideDate?: string | null;
+    sasOverrideDate?: string | null;
 }): StudentReportNoteRecord {
     return {
         schoolId: params.schoolId,
@@ -481,8 +506,8 @@ function createDefaultNoteRecord(params: {
         permissionDays: 0,
         alphaDays: 0,
         promotionStatus: 'PROSES',
-        reportDateSts: params.reportDate,
-        reportDateSas: params.reportDate,
+        reportDateSts: params.stsOverrideDate?.trim() || null,
+        reportDateSas: params.sasOverrideDate?.trim() || null,
         isStsPublished: false,
         isSasPublished: false,
     };
@@ -1064,11 +1089,14 @@ export default function GradesAndReportPage() {
     const [classAllGrades, setClassAllGrades] = useState<
         StudentCrossSubjectGrade[]
     >([]);
-    const [classReportDate, setClassReportDate] = useState<string>(() =>
-        new Date().toISOString().slice(0, 10)
-    );
+
+    // Kosong ('') = otomatis mewarisi jadwal resmi sekolah/kelas; isi tanggal jika ingin override
+    const [classReportDate, setClassReportDate] = useState<string>('');
     const classReportDateRef = useRef(classReportDate);
     classReportDateRef.current = classReportDate;
+
+    const [reportPrintContext, setReportPrintContext] =
+        useState<ReportPrintContext | null>(null);
 
     const [noteSearchQuery, setNoteSearchQuery] = useState<string>('');
     const [hasUnsavedNotes, setHasUnsavedNotes] = useState<boolean>(false);
@@ -1117,15 +1145,36 @@ export default function GradesAndReportPage() {
         examMode,
     };
 
-    // Sinkronisasi tanggal rapor saat berpindah antara STS dan SAS
+    // Muat konteks resmi tempat & tanggal raport (Sekolah / Kelas)
     useEffect(() => {
-        const firstNote = Array.from(notesMap.values())[0];
-        if (!firstNote) return;
-        const targetDate =
-            examMode === 'STS' ? firstNote.reportDateSts : firstNote.reportDateSas;
-        if (targetDate && targetDate !== classReportDateRef.current) {
-            setClassReportDate(targetDate);
+        if (!resolvedSchoolId || !selectedClassId || !selectedSemesterId) {
+            setReportPrintContext(null);
+            return;
         }
+        let active = true;
+        const loadPrintContext = async () => {
+            const res = await gradeService.getReportPrintContext({
+                schoolId: resolvedSchoolId,
+                classId: selectedClassId,
+                semesterId: selectedSemesterId,
+            });
+            if (active) {
+                setReportPrintContext(res.data);
+            }
+        };
+        void loadPrintContext();
+        return () => {
+            active = false;
+        };
+    }, [resolvedSchoolId, selectedClassId, selectedSemesterId]);
+
+    // Sinkronisasi input override tanggal saat berpindah antara STS dan SAS
+    useEffect(() => {
+        const notesList = Array.from(notesMap.values());
+        const existingOverride = notesList
+            .map((n) => (examMode === 'STS' ? n.reportDateSts : n.reportDateSas))
+            .find((d): d is string => Boolean(d && d.trim()));
+        setClassReportDate(existingOverride ?? '');
     }, [examMode, notesMap]);
 
     // Muat preferensi format identitas Wali Kelas / Kepsek dari localStorage per sekolah
@@ -1399,7 +1448,6 @@ export default function GradesAndReportPage() {
                         semesterId: selectedSemesterId,
                         classId: selectedClassId,
                         studentId: r.student.id,
-                        reportDate: classReportDateRef.current,
                     });
                 hydratedMap.set(r.student.id, noteRecord);
                 detectedLevels[r.student.id] = detectP5LevelFromText(
@@ -1407,17 +1455,15 @@ export default function GradesAndReportPage() {
                 );
             });
 
-            const firstExisting = Array.from(notesRes.data.values())[0];
-            if (firstExisting) {
-                const savedDate =
+            const existingOverride = Array.from(notesRes.data.values())
+                .map((n) =>
                     scopeRef.current.examMode === 'STS'
-                        ? firstExisting.reportDateSts
-                        : firstExisting.reportDateSas;
-                if (savedDate) {
-                    setClassReportDate(savedDate);
-                }
-            }
+                        ? n.reportDateSts
+                        : n.reportDateSas
+                )
+                .find((d): d is string => Boolean(d && d.trim()));
 
+            setClassReportDate(existingOverride ?? '');
             setNotesMap(hydratedMap);
             setP5LevelByStudent(detectedLevels);
             setHasUnsavedNotes(false);
@@ -1728,7 +1774,14 @@ export default function GradesAndReportPage() {
                         semesterId: scopeRef.current.semesterId,
                         classId: scopeRef.current.classId,
                         studentId,
-                        reportDate: classReportDateRef.current,
+                        stsOverrideDate:
+                            scopeRef.current.examMode === 'STS'
+                                ? classReportDateRef.current
+                                : null,
+                        sasOverrideDate:
+                            scopeRef.current.examMode === 'SAS'
+                                ? classReportDateRef.current
+                                : null,
                     });
                 next.set(studentId, updater(current));
                 return next;
@@ -1738,7 +1791,8 @@ export default function GradesAndReportPage() {
     );
 
     const handleClassReportDateChange = (newDate: string) => {
-        setClassReportDate(newDate);
+        const cleanDate = newDate.trim();
+        setClassReportDate(cleanDate);
         setHasUnsavedNotes(true);
         setNotesMap((prev) => {
             const next = new Map(prev);
@@ -1746,9 +1800,9 @@ export default function GradesAndReportPage() {
                 next.set(sId, {
                     ...current,
                     reportDateSts:
-                        examMode === 'STS' ? newDate || null : current.reportDateSts,
+                        examMode === 'STS' ? cleanDate || null : current.reportDateSts,
                     reportDateSas:
-                        examMode === 'SAS' ? newDate || null : current.reportDateSas,
+                        examMode === 'SAS' ? cleanDate || null : current.reportDateSas,
                 });
             });
             return next;
@@ -1888,7 +1942,8 @@ export default function GradesAndReportPage() {
                         semesterId: selectedSemesterId,
                         classId: selectedClassId,
                         studentId: row.student.id,
-                        reportDate: classReportDate,
+                        stsOverrideDate: examMode === 'STS' ? classReportDate : null,
+                        sasOverrideDate: examMode === 'SAS' ? classReportDate : null,
                     });
                 const subjectScores = getStudentSubjectScores(row.student.id);
                 const inferredLevel = inferP5LevelFromScores(subjectScores);
@@ -1982,6 +2037,7 @@ export default function GradesAndReportPage() {
         if (gradeRows.length === 0) return;
         setIsSavingAllNotes(true);
         try {
+            const cleanDate = classReportDate.trim() || null;
             for (const row of gradeRows) {
                 const note =
                     notesMap.get(row.student.id) ??
@@ -1991,19 +2047,14 @@ export default function GradesAndReportPage() {
                         semesterId: selectedSemesterId,
                         classId: selectedClassId,
                         studentId: row.student.id,
-                        reportDate: classReportDate,
                     });
                 await gradeService.saveStudentReportNote(
                     {
                         ...note,
                         reportDateSts:
-                            examMode === 'STS'
-                                ? classReportDate || note.reportDateSts
-                                : note.reportDateSts,
+                            examMode === 'STS' ? cleanDate : note.reportDateSts,
                         reportDateSas:
-                            examMode === 'SAS'
-                                ? classReportDate || note.reportDateSas
-                                : note.reportDateSas,
+                            examMode === 'SAS' ? cleanDate : note.reportDateSas,
                     },
                     authUser?.id
                 );
@@ -2136,6 +2187,7 @@ export default function GradesAndReportPage() {
                     });
 
                 const resolvedSigners = bundleRes.data.signers;
+                const resolvedCtx = bundleRes.data.printContext;
                 const manualOverride =
                     teacherIdLabelTypeRef.current === 'AUTO'
                         ? undefined
@@ -2155,6 +2207,10 @@ export default function GradesAndReportPage() {
                         resolvedSigners?.signerIdMode ??
                         bundleRes.data.school.reportSignerIdMode,
                     teacherIdLabelType: manualOverride,
+                    reportCity:
+                        resolvedCtx?.reportCity ?? bundleRes.data.school.reportCity,
+                    stsReportDate: resolvedCtx?.defaults.classStsDate ?? null,
+                    sasReportDate: resolvedCtx?.defaults.classSasDate ?? null,
                 };
 
                 const note =
@@ -2165,7 +2221,10 @@ export default function GradesAndReportPage() {
                         semesterId,
                         classId: scopeRef.current.classId,
                         studentId: row.student.id,
-                        reportDate: classReportDateRef.current,
+                        stsOverrideDate:
+                            mode === 'STS' ? classReportDateRef.current : null,
+                        sasOverrideDate:
+                            mode === 'SAS' ? classReportDateRef.current : null,
                     });
 
                 await generateCurriculumMerdekaReportPdf({
@@ -2179,6 +2238,7 @@ export default function GradesAndReportPage() {
                     grades: bundleRes.data.grades,
                     reportNote: note,
                     achievements: bundleRes.data.achievements,
+                    printContext: resolvedCtx,
                 });
 
                 const docTitle = getKurikulumMerdekaReportTitle(mode, activeLang).title;
@@ -2221,6 +2281,7 @@ export default function GradesAndReportPage() {
             });
 
             const resolvedSigners = batchRes.data.signers;
+            const resolvedCtx = batchRes.data.printContext;
             const manualOverride =
                 teacherIdLabelType === 'AUTO' ? undefined : teacherIdLabelType;
 
@@ -2240,6 +2301,10 @@ export default function GradesAndReportPage() {
                     resolvedSigners?.signerIdMode ??
                     batchRes.data.school.reportSignerIdMode,
                 teacherIdLabelType: manualOverride,
+                reportCity:
+                    resolvedCtx?.reportCity ?? batchRes.data.school.reportCity,
+                stsReportDate: resolvedCtx?.defaults.classStsDate ?? null,
+                sasReportDate: resolvedCtx?.defaults.classSasDate ?? null,
             };
 
             const inputs = gradeRows.map((row) => ({
@@ -2259,10 +2324,14 @@ export default function GradesAndReportPage() {
                         semesterId: selectedSemesterId,
                         classId: selectedClassId,
                         studentId: row.student.id,
-                        reportDate: classReportDate,
+                        stsOverrideDate:
+                            examMode === 'STS' ? classReportDate : null,
+                        sasOverrideDate:
+                            examMode === 'SAS' ? classReportDate : null,
                     }),
                 achievements:
                     batchRes.data.achievementsByStudent.get(row.student.id) ?? [],
+                printContext: resolvedCtx,
             }));
 
             await generateClassBatchReportPdf(inputs);
@@ -2411,6 +2480,15 @@ export default function GradesAndReportPage() {
         () => subjects.find((s) => s.id === selectedSubjectId),
         [subjects, selectedSubjectId]
     );
+
+    // Tanggal resmi sekolah/kelas yang aktif saat input tanggal override kosong
+    const officialSchoolReportDateLabel = useMemo(() => {
+        const rawOfficialDate =
+            examMode === 'STS'
+                ? reportPrintContext?.stsReportDate
+                : reportPrintContext?.sasReportDate;
+        return formatShortReportDate(rawOfficialDate, activeLang);
+    }, [examMode, reportPrintContext, activeLang]);
 
     return (
         <div className="p-4 sm:p-6 lg:p-7 max-w-[1600px] mx-auto space-y-5">
@@ -3252,7 +3330,14 @@ export default function GradesAndReportPage() {
                                     </select>
                                 </div>
 
-                                <div className="inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-input bg-background">
+                                <div
+                                    title={
+                                        activeLang === 'en'
+                                            ? 'Optional — leave empty to use the official school/class report date'
+                                            : 'Opsional — kosongkan untuk memakai tanggal resmi sekolah/kelas'
+                                    }
+                                    className="inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-input bg-background"
+                                >
                                     <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                     <span className="font-semibold text-muted-foreground">
                                         {activeLang === 'en'
@@ -3267,6 +3352,30 @@ export default function GradesAndReportPage() {
                                         }
                                         className="text-xs bg-transparent font-semibold text-foreground focus:outline-none"
                                     />
+                                    {classReportDate ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleClassReportDateChange('')}
+                                            title={
+                                                activeLang === 'en'
+                                                    ? 'Reset to official school date'
+                                                    : 'Kembalikan ke tanggal resmi sekolah'
+                                            }
+                                            className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                                        >
+                                            <RotateCcw className="w-3 h-3" />
+                                        </button>
+                                    ) : (
+                                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                            {officialSchoolReportDateLabel
+                                                ? activeLang === 'en'
+                                                    ? `Official: ${officialSchoolReportDateLabel}`
+                                                    : `Resmi: ${officialSchoolReportDateLabel}`
+                                                : activeLang === 'en'
+                                                    ? 'Auto (School)'
+                                                    : 'Otomatis'}
+                                        </span>
+                                    )}
                                 </div>
 
                                 <button
@@ -3428,7 +3537,6 @@ export default function GradesAndReportPage() {
                                                     semesterId: selectedSemesterId,
                                                     classId: selectedClassId,
                                                     studentId: row.student.id,
-                                                    reportDate: classReportDate,
                                                 });
 
                                             return (
@@ -3491,7 +3599,6 @@ export default function GradesAndReportPage() {
                                     semesterId: selectedSemesterId,
                                     classId: selectedClassId,
                                     studentId: detailStudentRow.student.id,
-                                    reportDate: classReportDate,
                                 });
                             return (
                                 <>

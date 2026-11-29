@@ -9,6 +9,7 @@ import {
     GraduationCap,
     Loader2,
     Lock,
+    MapPin,
     Sparkles,
     UserCheck,
 } from 'lucide-react';
@@ -31,6 +32,8 @@ import { generateCurriculumMerdekaReportPdf } from '../utils/reportPdfGenerator'
 import type {
     ClassReportContext,
     ReportExamMode,
+    ReportPrintContext,
+    SchoolReportProfile,
     StudentAchievementItem,
     StudentBasicProfile,
     StudentGradeRecord,
@@ -61,6 +64,29 @@ const CATEGORY_KEY_MAP: Record<string, TranslationKey> = {
     KOKURIKULER: 'portalGrades.cat_KOKURIKULER',
 };
 
+function formatPortalReportDate(
+    dateStr?: string | null,
+    lang: 'id' | 'en' = 'id'
+): string | null {
+    if (!dateStr || !dateStr.trim()) return null;
+    const locale = lang === 'en' ? 'en-US' : 'id-ID';
+    const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+    const parsed = isoMatch
+        ? new Date(
+            Number(isoMatch[1]),
+            Number(isoMatch[2]) - 1,
+            Number(isoMatch[3])
+        )
+        : new Date(dateStr);
+
+    if (Number.isNaN(parsed.getTime())) return dateStr;
+    return parsed.toLocaleDateString(locale, {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+    });
+}
+
 export default function PortalGradesPage() {
     const { t, locale } = useTranslation();
     const activeLang: 'id' | 'en' = locale === 'en' ? 'en' : 'id';
@@ -89,6 +115,10 @@ export default function PortalGradesPage() {
     const [selectedSemesterId, setSelectedSemesterId] = useState<string>('');
     const [examMode, setExamMode] = useState<ReportExamMode>('SAS');
 
+    const [schoolProfile, setSchoolProfile] =
+        useState<SchoolReportProfile | null>(null);
+    const [printContext, setPrintContext] =
+        useState<ReportPrintContext | null>(null);
     const [subjects, setSubjects] = useState<SubjectOption[]>([]);
     const [grades, setGrades] = useState<StudentGradeRecord[]>([]);
     const [achievements, setAchievements] = useState<StudentAchievementItem[]>(
@@ -294,15 +324,9 @@ export default function PortalGradesPage() {
         [publishedReports, selectedSemesterId]
     );
 
-    // 3. Muat Detail Nilai & Prestasi ketika Semester dipilih
+    // Pastikan mode ujian (STS / SAS) selalu valid untuk semester terpilih
     useEffect(() => {
-        if (!currentStudent || !activeReportSummary) {
-            setSubjects([]);
-            setGrades([]);
-            setAchievements([]);
-            return;
-        }
-
+        if (!activeReportSummary) return;
         if (
             examMode === 'SAS' &&
             !activeReportSummary.note.isSasPublished &&
@@ -315,6 +339,18 @@ export default function PortalGradesPage() {
             activeReportSummary.note.isSasPublished
         ) {
             setExamMode('SAS');
+        }
+    }, [activeReportSummary, examMode]);
+
+    // 3. Muat Detail Nilai, Prestasi & Konteks Cetak (Tempat/Tanggal Raport) ketika Semester dipilih
+    useEffect(() => {
+        if (!currentStudent || !activeReportSummary) {
+            setSchoolProfile(null);
+            setPrintContext(null);
+            setSubjects([]);
+            setGrades([]);
+            setAchievements([]);
+            return;
         }
 
         let active = true;
@@ -329,6 +365,8 @@ export default function PortalGradesPage() {
                 });
 
                 if (!active) return;
+                setSchoolProfile(res.data.school);
+                setPrintContext(res.data.printContext);
                 setSubjects(res.data.subjects);
                 setGrades(res.data.grades);
                 setAchievements(res.data.achievements);
@@ -347,7 +385,43 @@ export default function PortalGradesPage() {
         return () => {
             active = false;
         };
-    }, [currentStudent, activeReportSummary, examMode, tr]);
+    }, [currentStudent, activeReportSummary, tr]);
+
+    // Resolusi Titimangsa (Tempat & Tanggal Raport) untuk tampilan layar HTML
+    const resolvedTitimangsa = useMemo(() => {
+        if (!activeReportSummary) return null;
+        const rawDate =
+            examMode === 'SAS'
+                ? activeReportSummary.note.reportDateSas ||
+                printContext?.sasReportDate ||
+                schoolProfile?.defaultSasReportDate ||
+                null
+                : activeReportSummary.note.reportDateSts ||
+                printContext?.stsReportDate ||
+                schoolProfile?.defaultStsReportDate ||
+                null;
+
+        const formattedDate = formatPortalReportDate(rawDate, activeLang);
+        const rawPlace =
+            printContext?.reportCity ??
+            schoolProfile?.reportCity ??
+            schoolProfile?.city ??
+            null;
+        const cleanPlace =
+            rawPlace && rawPlace.trim() !== '' && rawPlace.trim() !== '-'
+                ? rawPlace.trim()
+                : '';
+
+        if (!formattedDate && !cleanPlace) return null;
+        if (cleanPlace && formattedDate) return `${cleanPlace}, ${formattedDate}`;
+        return formattedDate || cleanPlace;
+    }, [
+        activeReportSummary,
+        examMode,
+        printContext,
+        schoolProfile,
+        activeLang,
+    ]);
 
     const handleDownloadPdf = useCallback(async () => {
         if (!currentStudent || !activeReportSummary) return;
@@ -361,6 +435,7 @@ export default function PortalGradesPage() {
             });
 
             const resolvedSigners = bundleRes.data.signers;
+            const resolvedCtx = bundleRes.data.printContext;
             const classContext: ClassReportContext = {
                 classId: activeReportSummary.note.classId,
                 className: activeReportSummary.className,
@@ -377,6 +452,10 @@ export default function PortalGradesPage() {
                 reportSignerIdMode:
                     resolvedSigners?.signerIdMode ??
                     bundleRes.data.school.reportSignerIdMode,
+                reportCity:
+                    resolvedCtx?.reportCity ?? bundleRes.data.school.reportCity,
+                stsReportDate: resolvedCtx?.defaults.classStsDate ?? null,
+                sasReportDate: resolvedCtx?.defaults.classSasDate ?? null,
             };
 
             await generateCurriculumMerdekaReportPdf({
@@ -389,6 +468,7 @@ export default function PortalGradesPage() {
                 grades: bundleRes.data.grades,
                 reportNote: activeReportSummary.note,
                 achievements: bundleRes.data.achievements,
+                printContext: resolvedCtx,
             });
 
             toast.success(
@@ -597,7 +677,8 @@ export default function PortalGradesPage() {
                                         {tr('portalGrades.cardHomeroom')}
                                     </p>
                                     <p className="font-bold text-sm">
-                                        {activeReportSummary.homeroomTeacherName}
+                                        {printContext?.homeroomName ??
+                                            activeReportSummary.homeroomTeacherName}
                                     </p>
                                 </div>
                             </CardContent>
@@ -635,18 +716,27 @@ export default function PortalGradesPage() {
 
                     {/* Tabel Nilai Mata Pelajaran */}
                     <Card className="border-none shadow-sm">
-                        <CardHeader className="border-b">
-                            <CardTitle className="text-lg flex items-center gap-2">
-                                <BookOpen className="w-5 h-5 text-primary" />
-                                <span>
-                                    {reportHeader.title} ({reportHeader.subtitle})
-                                </span>
-                            </CardTitle>
-                            <CardDescription>
-                                {tr('portalGrades.tableSubtitle', {
-                                    semester: activeReportSummary.semesterType,
-                                })}
-                            </CardDescription>
+                        <CardHeader className="border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <CardTitle className="text-lg flex items-center gap-2">
+                                    <BookOpen className="w-5 h-5 text-primary" />
+                                    <span>
+                                        {reportHeader.title} ({reportHeader.subtitle})
+                                    </span>
+                                </CardTitle>
+                                <CardDescription className="mt-1">
+                                    {tr('portalGrades.tableSubtitle', {
+                                        semester: activeReportSummary.semesterType,
+                                    })}
+                                </CardDescription>
+                            </div>
+
+                            {resolvedTitimangsa && (
+                                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-muted/40 text-xs font-medium text-foreground self-start sm:self-auto">
+                                    <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
+                                    <span>{resolvedTitimangsa}</span>
+                                </div>
+                            )}
                         </CardHeader>
                         <CardContent className="p-0 overflow-x-auto">
                             <table className="w-full text-sm text-left">
@@ -805,7 +895,7 @@ export default function PortalGradesPage() {
                                                     key={ach.id}
                                                     className="text-muted-foreground"
                                                 >
-                                                    - <strong>{ach.title}</strong> ({ach.level},{' '}
+                                                    • <strong>{ach.title}</strong> ({ach.level},{' '}
                                                     {ach.year})
                                                 </div>
                                             ))}

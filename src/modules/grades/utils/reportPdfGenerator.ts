@@ -9,6 +9,7 @@ import type {
   ClassReportContext,
   PromotionStatus,
   ReportExamMode,
+  ReportPrintContext,
   SchoolReportProfile,
   StudentAchievementItem,
   StudentBasicProfile,
@@ -29,6 +30,7 @@ export interface GenerateReportPdfInput {
   grades: StudentGradeRecord[];
   reportNote: StudentReportNoteRecord;
   achievements: StudentAchievementItem[];
+  printContext?: ReportPrintContext | null;
 }
 
 interface AutoTableDoc extends jsPDF {
@@ -249,6 +251,7 @@ async function renderSingleReportIntoDoc(
     grades,
     reportNote,
     achievements,
+    printContext,
   } = input;
 
   const isEn = lang === 'en';
@@ -765,15 +768,43 @@ async function renderSingleReportIntoDoc(
 
   // 8. BLOK TANDA TANGAN (ORANG TUA, WALI KELAS & KEPALA SEKOLAH + STEMPEL)
   ensureSpace(46);
-  const reportDateFormatted = formatTanggalRaport(
-    isEndSemesterReport ? reportNote.reportDateSas : reportNote.reportDateSts,
-    lang
-  );
+
+  // Resolusi tanggal berjenjang: Override Siswa -> Kelas -> Default Semester/Sekolah -> Hari ini
+  const effectiveReportDate = isEndSemesterReport
+    ? reportNote.reportDateSas ||
+      printContext?.sasReportDate ||
+      classContext.sasReportDate ||
+      school.defaultSasReportDate ||
+      null
+    : reportNote.reportDateSts ||
+      printContext?.stsReportDate ||
+      classContext.stsReportDate ||
+      school.defaultStsReportDate ||
+      null;
+
+  const reportDateFormatted = formatTanggalRaport(effectiveReportDate, lang);
+
+  // Tempat titimangsa memakai reportCity (jika diatur) lalu fallback ke city profil sekolah
+  const rawPlace =
+    printContext?.reportCity ??
+    classContext.reportCity ??
+    school.reportCity ??
+    school.city;
+  const cleanPlace =
+    rawPlace && rawPlace.trim() !== '' && rawPlace.trim() !== '-'
+      ? rawPlace.trim()
+      : '';
+  const titimangsaLine = cleanPlace
+    ? `${cleanPlace}, ${reportDateFormatted}`
+    : reportDateFormatted;
 
   // Mode identitas otomatis mengikuti pengaturan sekolah (default: 'AUTO')
   // kecuali ada override label manual (mis. NIY / NBM)
   const resolvedSignerMode =
-    classContext.reportSignerIdMode ?? school.reportSignerIdMode ?? 'AUTO';
+    classContext.reportSignerIdMode ??
+    printContext?.signerIdMode ??
+    school.reportSignerIdMode ??
+    'AUTO';
   const legacyLabelOverride =
     teacherIdLabelType ??
     classContext.teacherIdLabelType ??
@@ -782,9 +813,10 @@ async function renderSingleReportIntoDoc(
 
   const homeroomIdLine = formatSignerIdentityLine(
     {
-      fullName: classContext.homeroomTeacherName,
-      nip: classContext.homeroomTeacherNip,
-      nuptk: classContext.homeroomTeacherNuptk,
+      fullName:
+        classContext.homeroomTeacherName || printContext?.homeroomName || '',
+      nip: classContext.homeroomTeacherNip ?? printContext?.homeroomNip,
+      nuptk: classContext.homeroomTeacherNuptk ?? printContext?.homeroomNuptk,
     },
     resolvedSignerMode,
     legacyLabelOverride
@@ -801,7 +833,7 @@ async function renderSingleReportIntoDoc(
   );
 
   const rightSignX = pageWidth - marginX - 62;
-  doc.text(`${school.city}, ${reportDateFormatted}`, rightSignX, cursorY + 4, {
+  doc.text(titimangsaLine, rightSignX, cursorY + 4, {
     maxWidth: 65,
   });
   doc.text(
@@ -814,9 +846,14 @@ async function renderSingleReportIntoDoc(
   doc.text('( ........................................ )', marginX, cursorY);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(classContext.homeroomTeacherName, rightSignX, cursorY, {
-    maxWidth: 65,
-  });
+  doc.text(
+    classContext.homeroomTeacherName || printContext?.homeroomName || '-',
+    rightSignX,
+    cursorY,
+    {
+      maxWidth: 65,
+    }
+  );
   if (homeroomIdLine) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
@@ -865,11 +902,14 @@ async function renderSingleReportIntoDoc(
       }
     }
 
+    const principalFullName =
+      school.principalName || printContext?.principalName || '';
+
     const principalIdLine = formatSignerIdentityLine(
       {
-        fullName: school.principalName ?? '',
-        nip: school.principalNip,
-        nuptk: school.principalNuptk,
+        fullName: principalFullName,
+        nip: school.principalNip ?? printContext?.principalNip,
+        nuptk: school.principalNuptk ?? printContext?.principalNuptk,
       },
       resolvedSignerMode,
       legacyLabelOverride
@@ -878,7 +918,7 @@ async function renderSingleReportIntoDoc(
     cursorY += 22;
     doc.setFont('helvetica', 'bold');
     doc.text(
-      school.principalName || '( ........................................ )',
+      principalFullName || '( ........................................ )',
       centerSignX,
       cursorY,
       { maxWidth: 75 }

@@ -13,6 +13,9 @@ import {
     Info,
     AlertTriangle,
     X,
+    Calendar,
+    MapPin,
+    Lock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -59,6 +62,8 @@ const TARGET_FILE_PREFIX: Record<UploadTarget, string> = {
 interface SchoolBrandingRow {
     id: string;
     name: string;
+    city?: string | null;
+    reportCity?: string | null;
     logoUrl: string | null;
     principalName: string | null;
     principalNip: string | null;
@@ -67,11 +72,96 @@ interface SchoolBrandingRow {
     settings?: Record<string, unknown> | null;
 }
 
+interface SemesterReportRow {
+    id: string;
+    schoolId: string;
+    academicYearId: string | null;
+    academicYearLabel: string;
+    type: 'GANJIL' | 'GENAP' | string;
+    startDate: string | null;
+    endDate: string | null;
+    isActive: boolean;
+    stsReportDate: string | null;
+    sasReportDate: string | null;
+}
+
 function parseSettingsObject(raw: unknown): Record<string, unknown> {
     if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
         return raw as Record<string, unknown>;
     }
     return {};
+}
+
+/**
+ * Memastikan hanya pengguna dengan role ADMIN atau SUPER_ADMIN yang dapat mengubah pengaturan.
+ */
+function checkIsAdminOrSuperAdmin(authState: unknown): boolean {
+    if (typeof authState !== 'object' || authState === null) return false;
+    const state = authState as Record<string, unknown>;
+    const userObj = (
+        typeof state.user === 'object' && state.user !== null ? state.user : {}
+    ) as Record<string, unknown>;
+
+    const rawRoles: unknown[] = [
+        state.role,
+        state.activeRole,
+        userObj.role,
+        ...(Array.isArray(state.roles) ? state.roles : []),
+        ...(Array.isArray(userObj.roles) ? userObj.roles : []),
+    ];
+
+    const normalized = rawRoles
+        .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
+        .map((r) => r.trim().toUpperCase());
+
+    if (normalized.length === 0) return false;
+    return normalized.includes('ADMIN') || normalized.includes('SUPER_ADMIN');
+}
+
+/**
+ * Memformat tanggal YYYY-MM-DD ke format titimangsa raport tanpa pergeseran zona waktu.
+ */
+function formatReportDatePreview(isoDate: string, isId: boolean): string {
+    const trimmed = isoDate.trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (!match) return '';
+
+    const year = Number(match[1]);
+    const monthIndex = Number(match[2]) - 1;
+    const day = Number(match[3]);
+
+    const monthsId = [
+        'Januari',
+        'Februari',
+        'Maret',
+        'April',
+        'Mei',
+        'Juni',
+        'Juli',
+        'Agustus',
+        'September',
+        'Oktober',
+        'November',
+        'Desember',
+    ];
+    const monthsEn = [
+        'January',
+        'February',
+        'March',
+        'April',
+        'May',
+        'June',
+        'July',
+        'August',
+        'September',
+        'October',
+        'November',
+        'December',
+    ];
+
+    const monthName = (isId ? monthsId : monthsEn)[monthIndex];
+    if (!monthName) return trimmed;
+    return `${day} ${monthName} ${year}`;
 }
 
 // ============================================================================
@@ -134,8 +224,10 @@ function extractStoragePathFromUrl(publicUrl: string, bucketName: string): strin
 export function SchoolBrandingTab() {
     const { locale } = useTranslation();
     const isId = locale === 'id';
-    const { school, setSchool } = useAuthStore();
+    const authStore = useAuthStore();
+    const { school, setSchool } = authStore;
     const schoolId = school?.id;
+    const canManage = checkIsAdminOrSuperAdmin(authStore);
 
     // Ambil nilai awal langsung dari store global agar tampilan langsung muncul tanpa delay
     const initialSchool = school as Partial<SchoolBrandingRow> | null;
@@ -154,6 +246,8 @@ export function SchoolBrandingTab() {
     const [isDeletingAsset, setIsDeletingAsset] = useState<boolean>(false);
 
     const [schoolName, setSchoolName] = useState<string>(initialSchool?.name ?? '');
+    const [schoolCity, setSchoolCity] = useState<string>(initialSchool?.city ?? '');
+    const [reportCity, setReportCity] = useState<string>(initialSchool?.reportCity ?? '');
     const [logoUrl, setLogoUrl] = useState<string>(initialSchool?.logoUrl ?? '');
     const [principalName, setPrincipalName] = useState<string>(initialSchool?.principalName ?? '');
     const [principalNip, setPrincipalNip] = useState<string>(initialSchool?.principalNip ?? '');
@@ -171,6 +265,13 @@ export function SchoolBrandingTab() {
         initialSchool?.schoolStampUrl ?? ''
     );
 
+    // State konfigurasi tanggal raport per semester
+    const [semesters, setSemesters] = useState<SemesterReportRow[]>([]);
+    const [selectedSemesterId, setSelectedSemesterId] = useState<string>('');
+    const [stsReportDate, setStsReportDate] = useState<string>('');
+    const [sasReportDate, setSasReportDate] = useState<string>('');
+    const [syncExistingNotes, setSyncExistingNotes] = useState<boolean>(false);
+
     // Tutup modal konfirmasi saat menekan tombol Escape
     useEffect(() => {
         if (!deleteTarget) return;
@@ -183,58 +284,137 @@ export function SchoolBrandingTab() {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [deleteTarget, isDeletingAsset]);
 
-    // Sinkronisasi data terbaru dari database secara ringan di latar belakang
+    // Sinkronisasi data profil sekolah & daftar semester dari database
     useEffect(() => {
         if (!schoolId) return;
         let mounted = true;
 
-        async function fetchBranding() {
+        async function fetchBrandingAndSemesters() {
             try {
-                const { data, error } = await supabase
-                    .from('schools')
-                    .select(
-                        'id, name, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
-                    )
-                    .eq('id', schoolId)
-                    .maybeSingle();
+                const [schoolRes, semestersRes, academicYearsRes] = await Promise.all([
+                    supabase
+                        .from('schools')
+                        .select(
+                            'id, name, city, reportCity, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
+                        )
+                        .eq('id', schoolId)
+                        .maybeSingle(),
+                    supabase
+                        .from('semesters')
+                        .select(
+                            'id, schoolId, academicYearId, type, startDate, endDate, isActive, stsReportDate, sasReportDate'
+                        )
+                        .eq('schoolId', schoolId)
+                        .order('startDate', { ascending: false }),
+                    supabase
+                        .from('academic_years')
+                        .select('*')
+                        .eq('schoolId', schoolId),
+                ]);
 
-                if (error) throw error;
-                if (!mounted || !data) return;
+                if (schoolRes.error) throw schoolRes.error;
+                if (!mounted) return;
 
-                const row = data as SchoolBrandingRow;
-                const parsedSettings = parseSettingsObject(row.settings);
+                if (schoolRes.data) {
+                    const row = schoolRes.data as SchoolBrandingRow;
+                    const parsedSettings = parseSettingsObject(row.settings);
 
-                setSchoolName(row.name ?? '');
-                setLogoUrl(row.logoUrl ?? '');
-                setPrincipalName(row.principalName ?? '');
-                setPrincipalNip(row.principalNip ?? '');
-                setPrincipalNuptk(
-                    typeof parsedSettings.principalNuptk === 'string'
-                        ? parsedSettings.principalNuptk
-                        : ''
-                );
-                setReportSignerIdMode(
-                    resolveSignerIdDisplayMode(parsedSettings.reportSignerIdMode)
-                );
-                setSchoolSettings(parsedSettings);
-                setPrincipalSignatureUrl(row.principalSignatureUrl ?? '');
-                setSchoolStampUrl(row.schoolStampUrl ?? '');
+                    setSchoolName(row.name ?? '');
+                    setSchoolCity(row.city ?? '');
+                    setReportCity(row.reportCity ?? '');
+                    setLogoUrl(row.logoUrl ?? '');
+                    setPrincipalName(row.principalName ?? '');
+                    setPrincipalNip(row.principalNip ?? '');
+                    setPrincipalNuptk(
+                        typeof parsedSettings.principalNuptk === 'string'
+                            ? parsedSettings.principalNuptk
+                            : ''
+                    );
+                    setReportSignerIdMode(
+                        resolveSignerIdDisplayMode(parsedSettings.reportSignerIdMode)
+                    );
+                    setSchoolSettings(parsedSettings);
+                    setPrincipalSignatureUrl(row.principalSignatureUrl ?? '');
+                    setSchoolStampUrl(row.schoolStampUrl ?? '');
+                }
+
+                // Petakan label tahun ajaran secara aman
+                const ayMap = new Map<string, string>();
+                if (!academicYearsRes.error && Array.isArray(academicYearsRes.data)) {
+                    for (const ay of academicYearsRes.data as Record<string, unknown>[]) {
+                        const ayId = typeof ay.id === 'string' ? ay.id : '';
+                        const ayLabel =
+                            (typeof ay.name === 'string' && ay.name.trim()) ||
+                            (typeof ay.year === 'string' && ay.year.trim()) ||
+                            (typeof ay.title === 'string' && ay.title.trim()) ||
+                            '';
+                        if (ayId && ayLabel) {
+                            ayMap.set(ayId, ayLabel);
+                        }
+                    }
+                }
+
+                if (!semestersRes.error && Array.isArray(semestersRes.data)) {
+                    const mappedSemesters: SemesterReportRow[] = (
+                        semestersRes.data as Record<string, unknown>[]
+                    ).map((item) => {
+                        const ayId =
+                            typeof item.academicYearId === 'string' ? item.academicYearId : null;
+                        return {
+                            id: String(item.id ?? ''),
+                            schoolId: String(item.schoolId ?? schoolId),
+                            academicYearId: ayId,
+                            academicYearLabel: (ayId && ayMap.get(ayId)) || '',
+                            type: String(item.type ?? 'GANJIL'),
+                            startDate:
+                                typeof item.startDate === 'string' ? item.startDate : null,
+                            endDate: typeof item.endDate === 'string' ? item.endDate : null,
+                            isActive: Boolean(item.isActive),
+                            stsReportDate:
+                                typeof item.stsReportDate === 'string'
+                                    ? item.stsReportDate
+                                    : null,
+                            sasReportDate:
+                                typeof item.sasReportDate === 'string'
+                                    ? item.sasReportDate
+                                    : null,
+                        };
+                    });
+
+                    setSemesters(mappedSemesters);
+
+                    const defaultSemester =
+                        mappedSemesters.find((s) => s.isActive) ?? mappedSemesters[0];
+                    if (defaultSemester) {
+                        setSelectedSemesterId(defaultSemester.id);
+                        setStsReportDate(defaultSemester.stsReportDate ?? '');
+                        setSasReportDate(defaultSemester.sasReportDate ?? '');
+                    }
+                }
             } catch (err: unknown) {
                 const msg =
                     err instanceof Error
                         ? err.message
-                        : 'Gagal memuat pengaturan logo, TTD, dan stempel.';
+                        : 'Gagal memuat pengaturan identitas sekolah dan tanggal raport.';
                 toast.error(msg);
             } finally {
                 if (mounted) setIsLoading(false);
             }
         }
 
-        void fetchBranding();
+        void fetchBrandingAndSemesters();
         return () => {
             mounted = false;
         };
     }, [schoolId]);
+
+    const handleSelectSemester = (nextSemesterId: string) => {
+        setSelectedSemesterId(nextSemesterId);
+        setSyncExistingNotes(false);
+        const found = semesters.find((s) => s.id === nextSemesterId);
+        setStsReportDate(found?.stsReportDate ?? '');
+        setSasReportDate(found?.sasReportDate ?? '');
+    };
 
     /**
      * Menghapus file fisik dari bucket Supabase Storage jika URL berasal dari bucket sekolah.
@@ -253,7 +433,7 @@ export function SchoolBrandingTab() {
     };
 
     const handleUploadImage = async (file: File, target: UploadTarget) => {
-        if (!schoolId) return;
+        if (!schoolId || !canManage) return;
 
         if (!ALLOWED_MIME_TYPES.includes(file.type)) {
             toast.error(
@@ -360,7 +540,7 @@ export function SchoolBrandingTab() {
      * Eksekusi penghapusan permanen aset dari Bucket Storage, Database, dan Store Global.
      */
     const handleConfirmDeleteAsset = async () => {
-        if (!schoolId || !deleteTarget) return;
+        if (!schoolId || !deleteTarget || !canManage) return;
 
         const targetMetaMap: Record<
             UploadTarget,
@@ -443,6 +623,15 @@ export function SchoolBrandingTab() {
         e.preventDefault();
         if (!schoolId) return;
 
+        if (!canManage) {
+            toast.error(
+                isId
+                    ? 'Akses ditolak: Hanya Super Admin atau Admin Sekolah yang dapat menyimpan perubahan ini.'
+                    : 'Access denied: Only Super Admin or School Admin can save these changes.'
+            );
+            return;
+        }
+
         setIsSaving(true);
         try {
             const storeSettings = parseSettingsObject(
@@ -461,12 +650,15 @@ export function SchoolBrandingTab() {
                 delete mergedSettings.principalNuptk;
             }
 
+            const cleanedReportCity = reportCity.trim() || null;
+
             const payload = {
                 logoUrl: logoUrl.trim() || null,
                 principalName: principalName.trim() || null,
                 principalNip: principalNip.trim() || null,
                 principalSignatureUrl: principalSignatureUrl.trim() || null,
                 schoolStampUrl: schoolStampUrl.trim() || null,
+                reportCity: cleanedReportCity,
                 settings: mergedSettings,
             };
 
@@ -479,6 +671,45 @@ export function SchoolBrandingTab() {
 
             if (error) throw error;
 
+            let syncedNotesCount = 0;
+            if (selectedSemesterId) {
+                const { data: rpcData, error: rpcError } = await supabase.rpc(
+                    'set_semester_report_dates',
+                    {
+                        p_school_id: schoolId,
+                        p_semester_id: selectedSemesterId,
+                        p_sts_report_date: stsReportDate.trim() || null,
+                        p_sas_report_date: sasReportDate.trim() || null,
+                        p_report_city: cleanedReportCity ?? '',
+                        p_sync_existing_notes: syncExistingNotes,
+                    }
+                );
+
+                if (rpcError) throw rpcError;
+
+                if (
+                    rpcData &&
+                    typeof rpcData === 'object' &&
+                    'syncedNotesCount' in rpcData &&
+                    typeof (rpcData as Record<string, unknown>).syncedNotesCount === 'number'
+                ) {
+                    syncedNotesCount = (rpcData as { syncedNotesCount: number }).syncedNotesCount;
+                }
+
+                setSemesters((prev) =>
+                    prev.map((sem) =>
+                        sem.id === selectedSemesterId
+                            ? {
+                                ...sem,
+                                stsReportDate: stsReportDate.trim() || null,
+                                sasReportDate: sasReportDate.trim() || null,
+                            }
+                            : sem
+                    )
+                );
+                setSyncExistingNotes(false);
+            }
+
             setSchoolSettings(mergedSettings);
 
             // Sinkronkan store global agar Logo, TTD, Stempel & Mode Raport langsung aktif di seluruh modul
@@ -489,10 +720,17 @@ export function SchoolBrandingTab() {
                 });
             }
 
+            const syncSuffix =
+                syncedNotesCount > 0
+                    ? isId
+                        ? ` (${syncedNotesCount} catatan raport siswa ikut diperbarui)`
+                        : ` (${syncedNotesCount} student report notes updated)`
+                    : '';
+
             toast.success(
                 isId
-                    ? 'Logo sekolah, TTD Kepala Sekolah, Stempel, dan format penandatangan raport berhasil disimpan.'
-                    : 'School logo, principal signature, stamp, and report signer settings saved successfully.'
+                    ? `Pengaturan identitas visual, pengesahan, dan tanggal raport berhasil disimpan.${syncSuffix}`
+                    : `Visual branding, validation, and report date settings saved successfully.${syncSuffix}`
             );
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.';
@@ -509,8 +747,8 @@ export function SchoolBrandingTab() {
                     <AlertCircle className="h-5 w-5 shrink-0" />
                     <p className="text-sm">
                         {isId
-                            ? 'Silakan lengkapi Profil Sekolah terlebih dahulu sebelum mengatur Logo, TTD, dan Stempel.'
-                            : 'Please complete the School Profile first before configuring Logo, Signature, and Stamp.'}
+                            ? 'Silakan lengkapi Profil Sekolah terlebih dahulu sebelum mengatur Logo, TTD, Stempel, dan Tanggal Raport.'
+                            : 'Please complete the School Profile first before configuring Logo, Signature, Stamp, and Report Dates.'}
                     </p>
                 </CardContent>
             </Card>
@@ -522,7 +760,9 @@ export function SchoolBrandingTab() {
             <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
                 <span>
-                    {isId ? 'Memuat pengaturan identitas visual...' : 'Loading branding settings...'}
+                    {isId
+                        ? 'Memuat pengaturan identitas visual & raport...'
+                        : 'Loading branding & report settings...'}
                 </span>
             </div>
         );
@@ -536,6 +776,15 @@ export function SchoolBrandingTab() {
         },
         reportSignerIdMode
     );
+
+    const effectivePreviewCity =
+        reportCity.trim() || schoolCity.trim() || (isId ? 'Kota/Kabupaten' : 'City');
+    const previewDateIso = sasReportDate.trim() || stsReportDate.trim();
+    const formattedPreviewDate = previewDateIso
+        ? formatReportDatePreview(previewDateIso, isId)
+        : isId
+            ? 'Tanggal Raport'
+            : 'Report Date';
 
     // Metadata modal konfirmasi sesuai item yang dipilih
     const deleteDialogDetails = deleteTarget
@@ -566,6 +815,19 @@ export function SchoolBrandingTab() {
 
     return (
         <>
+            {!canManage && (
+                <Card className="mb-6 border-amber-300/70 bg-amber-50/70 dark:border-amber-800/60 dark:bg-amber-950/30">
+                    <CardContent className="flex items-center gap-3 p-4 text-amber-900 dark:text-amber-200">
+                        <Lock className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <p className="text-xs leading-relaxed">
+                            {isId
+                                ? 'Mode Lihat Saja: Pengaturan Logo, TTD, Stempel, dan Tanggal Pembagian Raport hanya dapat diubah oleh Super Admin atau Admin Sekolah.'
+                                : 'View-Only Mode: Logo, Signature, Stamp, and Report Distribution Dates can only be modified by Super Admin or School Admin.'}
+                        </p>
+                    </CardContent>
+                </Card>
+            )}
+
             <form onSubmit={handleSave} className="space-y-6">
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                     {/* KARTU 1: LOGO SEKOLAH */}
@@ -612,6 +874,7 @@ export function SchoolBrandingTab() {
                                         ref={logoInputRef}
                                         type="file"
                                         accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                                        disabled={!canManage}
                                         className="hidden"
                                         onChange={(e) => {
                                             const file = e.target.files?.[0];
@@ -625,7 +888,7 @@ export function SchoolBrandingTab() {
                                             type="button"
                                             variant="outline"
                                             size="sm"
-                                            disabled={uploadingType === 'logo'}
+                                            disabled={!canManage || uploadingType === 'logo'}
                                             onClick={() => logoInputRef.current?.click()}
                                         >
                                             {uploadingType === 'logo' ? (
@@ -636,7 +899,7 @@ export function SchoolBrandingTab() {
                                             {isId ? 'Unggah Logo' : 'Upload Logo'}
                                         </Button>
 
-                                        {logoUrl && (
+                                        {logoUrl && canManage && (
                                             <Button
                                                 type="button"
                                                 variant="outline"
@@ -658,10 +921,11 @@ export function SchoolBrandingTab() {
                                 </label>
                                 <input
                                     type="url"
+                                    disabled={!canManage}
                                     value={logoUrl}
                                     onChange={(e) => setLogoUrl(e.target.value)}
                                     placeholder="https://..."
-                                    className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                                    className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                 />
                             </div>
                         </CardContent>
@@ -698,10 +962,11 @@ export function SchoolBrandingTab() {
                                         </label>
                                         <input
                                             type="text"
+                                            disabled={!canManage}
                                             value={principalName}
                                             onChange={(e) => setPrincipalName(e.target.value)}
                                             placeholder="Drs. H. Ahmad Fauzi, M.Pd."
-                                            className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                                            className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                         />
                                     </div>
 
@@ -712,10 +977,11 @@ export function SchoolBrandingTab() {
                                             </label>
                                             <input
                                                 type="text"
+                                                disabled={!canManage}
                                                 value={principalNip}
                                                 onChange={(e) => setPrincipalNip(e.target.value)}
                                                 placeholder="19750412 200003 1 004"
-                                                className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                                                className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                             />
                                         </div>
                                         <div>
@@ -724,10 +990,11 @@ export function SchoolBrandingTab() {
                                             </label>
                                             <input
                                                 type="text"
+                                                disabled={!canManage}
                                                 value={principalNuptk}
                                                 onChange={(e) => setPrincipalNuptk(e.target.value)}
                                                 placeholder="1234567890123456"
-                                                className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                                                className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                             />
                                         </div>
                                     </div>
@@ -755,6 +1022,7 @@ export function SchoolBrandingTab() {
                                         ref={sigInputRef}
                                         type="file"
                                         accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                                        disabled={!canManage}
                                         className="hidden"
                                         onChange={(e) => {
                                             const file = e.target.files?.[0];
@@ -768,7 +1036,7 @@ export function SchoolBrandingTab() {
                                             type="button"
                                             variant="outline"
                                             size="sm"
-                                            disabled={uploadingType === 'signature'}
+                                            disabled={!canManage || uploadingType === 'signature'}
                                             onClick={() => sigInputRef.current?.click()}
                                         >
                                             {uploadingType === 'signature' ? (
@@ -779,7 +1047,7 @@ export function SchoolBrandingTab() {
                                             {isId ? 'Unggah TTD' : 'Upload Signature'}
                                         </Button>
 
-                                        {principalSignatureUrl && (
+                                        {principalSignatureUrl && canManage && (
                                             <Button
                                                 type="button"
                                                 variant="outline"
@@ -841,6 +1109,7 @@ export function SchoolBrandingTab() {
                                         ref={stampInputRef}
                                         type="file"
                                         accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                                        disabled={!canManage}
                                         className="hidden"
                                         onChange={(e) => {
                                             const file = e.target.files?.[0];
@@ -854,7 +1123,7 @@ export function SchoolBrandingTab() {
                                             type="button"
                                             variant="outline"
                                             size="sm"
-                                            disabled={uploadingType === 'stamp'}
+                                            disabled={!canManage || uploadingType === 'stamp'}
                                             onClick={() => stampInputRef.current?.click()}
                                         >
                                             {uploadingType === 'stamp' ? (
@@ -865,7 +1134,7 @@ export function SchoolBrandingTab() {
                                             {isId ? 'Unggah Stempel' : 'Upload Stamp'}
                                         </Button>
 
-                                        {schoolStampUrl && (
+                                        {schoolStampUrl && canManage && (
                                             <Button
                                                 type="button"
                                                 variant="outline"
@@ -887,15 +1156,229 @@ export function SchoolBrandingTab() {
                                 </label>
                                 <input
                                     type="url"
+                                    disabled={!canManage}
                                     value={schoolStampUrl}
                                     onChange={(e) => setSchoolStampUrl(e.target.value)}
                                     placeholder="https://..."
-                                    className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                                    className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                 />
                             </div>
                         </CardContent>
                     </Card>
                 </div>
+
+                {/* KARTU 4: PENGATURAN TEMPAT & TANGGAL PEMBAGIAN RAPORT (STS & SAS) */}
+                <Card className="border-border bg-card shadow-sm">
+                    <CardContent className="space-y-4 p-5">
+                        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                            <div>
+                                <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
+                                    <Calendar className="h-4 w-4 text-emerald-600" />
+                                    {isId
+                                        ? '4. Tempat & Tanggal Pembagian Raport (STS & SAS)'
+                                        : '4. Report Card Place & Distribution Dates (Midterm & Final)'}
+                                </h3>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    {isId
+                                        ? 'Berlaku otomatis untuk seluruh kelas dan peserta didik pada semester terpilih (kecuali diubah khusus per siswa).'
+                                        : 'Automatically applies to all classes and students in the selected semester (unless overridden per student).'}
+                                </p>
+                            </div>
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-300">
+                                <Lock className="h-3 w-3" />
+                                {isId ? 'Khusus Admin & Super Admin' : 'Admin & Super Admin Only'}
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+                            {/* TEMPAT TITIMANGSA RAPORT */}
+                            <div>
+                                <label
+                                    htmlFor="report-city-input"
+                                    className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-foreground"
+                                >
+                                    <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+                                    {isId ? 'Tempat Titimangsa Raport' : 'Report Issue Place'}
+                                </label>
+                                <input
+                                    id="report-city-input"
+                                    type="text"
+                                    disabled={!canManage}
+                                    value={reportCity}
+                                    onChange={(e) => setReportCity(e.target.value)}
+                                    placeholder={
+                                        schoolCity
+                                            ? `${isId ? 'Default:' : 'Default:'} ${schoolCity}`
+                                            : isId
+                                                ? 'Contoh: Sleman / Kalasan'
+                                                : 'e.g. Sleman'
+                                    }
+                                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                                />
+                                <p className="mt-1 text-[10px] text-muted-foreground">
+                                    {isId
+                                        ? `Kosongkan untuk memakai kota profil sekolah (${schoolCity || '-'}).`
+                                        : `Leave blank to use school profile city (${schoolCity || '-'}).`}
+                                </p>
+                            </div>
+
+                            {/* PILIH SEMESTER / TAHUN AJARAN */}
+                            <div>
+                                <label
+                                    htmlFor="report-semester-select"
+                                    className="mb-1 block text-[11px] font-semibold text-foreground"
+                                >
+                                    {isId ? 'Semester & Tahun Ajaran' : 'Semester & Academic Year'}
+                                </label>
+                                <select
+                                    id="report-semester-select"
+                                    disabled={!canManage || semesters.length === 0}
+                                    value={selectedSemesterId}
+                                    onChange={(e) => handleSelectSemester(e.target.value)}
+                                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                    {semesters.length === 0 ? (
+                                        <option value="">
+                                            {isId
+                                                ? 'Belum ada data semester'
+                                                : 'No semester data available'}
+                                        </option>
+                                    ) : (
+                                        semesters.map((sem) => {
+                                            const semLabel =
+                                                sem.type === 'GANJIL'
+                                                    ? isId
+                                                        ? 'Semester Ganjil'
+                                                        : 'Odd Semester'
+                                                    : sem.type === 'GENAP'
+                                                        ? isId
+                                                            ? 'Semester Genap'
+                                                            : 'Even Semester'
+                                                        : sem.type;
+                                            const ayPrefix = sem.academicYearLabel
+                                                ? `${sem.academicYearLabel} - `
+                                                : '';
+                                            const activeTag = sem.isActive
+                                                ? isId
+                                                    ? ' (Aktif)'
+                                                    : ' (Active)'
+                                                : '';
+                                            return (
+                                                <option key={sem.id} value={sem.id}>
+                                                    {`${ayPrefix}${semLabel}${activeTag}`}
+                                                </option>
+                                            );
+                                        })
+                                    )}
+                                </select>
+                                <p className="mt-1 text-[10px] text-muted-foreground">
+                                    {isId
+                                        ? 'Otomatis memilih semester aktif saat ini.'
+                                        : 'Defaults to the currently active semester.'}
+                                </p>
+                            </div>
+
+                            {/* TANGGAL RAPORT STS (TENGAH SEMESTER) */}
+                            <div>
+                                <label
+                                    htmlFor="sts-report-date"
+                                    className="mb-1 block text-[11px] font-semibold text-foreground"
+                                >
+                                    {isId
+                                        ? 'Tanggal Raport STS (Tengah Semester)'
+                                        : 'Midterm Report Date (STS)'}
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                    <input
+                                        id="sts-report-date"
+                                        type="date"
+                                        disabled={!canManage || !selectedSemesterId}
+                                        value={stsReportDate}
+                                        onChange={(e) => setStsReportDate(e.target.value)}
+                                        className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                                    />
+                                    {stsReportDate && canManage && (
+                                        <button
+                                            type="button"
+                                            title={isId ? 'Kosongkan tanggal STS' : 'Clear STS date'}
+                                            onClick={() => setStsReportDate('')}
+                                            className="rounded-lg border border-border p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                                <p className="mt-1 text-[10px] text-muted-foreground">
+                                    {stsReportDate
+                                        ? formatReportDatePreview(stsReportDate, isId)
+                                        : isId
+                                            ? 'Belum diatur'
+                                            : 'Not set'}
+                                </p>
+                            </div>
+
+                            {/* TANGGAL RAPORT SAS (AKHIR SEMESTER) */}
+                            <div>
+                                <label
+                                    htmlFor="sas-report-date"
+                                    className="mb-1 block text-[11px] font-semibold text-foreground"
+                                >
+                                    {isId
+                                        ? 'Tanggal Raport SAS (Akhir Semester)'
+                                        : 'Final Report Date (SAS)'}
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                    <input
+                                        id="sas-report-date"
+                                        type="date"
+                                        disabled={!canManage || !selectedSemesterId}
+                                        value={sasReportDate}
+                                        onChange={(e) => setSasReportDate(e.target.value)}
+                                        className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                                    />
+                                    {sasReportDate && canManage && (
+                                        <button
+                                            type="button"
+                                            title={isId ? 'Kosongkan tanggal SAS' : 'Clear SAS date'}
+                                            onClick={() => setSasReportDate('')}
+                                            className="rounded-lg border border-border p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                                <p className="mt-1 text-[10px] text-muted-foreground">
+                                    {sasReportDate
+                                        ? formatReportDatePreview(sasReportDate, isId)
+                                        : isId
+                                            ? 'Belum diatur'
+                                            : 'Not set'}
+                                </p>
+                            </div>
+                        </div>
+
+                        {selectedSemesterId && canManage && (
+                            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
+                                <input
+                                    type="checkbox"
+                                    checked={syncExistingNotes}
+                                    onChange={(e) => setSyncExistingNotes(e.target.checked)}
+                                    className="mt-0.5 h-3.5 w-3.5 rounded border-border accent-emerald-600"
+                                />
+                                <span className="text-muted-foreground">
+                                    <strong className="font-semibold text-foreground">
+                                        {isId
+                                            ? 'Sinkronkan juga ke catatan raport siswa yang sudah tersimpan pada semester ini'
+                                            : 'Also sync to existing student report notes in this semester'}
+                                    </strong>{' '}
+                                    {isId
+                                        ? '(Centang hanya jika ingin menimpa tanggal raport siswa yang sudah terlanjur dibuat sebelumnya).'
+                                        : '(Check only if you want to overwrite dates on already-created student report records).'}
+                                </span>
+                            </label>
+                        )}
+                    </CardContent>
+                </Card>
 
                 {/* PENGATURAN FORMAT NOMOR INDUK RAPORT & PRATINJAU GABUNGAN PENGESAHAN */}
                 <Card className="border-border bg-card shadow-sm">
@@ -928,13 +1411,14 @@ export function SchoolBrandingTab() {
                                 </label>
                                 <select
                                     id="report-signer-id-mode"
+                                    disabled={!canManage}
                                     value={reportSignerIdMode}
                                     onChange={(e) =>
                                         setReportSignerIdMode(
                                             resolveSignerIdDisplayMode(e.target.value)
                                         )
                                     }
-                                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground focus:border-emerald-500 focus:outline-none"
+                                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                 >
                                     <option value="AUTO">
                                         {isId
@@ -961,6 +1445,9 @@ export function SchoolBrandingTab() {
                         </div>
 
                         <div className="flex shrink-0 flex-col items-center self-center rounded-xl border border-border bg-white px-7 py-3 text-center text-slate-900 shadow-2xs">
+                            <span className="text-[10px] text-slate-600">
+                                {`${effectivePreviewCity}, ${formattedPreviewDate}`}
+                            </span>
                             <span className="text-[11px] text-slate-600">Kepala Sekolah,</span>
                             <div className="relative my-1 flex h-16 w-44 items-center justify-center">
                                 {schoolStampUrl && (
@@ -994,24 +1481,26 @@ export function SchoolBrandingTab() {
                     </CardContent>
                 </Card>
 
-                <div className="flex justify-end">
-                    <Button
-                        type="submit"
-                        disabled={isSaving || uploadingType !== null || isDeletingAsset}
-                        className="bg-emerald-600 text-white hover:bg-emerald-700"
-                    >
-                        {isSaving ? (
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        ) : (
-                            <Save className="mr-2 h-4 w-4" />
-                        )}
-                        {isId ? 'Simpan Perubahan' : 'Save Changes'}
-                    </Button>
-                </div>
+                {canManage && (
+                    <div className="flex justify-end">
+                        <Button
+                            type="submit"
+                            disabled={isSaving || uploadingType !== null || isDeletingAsset}
+                            className="bg-emerald-600 text-white hover:bg-emerald-700"
+                        >
+                            {isSaving ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : (
+                                <Save className="mr-2 h-4 w-4" />
+                            )}
+                            {isId ? 'Simpan Perubahan' : 'Save Changes'}
+                        </Button>
+                    </div>
+                )}
             </form>
 
             {/* MODAL KONFIRMASI MODERN HAPUS ASET BUCKET */}
-            {deleteTarget && deleteDialogDetails && (
+            {deleteTarget && deleteDialogDetails && canManage && (
                 <div
                     className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs animate-in fade-in duration-150"
                     onClick={() => {

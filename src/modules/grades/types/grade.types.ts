@@ -7,6 +7,8 @@ export type ReportExamMode = 'STS' | 'SAS';
 
 export type TeacherIdLabelType = 'NIP' | 'NUPTK' | 'NBM' | 'NIY' | 'NONE';
 
+export type ReportDateSource = 'STUDENT' | 'CLASS' | 'SEMESTER' | 'UNSET';
+
 export type PromotionStatus =
   | 'PROSES'
   | 'NAIK_KELAS'
@@ -99,6 +101,7 @@ export interface SchoolReportProfile {
   level: string;
   address: string;
   city: string;
+  reportCity?: string | null;
   province: string;
   postalCode?: string | null;
   phone?: string | null;
@@ -111,6 +114,8 @@ export interface SchoolReportProfile {
   schoolStampUrl?: string | null;
   reportSignerIdMode?: SignerIdDisplayMode;
   teacherIdLabelType?: TeacherIdLabelType;
+  defaultStsReportDate?: string | null;
+  defaultSasReportDate?: string | null;
 }
 
 export interface StudentBasicProfile {
@@ -137,6 +142,31 @@ export interface ClassReportContext {
   homeroomTeacherNuptk?: string | null;
   reportSignerIdMode?: SignerIdDisplayMode;
   teacherIdLabelType?: TeacherIdLabelType;
+  reportCity?: string | null;
+  stsReportDate?: string | null;
+  sasReportDate?: string | null;
+}
+
+export interface ReportPrintContext {
+  reportCity: string | null;
+  semesterType: 'GANJIL' | 'GENAP' | string;
+  stsReportDate: string | null;
+  stsDateSource: ReportDateSource;
+  sasReportDate: string | null;
+  sasDateSource: ReportDateSource;
+  principalName: string | null;
+  principalNip: string | null;
+  principalNuptk: string | null;
+  homeroomName: string | null;
+  homeroomNip: string | null;
+  homeroomNuptk: string | null;
+  signerIdMode: SignerIdDisplayMode;
+  defaults: {
+    semesterStsDate: string | null;
+    semesterSasDate: string | null;
+    classStsDate: string | null;
+    classSasDate: string | null;
+  };
 }
 
 export interface SubjectOption {
