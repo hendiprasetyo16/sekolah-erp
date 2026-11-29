@@ -324,6 +324,17 @@ const summarizeUserAgent = (ua?: string | null, locale = 'id'): string => {
   return browser ? `${os} • ${browser}` : os;
 };
 
+const isSchoolAdminAuditAccount = (
+  item: Pick<TeacherSecurityAuditItem, 'accountCategory' | 'role' | 'additionalRoles'>
+): boolean => {
+  if (item.accountCategory === 'ADMIN') return true;
+  if (item.role === 'ADMIN') return true;
+  if (Array.isArray(item.additionalRoles) && item.additionalRoles.includes('ADMIN')) {
+    return true;
+  }
+  return false;
+};
+
 // ==========================================
 // PURE EXCEL PARSING & SMARTDIFF HELPERS
 // ==========================================
@@ -967,6 +978,7 @@ export function TeacherListPage() {
   // State Filter & Modal Log Keamanan (Khusus Super Admin)
   const [auditSearchInput, setAuditSearchInput] = useState('');
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
+  const [auditRoleFilter, setAuditRoleFilter] = useState<'all' | 'ADMIN' | 'TEACHER'>('all');
   const [auditFilterMode, setAuditFilterMode] = useState<
     'all' | 'logged_in' | 'never_logged_in' | 'password_changed'
   >('all');
@@ -1096,7 +1108,7 @@ export function TeacherListPage() {
     enabled: !teacherScope.isLoading && (isSuperAdmin || Boolean(activeSchoolId)),
   });
 
-  // Query Khusus SUPER_ADMIN: Audit Login & Ganti Password Guru
+  // Query Khusus SUPER_ADMIN: Audit Login & Ganti Password Guru & Admin Sekolah
   const {
     data: securityAuditResponse,
     isLoading: isSecurityAuditLoading,
@@ -1111,7 +1123,7 @@ export function TeacherListPage() {
     enabled: isSuperAdmin && activeMainTab === 'security_audit',
   });
 
-  // Query Khusus SUPER_ADMIN: Riwayat Detail Log Login & Password untuk Guru Terpilih
+  // Query Khusus SUPER_ADMIN: Riwayat Detail Log Login & Password untuk Akun Terpilih
   const {
     data: selectedUserLogsResponse,
     isLoading: isSelectedUserLogsLoading,
@@ -1134,6 +1146,10 @@ export function TeacherListPage() {
   const selectedUserLogs = selectedUserLogsResponse?.data ?? [];
 
   const securityAuditStats = useMemo(() => {
+    const adminCount = securityAuditItems.filter((i) =>
+      isSchoolAdminAuditAccount(i)
+    ).length;
+    const teacherCount = securityAuditItems.length - adminCount;
     const withAccount = securityAuditItems.filter((i) => Boolean(i.userId)).length;
     const loggedIn = securityAuditItems.filter((i) => Boolean(i.lastLogin)).length;
     const neverLoggedIn = securityAuditItems.filter(
@@ -1142,11 +1158,25 @@ export function TeacherListPage() {
     const passwordChanged = securityAuditItems.filter(
       (i) => i.passwordChangeCount > 0 || Boolean(i.passwordChangedAt)
     ).length;
-    return { withAccount, loggedIn, neverLoggedIn, passwordChanged };
+    return {
+      adminCount,
+      teacherCount,
+      withAccount,
+      loggedIn,
+      neverLoggedIn,
+      passwordChanged,
+    };
   }, [securityAuditItems]);
 
   const filteredSecurityAuditItems = useMemo(() => {
     return securityAuditItems.filter((item) => {
+      if (auditRoleFilter === 'ADMIN' && !isSchoolAdminAuditAccount(item)) {
+        return false;
+      }
+      if (auditRoleFilter === 'TEACHER' && isSchoolAdminAuditAccount(item)) {
+        return false;
+      }
+
       if (auditFilterMode === 'logged_in') return Boolean(item.lastLogin);
       if (auditFilterMode === 'never_logged_in')
         return Boolean(item.userId) && !item.lastLogin;
@@ -1154,7 +1184,7 @@ export function TeacherListPage() {
         return item.passwordChangeCount > 0 || Boolean(item.passwordChangedAt);
       return true;
     });
-  }, [securityAuditItems, auditFilterMode]);
+  }, [securityAuditItems, auditRoleFilter, auditFilterMode]);
 
   const isLoading = teacherScope.isLoading || isTeachersQueryLoading;
 
@@ -2003,7 +2033,10 @@ export function TeacherListPage() {
             >
               <ShieldCheck className="h-4 w-4 shrink-0" />
               <span>
-                {tr('Audit Login & Password Guru', 'Login & Password Audit')}
+                {tr(
+                  'Audit Login & Password (Guru & Admin)',
+                  'Login & Password Audit (Teachers & Admins)'
+                )}
               </span>
             </button>
           )}
@@ -2020,16 +2053,16 @@ export function TeacherListPage() {
             TAMPILAN KHUSUS SUPER_ADMIN: AUDIT LOGIN TERAKHIR, IP & GANTI PASSWORD
         ======================================================================== */
         <div className="space-y-4">
-          {/* Ringkasan Statistik Keamanan Akun Guru */}
+          {/* Ringkasan Statistik Keamanan Akun Guru & Admin */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
               <div className="text-xs font-medium text-muted-foreground">
-                {tr('Guru Tertaut Akun Login', 'Linked Login Accounts')}
+                {tr('Akun Tertaut (Guru & Admin)', 'Linked Accounts (Teachers & Admins)')}
               </div>
               <div className="mt-1 text-2xl font-bold text-foreground">
                 {securityAuditStats.withAccount}
-                <span className="ml-1 text-xs font-normal text-muted-foreground">
-                  / {securityAuditItems.length} PTK
+                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                  ({securityAuditStats.adminCount} Admin • {securityAuditStats.teacherCount} PTK)
                 </span>
               </div>
             </div>
@@ -2073,8 +2106,8 @@ export function TeacherListPage() {
                 <input
                   type="text"
                   placeholder={tr(
-                    'Cari nama guru, NIP, email, atau alamat IP...',
-                    'Search teacher name, NIP, email, or IP address...'
+                    'Cari nama guru/admin, sekolah, NIP, email, atau alamat IP...',
+                    'Search teacher/admin name, school, NIP, email, or IP address...'
                   )}
                   value={auditSearchInput}
                   onChange={(e) => setAuditSearchInput(e.target.value)}
@@ -2094,6 +2127,25 @@ export function TeacherListPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <select
+                  aria-label={tr('Filter peran akun', 'Filter account role')}
+                  value={auditRoleFilter}
+                  onChange={(e) =>
+                    setAuditRoleFilter(e.target.value as 'all' | 'ADMIN' | 'TEACHER')
+                  }
+                  className="px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground focus:outline-none focus:border-amber-500"
+                >
+                  <option value="all">
+                    {tr('Semua Peran', 'All Roles')} ({securityAuditItems.length})
+                  </option>
+                  <option value="ADMIN">
+                    {tr('Admin Sekolah', 'School Admin')} ({securityAuditStats.adminCount})
+                  </option>
+                  <option value="TEACHER">
+                    {tr('Guru / PTK', 'Teachers / PTK')} ({securityAuditStats.teacherCount})
+                  </option>
+                </select>
+
+                <select
                   aria-label={tr('Filter status login', 'Filter login status')}
                   value={auditFilterMode}
                   onChange={(e) =>
@@ -2108,7 +2160,7 @@ export function TeacherListPage() {
                   className="px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground focus:outline-none focus:border-amber-500"
                 >
                   <option value="all">
-                    {tr('Semua Guru', 'All Teachers')} ({securityAuditItems.length})
+                    {tr('Semua Status Login', 'All Login Status')} ({securityAuditItems.length})
                   </option>
                   <option value="logged_in">
                     {tr('Sudah Pernah Login', 'Has Logged In')} ({securityAuditStats.loggedIn})
@@ -2141,10 +2193,10 @@ export function TeacherListPage() {
                 <thead>
                   <tr className="bg-muted/50 border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
                     <th scope="col" className="px-4 py-3 font-semibold">
-                      {tr('Guru & Sekolah', 'Teacher & School')}
+                      {tr('Pengguna & Sekolah', 'User & School')}
                     </th>
                     <th scope="col" className="px-4 py-3 font-semibold">
-                      {tr('Akun Login', 'Login Account')}
+                      {tr('Akun & Peran', 'Account & Role')}
                     </th>
                     <th scope="col" className="px-4 py-3 font-semibold">
                       {tr('Login Terakhir (Tgl & Jam)', 'Last Login (Date & Time)')}
@@ -2165,15 +2217,15 @@ export function TeacherListPage() {
                     <tr>
                       <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
                         <Loader2 className="h-7 w-7 animate-spin text-amber-600 mx-auto mb-2" />
-                        {tr('Memuat audit keamanan guru...', 'Loading teacher security audit...')}
+                        {tr('Memuat audit keamanan akun...', 'Loading account security audit...')}
                       </td>
                     </tr>
                   ) : filteredSecurityAuditItems.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-6 py-12 text-center text-muted-foreground">
                         {tr(
-                          'Tidak ada data audit guru yang sesuai dengan filter.',
-                          'No teacher audit records match your filter.'
+                          'Tidak ada data audit akun yang sesuai dengan filter.',
+                          'No account audit records match your filter.'
                         )}
                       </td>
                     </tr>
@@ -2183,25 +2235,35 @@ export function TeacherListPage() {
                       const pwdChangedFmt = formatAuditDateTime(item.passwordChangedAt, locale);
                       const hasChangedPassword =
                         item.passwordChangeCount > 0 || Boolean(item.passwordChangedAt);
+                      const isAdminAccount = isSchoolAdminAuditAccount(item);
+                      const rowKey =
+                        item.userId ?? item.teacherId ?? `${item.schoolId}-${item.fullName}`;
+                      const avatarId = item.teacherId ?? item.userId ?? item.fullName;
 
                       return (
-                        <tr key={item.teacherId} className="hover:bg-muted/40 transition-colors">
+                        <tr key={rowKey} className="hover:bg-muted/40 transition-colors">
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-3">
                               <TeacherAvatarCell
-                                id={item.teacherId}
+                                id={avatarId}
                                 fullName={item.fullName}
                                 photoUrl={item.photoUrl}
                                 previewTitle={item.fullName}
-                                onPreview={setPhotoPreview}
+                                onPreview={item.teacherId ? setPhotoPreview : undefined}
                               />
                               <div className="min-w-0">
-                                <Link
-                                  to={`/teachers/${item.teacherId}`}
-                                  className="font-semibold text-foreground hover:text-emerald-600 transition-colors line-clamp-1"
-                                >
-                                  {item.fullName}
-                                </Link>
+                                {item.teacherId ? (
+                                  <Link
+                                    to={`/teachers/${item.teacherId}`}
+                                    className="font-semibold text-foreground hover:text-emerald-600 transition-colors line-clamp-1"
+                                  >
+                                    {item.fullName}
+                                  </Link>
+                                ) : (
+                                  <span className="font-semibold text-foreground line-clamp-1">
+                                    {item.fullName}
+                                  </span>
+                                )}
                                 <div className="text-xs text-muted-foreground truncate">
                                   {item.schoolName}
                                 </div>
@@ -2211,14 +2273,28 @@ export function TeacherListPage() {
 
                           <td className="px-4 py-3">
                             {item.userId ? (
-                              <div className="space-y-0.5">
+                              <div className="space-y-1">
                                 <div className="text-xs font-medium text-foreground">
                                   {item.email || '-'}
                                 </div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="inline-flex px-1.5 py-0.5 rounded bg-muted text-[10px] font-semibold">
-                                    {item.role || 'GURU'}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      'inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold',
+                                      isAdminAccount
+                                        ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                                        : 'bg-muted text-foreground'
+                                    )}
+                                  >
+                                    {isAdminAccount
+                                      ? tr('Admin Sekolah', 'School Admin')
+                                      : item.role || 'TEACHER'}
                                   </span>
+                                  {item.teacherId && isAdminAccount && (
+                                    <span className="inline-flex px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium">
+                                      PTK
+                                    </span>
+                                  )}
                                   {!item.isAccountActive && (
                                     <span className="inline-flex px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 text-[10px] font-semibold">
                                       {tr('Nonaktif', 'Inactive')}
@@ -2828,7 +2904,7 @@ export function TeacherListPage() {
       )}
 
       {/* ========================================================================
-          MODAL DETAIL RIWAYAT LOG LOGIN & PASSWORD PER GURU (KHUSUS SUPER_ADMIN)
+          MODAL DETAIL RIWAYAT LOG LOGIN & PASSWORD PER AKUN (KHUSUS SUPER_ADMIN)
       ======================================================================== */}
       <AnimatePresence>
         {isSuperAdmin && selectedAuditTeacher && (
@@ -2898,6 +2974,8 @@ export function TeacherListPage() {
                     const fmt = formatAuditDateTime(log.createdAt, locale);
                     const isPwdEvent =
                       log.action === 'CHANGE_PASSWORD' || log.action === 'RESET_PASSWORD';
+                    const resolvedSchoolName =
+                      log.schoolName || selectedAuditTeacher.schoolName;
                     return (
                       <div
                         key={log.id}
@@ -2926,12 +3004,24 @@ export function TeacherListPage() {
                                   ? tr('Ganti Password Mandiri', 'Self Password Change')
                                   : tr('Login Berhasil', 'Successful Login')}
                             </span>
+                            {log.role && (
+                              <span className="px-2 py-0.5 rounded bg-muted text-[10px] font-semibold text-foreground">
+                                {log.role === 'ADMIN'
+                                  ? tr('Admin Sekolah', 'School Admin')
+                                  : log.role}
+                              </span>
+                            )}
                             {fmt && (
                               <span className="text-xs font-semibold text-foreground">
                                 {fmt.date} • {fmt.time}
                               </span>
                             )}
                           </div>
+                          {resolvedSchoolName && (
+                            <div className="text-xs font-medium text-foreground/90">
+                              {tr('Sekolah:', 'School:')} {resolvedSchoolName}
+                            </div>
+                          )}
                           <div className="text-xs text-muted-foreground">
                             {tr('Pelaku:', 'Actor:')}{' '}
                             <strong className="text-foreground">{log.actorName}</strong> (
