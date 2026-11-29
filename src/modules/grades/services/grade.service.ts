@@ -6,7 +6,9 @@ import {
 } from '@/lib/reportFormatters';
 import type {
   ClassRankingRow,
+  ReportDateSource,
   ReportExamMode,
+  ReportPrintContext,
   SchoolReportProfile,
   ServiceResponse,
   StudentAchievementItem,
@@ -35,6 +37,20 @@ export interface ReportSignersResolved {
   signerIdMode: SignerIdDisplayMode;
 }
 
+const VALID_DATE_SOURCES: ReadonlySet<ReportDateSource> = new Set([
+  'STUDENT',
+  'CLASS',
+  'SEMESTER',
+  'UNSET',
+]);
+
+function normalizeDateSource(raw: unknown): ReportDateSource {
+  const value = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return VALID_DATE_SOURCES.has(value as ReportDateSource)
+    ? (value as ReportDateSource)
+    : 'UNSET';
+}
+
 function parseSchoolSettings(raw: unknown): Record<string, unknown> {
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
     return raw as Record<string, unknown>;
@@ -44,7 +60,8 @@ function parseSchoolSettings(raw: unknown): Record<string, unknown> {
 
 function hydrateSchoolReportProfile(
   rawSchool: Record<string, unknown>,
-  rpcSigners?: ReportSignersResolved | null
+  rpcSigners?: ReportSignersResolved | null,
+  printContext?: ReportPrintContext | null
 ): SchoolReportProfile {
   const settings = parseSchoolSettings(rawSchool.settings);
   const settingsPrincipalNuptk =
@@ -53,9 +70,23 @@ function hydrateSchoolReportProfile(
       ? settings.principalNuptk.trim()
       : null;
 
-  const resolvedMode = rpcSigners?.signerIdMode
-    ? rpcSigners.signerIdMode
-    : resolveSignerIdDisplayMode(settings.reportSignerIdMode);
+  const resolvedMode = printContext?.signerIdMode
+    ? printContext.signerIdMode
+    : rpcSigners?.signerIdMode
+      ? rpcSigners.signerIdMode
+      : resolveSignerIdDisplayMode(settings.reportSignerIdMode);
+
+  const rawCity = rawSchool.city ? String(rawSchool.city).trim() : '';
+  const rawReportCity = rawSchool.reportCity
+    ? String(rawSchool.reportCity).trim()
+    : '';
+  const contextReportCity =
+    printContext?.reportCity && printContext.reportCity !== '-'
+      ? printContext.reportCity.trim()
+      : '';
+
+  const effectiveReportCity =
+    contextReportCity || rawReportCity || rawCity || null;
 
   return {
     id: String(rawSchool.id),
@@ -63,19 +94,25 @@ function hydrateSchoolReportProfile(
     npsn: String(rawSchool.npsn ?? '-'),
     level: String(rawSchool.level ?? ''),
     address: String(rawSchool.address ?? ''),
-    city: String(rawSchool.city ?? ''),
+    city: rawCity,
+    reportCity: effectiveReportCity,
     province: String(rawSchool.province ?? ''),
     postalCode: rawSchool.postalCode ? String(rawSchool.postalCode) : null,
     phone: rawSchool.phone ? String(rawSchool.phone) : null,
     email: rawSchool.email ? String(rawSchool.email) : null,
     logoUrl: rawSchool.logoUrl ? String(rawSchool.logoUrl) : null,
     principalName:
+      printContext?.principalName ??
       rpcSigners?.principalName ??
       (rawSchool.principalName ? String(rawSchool.principalName) : null),
     principalNip:
+      printContext?.principalNip ??
       rpcSigners?.principalNip ??
       (rawSchool.principalNip ? String(rawSchool.principalNip) : null),
-    principalNuptk: rpcSigners?.principalNuptk ?? settingsPrincipalNuptk,
+    principalNuptk:
+      printContext?.principalNuptk ??
+      rpcSigners?.principalNuptk ??
+      settingsPrincipalNuptk,
     principalSignatureUrl: rawSchool.principalSignatureUrl
       ? String(rawSchool.principalSignatureUrl)
       : null,
@@ -83,6 +120,8 @@ function hydrateSchoolReportProfile(
       ? String(rawSchool.schoolStampUrl)
       : null,
     reportSignerIdMode: resolvedMode,
+    defaultStsReportDate: printContext?.stsReportDate ?? null,
+    defaultSasReportDate: printContext?.sasReportDate ?? null,
   };
 }
 
@@ -116,6 +155,196 @@ async function fetchReportSignersSafe(
       homeroomNip: row.homeroom_nip ? String(row.homeroom_nip) : null,
       homeroomNuptk: row.homeroom_nuptk ? String(row.homeroom_nuptk) : null,
       signerIdMode: resolveSignerIdDisplayMode(row.signer_id_mode),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mengambil konteks cetak raport lengkap (Penandatangan + Tempat Titimangsa + Resolusi Tanggal 3-Tier)
+ * dari RPC `get_report_print_context` dengan fallback query langsung bila RPC belum dijalankan.
+ */
+async function fetchReportPrintContextSafe(params: {
+  schoolId: string;
+  semesterId: string;
+  classId?: string | null;
+  studentId?: string | null;
+}): Promise<ReportPrintContext | null> {
+  const { schoolId, semesterId, classId, studentId } = params;
+
+  if (classId) {
+    try {
+      const { data, error } = await supabase.rpc('get_report_print_context', {
+        p_school_id: schoolId,
+        p_class_id: classId,
+        p_semester_id: semesterId,
+        p_student_id: studentId ?? null,
+      });
+
+      if (!error && data) {
+        const row = Array.isArray(data)
+          ? (data[0] as Record<string, unknown> | undefined)
+          : (data as Record<string, unknown>);
+
+        if (row) {
+          const rawDefaults =
+            typeof row.defaults === 'object' &&
+            row.defaults !== null &&
+            !Array.isArray(row.defaults)
+              ? (row.defaults as Record<string, unknown>)
+              : {};
+
+          const rawCity =
+            typeof row.reportCity === 'string' ? row.reportCity.trim() : '';
+
+          return {
+            reportCity: rawCity && rawCity !== '-' ? rawCity : null,
+            semesterType:
+              typeof row.semesterType === 'string' ? row.semesterType : 'GANJIL',
+            stsReportDate:
+              typeof row.stsReportDate === 'string' && row.stsReportDate
+                ? row.stsReportDate
+                : null,
+            stsDateSource: normalizeDateSource(row.stsDateSource),
+            sasReportDate:
+              typeof row.sasReportDate === 'string' && row.sasReportDate
+                ? row.sasReportDate
+                : null,
+            sasDateSource: normalizeDateSource(row.sasDateSource),
+            principalName: row.principal_name ? String(row.principal_name) : null,
+            principalNip: row.principal_nip ? String(row.principal_nip) : null,
+            principalNuptk: row.principal_nuptk
+              ? String(row.principal_nuptk)
+              : null,
+            homeroomName: row.homeroom_name ? String(row.homeroom_name) : null,
+            homeroomNip: row.homeroom_nip ? String(row.homeroom_nip) : null,
+            homeroomNuptk: row.homeroom_nuptk
+              ? String(row.homeroom_nuptk)
+              : null,
+            signerIdMode: resolveSignerIdDisplayMode(row.signer_id_mode),
+            defaults: {
+              semesterStsDate:
+                typeof rawDefaults.semesterStsDate === 'string'
+                  ? rawDefaults.semesterStsDate
+                  : null,
+              semesterSasDate:
+                typeof rawDefaults.semesterSasDate === 'string'
+                  ? rawDefaults.semesterSasDate
+                  : null,
+              classStsDate:
+                typeof rawDefaults.classStsDate === 'string'
+                  ? rawDefaults.classStsDate
+                  : null,
+              classSasDate:
+                typeof rawDefaults.classSasDate === 'string'
+                  ? rawDefaults.classSasDate
+                  : null,
+            },
+          };
+        }
+      }
+    } catch {
+      // Lanjut ke fallback query tabel
+    }
+  }
+
+  // Fallback query langsung apabila RPC belum tersedia atau classId belum diketahui
+  try {
+    const [schoolRes, semRes, clsRes, noteRes, signers] = await Promise.all([
+      supabase
+        .from('schools')
+        .select('city, reportCity')
+        .eq('id', schoolId)
+        .maybeSingle(),
+      supabase
+        .from('semesters')
+        .select('type, stsReportDate, sasReportDate')
+        .eq('id', semesterId)
+        .eq('schoolId', schoolId)
+        .maybeSingle(),
+      classId
+        ? supabase
+            .from('classes')
+            .select('stsReportDate, sasReportDate')
+            .eq('id', classId)
+            .eq('schoolId', schoolId)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      studentId
+        ? supabase
+            .from('student_report_notes')
+            .select('reportDateSts, reportDateSas')
+            .eq('schoolId', schoolId)
+            .eq('semesterId', semesterId)
+            .eq('studentId', studentId)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      fetchReportSignersSafe(schoolId, classId),
+    ]);
+
+    const sData = (schoolRes.data ?? {}) as Record<string, unknown>;
+    const semData = (semRes.data ?? {}) as Record<string, unknown>;
+    const clsData = (clsRes.data ?? {}) as Record<string, unknown>;
+    const nData = (noteRes.data ?? {}) as Record<string, unknown>;
+
+    const semesterSts =
+      typeof semData.stsReportDate === 'string' ? semData.stsReportDate : null;
+    const semesterSas =
+      typeof semData.sasReportDate === 'string' ? semData.sasReportDate : null;
+    const classSts =
+      typeof clsData.stsReportDate === 'string' ? clsData.stsReportDate : null;
+    const classSas =
+      typeof clsData.sasReportDate === 'string' ? clsData.sasReportDate : null;
+    const studentSts =
+      typeof nData.reportDateSts === 'string' ? nData.reportDateSts : null;
+    const studentSas =
+      typeof nData.reportDateSas === 'string' ? nData.reportDateSas : null;
+
+    const effSts = studentSts || classSts || semesterSts || null;
+    const effSas = studentSas || classSas || semesterSas || null;
+
+    const stsSource: ReportDateSource = studentSts
+      ? 'STUDENT'
+      : classSts
+        ? 'CLASS'
+        : semesterSts
+          ? 'SEMESTER'
+          : 'UNSET';
+
+    const sasSource: ReportDateSource = studentSas
+      ? 'STUDENT'
+      : classSas
+        ? 'CLASS'
+        : semesterSas
+          ? 'SEMESTER'
+          : 'UNSET';
+
+    const reportCity =
+      (typeof sData.reportCity === 'string' && sData.reportCity.trim()) ||
+      (typeof sData.city === 'string' && sData.city.trim()) ||
+      null;
+
+    return {
+      reportCity,
+      semesterType: typeof semData.type === 'string' ? semData.type : 'GANJIL',
+      stsReportDate: effSts,
+      stsDateSource: stsSource,
+      sasReportDate: effSas,
+      sasDateSource: sasSource,
+      principalName: signers?.principalName ?? null,
+      principalNip: signers?.principalNip ?? null,
+      principalNuptk: signers?.principalNuptk ?? null,
+      homeroomName: signers?.homeroomName ?? null,
+      homeroomNip: signers?.homeroomNip ?? null,
+      homeroomNuptk: signers?.homeroomNuptk ?? null,
+      signerIdMode: signers?.signerIdMode ?? 'AUTO',
+      defaults: {
+        semesterStsDate: semesterSts,
+        semesterSasDate: semesterSas,
+        classStsDate: classSts,
+        classSasDate: classSas,
+      },
     };
   } catch {
     return null;
@@ -419,7 +648,7 @@ export const gradeService = {
     };
   },
 
-/**
+  /**
    * 3. Mengambil seluruh catatan wali kelas & status publikasi raport satu kelas.
    */
   async getClassReportNotes(params: {
@@ -536,6 +765,7 @@ export const gradeService = {
 
   /**
    * 5. Publikasi atau tarik publikasi raport STS / SAS untuk seluruh siswa dalam 1 kelas.
+   *    Tanggal raport dibiarkan null pada entri baru agar otomatis mewarisi jadwal resmi sekolah/semester.
    */
   async publishClassReportsBatch(params: {
     schoolId: string;
@@ -548,8 +778,6 @@ export const gradeService = {
     isPublished: boolean;
     updatedBy?: string;
   }): Promise<ServiceResponse<null>> {
-    const today = new Date().toISOString().slice(0, 10);
-
     for (const studentId of params.studentIds) {
       const current = params.existingNotesMap.get(studentId) ?? {
         schoolId: params.schoolId,
@@ -568,8 +796,8 @@ export const gradeService = {
         permissionDays: 0,
         alphaDays: 0,
         promotionStatus: 'PROSES' as const,
-        reportDateSts: today,
-        reportDateSas: today,
+        reportDateSts: null,
+        reportDateSas: null,
         isStsPublished: false,
         isSasPublished: false,
       };
@@ -676,7 +904,6 @@ export const gradeService = {
       classId: params.classId,
     });
 
-    const today = new Date().toISOString().slice(0, 10);
     for (const stId of studentIds) {
       const counts = counter.get(stId) ?? { sick: 0, permission: 0, alpha: 0 };
       const existing = notesRes.data.get(stId);
@@ -699,8 +926,8 @@ export const gradeService = {
         permissionDays: counts.permission,
         alphaDays: counts.alpha,
         promotionStatus: existing?.promotionStatus ?? 'PROSES',
-        reportDateSts: existing?.reportDateSts ?? today,
-        reportDateSas: existing?.reportDateSas ?? today,
+        reportDateSts: existing?.reportDateSts ?? null,
+        reportDateSas: existing?.reportDateSas ?? null,
         isStsPublished: existing?.isStsPublished ?? false,
         isSasPublished: existing?.isSasPublished ?? false,
       });
@@ -802,7 +1029,26 @@ export const gradeService = {
   },
 
   /**
-   * 8. Mengambil paket lengkap data raport 1 siswa (untuk Portal Siswa & Cetak PDF).
+   * 8. Mengambil konteks cetak raport (Penandatangan + Tempat Titimangsa + Tanggal Efektif 3-Tier).
+   */
+  async getReportPrintContext(params: {
+    schoolId: string;
+    classId: string;
+    semesterId: string;
+    studentId?: string | null;
+  }): Promise<ServiceResponse<ReportPrintContext | null>> {
+    const context = await fetchReportPrintContextSafe(params);
+    return {
+      success: true,
+      data: context,
+      message: context
+        ? 'Konteks cetak raport berhasil dimuat.'
+        : 'Konteks cetak raport memakai pengaturan default.',
+    };
+  },
+
+  /**
+   * 9. Mengambil paket lengkap data raport 1 siswa (untuk Portal Siswa & Cetak PDF).
    */
   async getStudentCompleteReportBundle(params: {
     schoolId: string;
@@ -816,14 +1062,15 @@ export const gradeService = {
       grades: StudentGradeRecord[];
       achievements: StudentAchievementItem[];
       signers: ReportSignersResolved | null;
+      printContext: ReportPrintContext | null;
     }>
   > {
-    const [schoolRes, subjectsRes, gradesRes, achRes, rpcSigners] =
+    const [schoolRes, subjectsRes, gradesRes, achRes, initialPrintContext] =
       await Promise.all([
         supabase
           .from('schools')
           .select(
-            'id, name, npsn, level, address, city, province, postalCode, phone, email, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
+            'id, name, npsn, level, address, city, reportCity, province, postalCode, phone, email, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
           )
           .eq('id', params.schoolId)
           .single(),
@@ -849,7 +1096,14 @@ export const gradeService = {
           .eq('studentId', params.studentId)
           .eq('showOnReport', true)
           .order('year', { ascending: false }),
-        fetchReportSignersSafe(params.schoolId, params.classId),
+        params.classId
+          ? fetchReportPrintContextSafe({
+              schoolId: params.schoolId,
+              semesterId: params.semesterId,
+              classId: params.classId,
+              studentId: params.studentId,
+            })
+          : Promise.resolve(null),
       ]);
 
     if (schoolRes.error || !schoolRes.data) {
@@ -886,6 +1140,45 @@ export const gradeService = {
         })
     );
 
+    let resolvedPrintContext = initialPrintContext;
+    if (!resolvedPrintContext) {
+      let inferredClassId =
+        params.classId ||
+        grades.find((g) => Boolean(g.classId))?.classId ||
+        '';
+
+      if (!inferredClassId) {
+        const { data: stRow } = await supabase
+          .from('students')
+          .select('classId')
+          .eq('id', params.studentId)
+          .eq('schoolId', params.schoolId)
+          .maybeSingle();
+        if (stRow?.classId) {
+          inferredClassId = String(stRow.classId);
+        }
+      }
+
+      resolvedPrintContext = await fetchReportPrintContextSafe({
+        schoolId: params.schoolId,
+        semesterId: params.semesterId,
+        classId: inferredClassId || null,
+        studentId: params.studentId,
+      });
+    }
+
+    const resolvedSigners: ReportSignersResolved | null = resolvedPrintContext
+      ? {
+          principalName: resolvedPrintContext.principalName,
+          principalNip: resolvedPrintContext.principalNip,
+          principalNuptk: resolvedPrintContext.principalNuptk,
+          homeroomName: resolvedPrintContext.homeroomName,
+          homeroomNip: resolvedPrintContext.homeroomNip,
+          homeroomNuptk: resolvedPrintContext.homeroomNuptk,
+          signerIdMode: resolvedPrintContext.signerIdMode,
+        }
+      : await fetchReportSignersSafe(params.schoolId, params.classId);
+
     const achievements: StudentAchievementItem[] = (achRes.data ?? []).map(
       (a: Record<string, unknown>) => ({
         id: String(a.id),
@@ -901,7 +1194,8 @@ export const gradeService = {
 
     const hydratedSchool = hydrateSchoolReportProfile(
       schoolRes.data as Record<string, unknown>,
-      rpcSigners
+      resolvedSigners,
+      resolvedPrintContext
     );
 
     return {
@@ -911,14 +1205,15 @@ export const gradeService = {
         subjects,
         grades,
         achievements,
-        signers: rpcSigners,
+        signers: resolvedSigners,
+        printContext: resolvedPrintContext,
       },
       message: 'Paket data raport siswa berhasil dimuat.',
     };
   },
 
   /**
-   * 9. Mengambil paket lengkap data raport seluruh siswa dalam 1 kelas (untuk Cetak PDF Batch).
+   * 10. Mengambil paket lengkap data raport seluruh siswa dalam 1 kelas (untuk Cetak PDF Batch).
    */
   async getClassCompleteReportBundles(params: {
     schoolId: string;
@@ -932,14 +1227,15 @@ export const gradeService = {
       gradesByStudent: Map<string, StudentGradeRecord[]>;
       achievementsByStudent: Map<string, StudentAchievementItem[]>;
       signers: ReportSignersResolved | null;
+      printContext: ReportPrintContext | null;
     }>
   > {
-    const [schoolRes, subjectsRes, gradesRes, achRes, rpcSigners] =
+    const [schoolRes, subjectsRes, gradesRes, achRes, printContext] =
       await Promise.all([
         supabase
           .from('schools')
           .select(
-            'id, name, npsn, level, address, city, province, postalCode, phone, email, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
+            'id, name, npsn, level, address, city, reportCity, province, postalCode, phone, email, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
           )
           .eq('id', params.schoolId)
           .single(),
@@ -966,7 +1262,11 @@ export const gradeService = {
               .in('studentId', params.studentIds)
               .eq('showOnReport', true)
           : Promise.resolve({ data: [], error: null }),
-        fetchReportSignersSafe(params.schoolId, params.classId),
+        fetchReportPrintContextSafe({
+          schoolId: params.schoolId,
+          semesterId: params.semesterId,
+          classId: params.classId,
+        }),
       ]);
 
     if (schoolRes.error || !schoolRes.data) {
@@ -1025,9 +1325,22 @@ export const gradeService = {
       achievementsByStudent.set(stId, list);
     });
 
+    const resolvedSigners: ReportSignersResolved | null = printContext
+      ? {
+          principalName: printContext.principalName,
+          principalNip: printContext.principalNip,
+          principalNuptk: printContext.principalNuptk,
+          homeroomName: printContext.homeroomName,
+          homeroomNip: printContext.homeroomNip,
+          homeroomNuptk: printContext.homeroomNuptk,
+          signerIdMode: printContext.signerIdMode,
+        }
+      : await fetchReportSignersSafe(params.schoolId, params.classId);
+
     const hydratedSchool = hydrateSchoolReportProfile(
       schoolRes.data as Record<string, unknown>,
-      rpcSigners
+      resolvedSigners,
+      printContext
     );
 
     return {
@@ -1037,7 +1350,8 @@ export const gradeService = {
         subjects,
         gradesByStudent,
         achievementsByStudent,
-        signers: rpcSigners,
+        signers: resolvedSigners,
+        printContext,
       },
       message: 'Paket data raport satu kelas berhasil dimuat.',
     };
