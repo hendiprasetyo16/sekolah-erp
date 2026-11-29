@@ -1,3 +1,4 @@
+// src/modules/teachers/types/teacher.types.ts
 import type { Gender } from '@/types/common.types';
 
 /**
@@ -262,10 +263,12 @@ export interface SetRetentionDaysRpcResponse {
 }
 
 /**
- * 6. AUDIT KEAMANAN LOGIN & GANTI PASSWORD GURU (KHUSUS SUPER ADMIN)
+ * 6. AUDIT KEAMANAN LOGIN & GANTI PASSWORD GURU & ADMIN (KHUSUS SUPER ADMIN)
  */
+export type SecurityAuditAccountCategory = 'ADMIN' | 'TEACHER';
+
 export interface TeacherSecurityAuditItem {
-  teacherId: string;
+  teacherId: string | null;
   schoolId: string;
   schoolName: string;
   fullName: string;
@@ -277,6 +280,8 @@ export interface TeacherSecurityAuditItem {
   userId?: string | null;
   email?: string | null;
   role?: string | null;
+  additionalRoles?: string[] | null;
+  accountCategory?: SecurityAuditAccountCategory;
   isAccountActive: boolean;
   isFirstLogin: boolean;
   lastLogin?: string | null;
@@ -297,6 +302,8 @@ export interface SecurityAuditLogEntry {
   actorEmail: string;
   targetName: string;
   targetEmail: string;
+  role?: string | null;
+  accountCategory?: SecurityAuditAccountCategory | null;
   ipAddress?: string | null;
   userAgent?: string | null;
   details?: Record<string, unknown> | null;

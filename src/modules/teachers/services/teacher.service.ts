@@ -1568,7 +1568,7 @@ export const teacherService = {
   },
 
   // ==========================================================================
-  // AUDIT KEAMANAN LOGIN & GANTI PASSWORD GURU (KHUSUS SUPER_ADMIN)
+  // AUDIT KEAMANAN LOGIN & GANTI PASSWORD GURU & ADMIN (KHUSUS SUPER_ADMIN)
   // ==========================================================================
   async getTeacherSecurityAuditList(params?: {
     schoolId?: string | null;
@@ -1586,10 +1586,27 @@ export const teacherService = {
       throw handleDbError(error);
     }
 
+    const items = ((data || []) as TeacherSecurityAuditItem[]).map((item) => {
+      const additionalRoles = Array.isArray(item.additionalRoles)
+        ? item.additionalRoles
+        : [];
+      const isAdmin =
+        item.accountCategory === 'ADMIN' ||
+        item.role === 'ADMIN' ||
+        additionalRoles.includes('ADMIN');
+
+      return {
+        ...item,
+        teacherId: item.teacherId ?? null,
+        additionalRoles,
+        accountCategory: isAdmin ? ('ADMIN' as const) : ('TEACHER' as const),
+      };
+    });
+
     return {
       success: true,
-      data: (data || []) as TeacherSecurityAuditItem[],
-      message: 'Berhasil mengambil audit keamanan akun guru',
+      data: items,
+      message: 'Berhasil mengambil audit keamanan akun guru & admin',
     };
   },
 
@@ -1611,9 +1628,17 @@ export const teacherService = {
       throw handleDbError(error);
     }
 
+    const logs = ((data || []) as SecurityAuditLogEntry[]).map((log) => ({
+      ...log,
+      schoolName: log.schoolName ?? null,
+      role: log.role ?? null,
+      accountCategory:
+        log.accountCategory ?? (log.role === 'ADMIN' ? 'ADMIN' : null),
+    }));
+
     return {
       success: true,
-      data: (data || []) as SecurityAuditLogEntry[],
+      data: logs,
       message: 'Berhasil mengambil log aktivitas login dan password',
     };
   },
