@@ -11,6 +11,7 @@ import {
     CheckCircle2,
     ClipboardCheck,
     Download,
+    FileCheck2,
     FileSpreadsheet,
     FileText,
     GraduationCap,
@@ -33,13 +34,6 @@ import {
     X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/utils/cn';
 import { supabase } from '@/services/supabase.client';
@@ -234,13 +228,13 @@ const P5_LEVEL_META: {
 function getPredicateBadgeStyle(predicate: string | null): string {
     switch (predicate) {
         case 'A':
-            return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800';
+            return 'bg-emerald-50 text-emerald-700 border-emerald-300/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800';
         case 'B':
-            return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800';
+            return 'bg-sky-50 text-sky-700 border-sky-300/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800';
         case 'C':
-            return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800';
+            return 'bg-amber-50 text-amber-700 border-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800';
         case 'D':
-            return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800';
+            return 'bg-rose-50 text-rose-700 border-rose-300/80 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800';
         default:
             return 'bg-muted text-muted-foreground border-border';
     }
@@ -507,7 +501,7 @@ function sortRowsByName(
 }
 
 // ============================================================================
-// KOMPONEN BARIS MEMOIZED TAB 1 (STICKY STUDENT COLUMN + TABULAR NUMERALS)
+// KOMPONEN BARIS MEMOIZED TAB 1: LEMBAR INPUT NILAI MATA PELAJARAN
 // ============================================================================
 interface GradeSheetTableRowProps {
     row: GradeSheetRow;
@@ -539,28 +533,27 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
     onDescChange,
 }: GradeSheetTableRowProps) {
     const studentId = row.student.id;
+    const isLowFinal =
+        row.grade.finalScore !== null && row.grade.finalScore < 70;
 
     return (
-        <tr className="group border-b border-border/70 hover:bg-muted/30 transition-colors align-top">
-            <td className="sticky left-0 z-10 bg-card group-hover:bg-muted/40 transition-colors px-3 py-3 text-center text-muted-foreground font-mono tabular-nums border-r border-border/50">
+        <tr className="group border-b border-border/60 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/15 transition-colors align-top">
+            <td className="sticky left-0 z-10 bg-card group-hover:bg-emerald-50/40 dark:group-hover:bg-emerald-950/25 transition-colors px-2.5 py-2.5 text-center text-muted-foreground font-mono tabular-nums border-r border-border/50">
                 {index + 1}
             </td>
-            <td className="sticky left-10 z-10 bg-card group-hover:bg-muted/40 transition-colors px-3 py-3 border-r border-border/70 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)]">
-                <div className="font-semibold text-foreground text-sm leading-snug">
+            <td className="sticky left-10 z-10 bg-card group-hover:bg-emerald-50/40 dark:group-hover:bg-emerald-950/25 transition-colors px-3 py-2.5 border-r border-border/70 shadow-[2px_0_8px_-3px_rgba(15,23,42,0.08)]">
+                <div className="font-semibold text-foreground text-xs sm:text-sm leading-snug">
                     {row.student.fullName}
                 </div>
                 <div className="text-[11px] text-muted-foreground font-mono mt-0.5 tabular-nums">
-                    NISN: {row.student.nisn}
+                    NISN {row.student.nisn}
                 </div>
             </td>
 
             {Array.from({ length: tpCount }).map((_, tpIdx) => {
                 const val = row.grade.formativeScores[tpIdx];
                 return (
-                    <td
-                        key={tpIdx}
-                        className="px-1.5 py-2.5 text-center bg-sky-50/25 dark:bg-sky-950/15"
-                    >
+                    <td key={tpIdx} className="px-1.5 py-2 text-center">
                         <input
                             type="number"
                             min={0}
@@ -569,19 +562,19 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                             aria-label={`${row.student.fullName} TP ${tpIdx + 1}`}
                             value={val !== undefined && !Number.isNaN(val) ? val : ''}
                             onChange={(e) => onTpChange(studentId, tpIdx, e.target.value)}
-                            className="w-15 px-1.5 py-1.5 text-center rounded-md border border-input bg-background font-medium tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-shadow [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            className="w-14 h-8 px-1.5 text-center rounded-lg border border-input bg-background font-medium tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-600 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                     </td>
                 );
             })}
 
-            <td className="px-2.5 py-3 text-center font-semibold font-mono tabular-nums text-foreground/90 bg-muted/20">
+            <td className="px-2.5 py-2.5 text-center font-semibold font-mono tabular-nums text-foreground/90 bg-muted/25 border-x border-border/40">
                 {row.grade.formativeAvg !== null
                     ? row.grade.formativeAvg.toFixed(1)
                     : '-'}
             </td>
 
-            <td className="px-1.5 py-2.5 text-center bg-amber-50/25 dark:bg-amber-950/15">
+            <td className="px-1.5 py-2 text-center">
                 <input
                     type="number"
                     min={0}
@@ -592,11 +585,11 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                     onChange={(e) =>
                         onExamChange(studentId, 'stsScore', e.target.value)
                     }
-                    className="w-16 px-1.5 py-1.5 text-center rounded-md border border-input bg-background font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-shadow [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-16 h-8 px-1.5 text-center rounded-lg border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/30 dark:bg-amber-950/15 font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
             </td>
 
-            <td className="px-1.5 py-2.5 text-center bg-emerald-50/25 dark:bg-emerald-950/15">
+            <td className="px-1.5 py-2 text-center">
                 <input
                     type="number"
                     min={0}
@@ -607,11 +600,11 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                     onChange={(e) =>
                         onExamChange(studentId, 'sasScore', e.target.value)
                     }
-                    className="w-16 px-1.5 py-1.5 text-center rounded-md border border-input bg-background font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-shadow [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-16 h-8 px-1.5 text-center rounded-lg border border-emerald-300/80 dark:border-emerald-800/70 bg-emerald-50/30 dark:bg-emerald-950/15 font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
             </td>
 
-            <td className="px-1.5 py-2.5 text-center bg-primary/3">
+            <td className="px-1.5 py-2 text-center bg-emerald-500/4">
                 <input
                     type="number"
                     min={0}
@@ -622,15 +615,20 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                     onChange={(e) =>
                         onExamChange(studentId, 'finalScore', e.target.value)
                     }
-                    className="w-16 px-1.5 py-1.5 text-center rounded-md border border-primary/40 bg-primary/5 font-bold text-primary tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-shadow [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className={cn(
+                        'w-16 h-8 px-1.5 text-center rounded-lg border font-bold tabular-nums focus:outline-none focus:ring-2 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none',
+                        isLowFinal
+                            ? 'border-rose-300 bg-rose-50/60 text-rose-700 focus:ring-rose-500/30 focus:border-rose-600 dark:bg-rose-950/30 dark:text-rose-300'
+                            : 'border-emerald-500/50 bg-emerald-50/60 text-emerald-800 focus:ring-emerald-500/30 focus:border-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    )}
                 />
             </td>
 
-            <td className="px-2 py-3 text-center">
+            <td className="px-2 py-2.5 text-center">
                 {row.grade.predicate ? (
                     <span
                         className={cn(
-                            'inline-flex items-center justify-center w-7 h-7 rounded-md border text-xs font-bold',
+                            'inline-flex items-center justify-center w-7 h-7 rounded-lg border text-xs font-bold',
                             getPredicateBadgeStyle(row.grade.predicate)
                         )}
                     >
@@ -641,7 +639,7 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                 )}
             </td>
 
-            <td className="px-2 py-2.5">
+            <td className="px-2 py-2">
                 <textarea
                     rows={2}
                     value={row.grade.stsCompetencyDescription ?? ''}
@@ -653,11 +651,11 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                         )
                     }
                     placeholder={placeholderDescSts}
-                    className="w-full p-2 rounded-md border border-input bg-background text-xs leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary"
+                    className="w-full p-2 rounded-lg border border-input bg-background text-xs leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
                 />
             </td>
 
-            <td className="px-2 py-2.5">
+            <td className="px-2 py-2">
                 <textarea
                     rows={2}
                     value={row.grade.competencyDescription ?? ''}
@@ -665,7 +663,7 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
                         onDescChange(studentId, 'competencyDescription', e.target.value)
                     }
                     placeholder={placeholderDescSas}
-                    className="w-full p-2 rounded-md border border-input bg-background text-xs leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary"
+                    className="w-full p-2 rounded-lg border border-input bg-background text-xs leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
                 />
             </td>
         </tr>
@@ -673,7 +671,7 @@ const GradeSheetTableRow = React.memo(function GradeSheetTableRow({
 });
 
 // ============================================================================
-// KOMPONEN BARIS MEMOIZED TAB 2 (STICKY STUDENT COLUMN + STATUS VISUAL JELAS)
+// KOMPONEN BARIS MEMOIZED TAB 2: CATATAN WALI KELAS, P5, PUBLIKASI & CETAK PDF
 // ============================================================================
 interface StudentNoteTableRowProps {
     row: GradeSheetRow;
@@ -735,21 +733,21 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
         examMode === 'STS' ? note.isStsPublished : note.isSasPublished;
 
     return (
-        <tr className="group border-b border-border/70 last:border-0 hover:bg-muted/30 transition-colors align-top">
-            <td className="sticky left-0 z-10 bg-card group-hover:bg-muted/40 transition-colors px-3 py-3 text-center text-muted-foreground font-mono tabular-nums border-r border-border/50">
+        <tr className="group border-b border-border/60 last:border-0 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/15 transition-colors align-top">
+            <td className="sticky left-0 z-10 bg-card group-hover:bg-emerald-50/40 dark:group-hover:bg-emerald-950/25 transition-colors px-2.5 py-3 text-center text-muted-foreground font-mono tabular-nums border-r border-border/50">
                 {index + 1}
             </td>
 
-            <td className="sticky left-10 z-10 bg-card group-hover:bg-muted/40 transition-colors px-3 py-3 border-r border-border/70 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)]">
-                <div className="font-semibold text-foreground text-sm leading-snug">
+            <td className="sticky left-10 z-10 bg-card group-hover:bg-emerald-50/40 dark:group-hover:bg-emerald-950/25 transition-colors px-3 py-3 border-r border-border/70 shadow-[2px_0_8px_-3px_rgba(15,23,42,0.08)]">
+                <div className="font-semibold text-foreground text-xs sm:text-sm leading-snug">
                     {row.student.fullName}
                 </div>
                 <div className="text-[11px] text-muted-foreground font-mono mt-0.5 tabular-nums">
-                    NISN: {row.student.nisn}
+                    NISN {row.student.nisn}
                 </div>
             </td>
 
-            <td className="px-2.5 py-3">
+            <td className="px-2.5 py-2.5">
                 <div className="grid grid-cols-3 gap-1.5">
                     <div className="flex flex-col items-center gap-1">
                         <input
@@ -765,9 +763,9 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                                     sickDays: examMode === 'SAS' ? val : prev.sickDays,
                                 }));
                             }}
-                            className="w-11 px-1 py-1.5 text-center rounded-md border border-input bg-background font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/30 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            className="w-11 h-8 px-1 text-center rounded-lg border border-input bg-background font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/30 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                             {labels.attSickShort}
                         </span>
                     </div>
@@ -791,9 +789,9 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                                         examMode === 'SAS' ? val : prev.permissionDays,
                                 }));
                             }}
-                            className="w-11 px-1 py-1.5 text-center rounded-md border border-input bg-background font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500/30 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            className="w-11 h-8 px-1 text-center rounded-lg border border-input bg-background font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500/30 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
                             {labels.attPermShort}
                         </span>
                     </div>
@@ -811,9 +809,9 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                                     alphaDays: examMode === 'SAS' ? val : prev.alphaDays,
                                 }));
                             }}
-                            className="w-11 px-1 py-1.5 text-center rounded-md border border-input bg-background font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-rose-500/30 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            className="w-11 h-8 px-1 text-center rounded-lg border border-input bg-background font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-rose-500/30 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
                             {labels.attAlphaShort}
                         </span>
                     </div>
@@ -821,14 +819,14 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
             </td>
 
             {examMode === 'SAS' && (
-                <td className="px-3 py-3 space-y-1.5">
+                <td className="px-3 py-2.5 space-y-1.5">
                     <select
                         value={p5Code}
                         onChange={(e) =>
                             onP5LevelChange(row, e.target.value as P5LevelCode)
                         }
                         className={cn(
-                            'w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-primary/25',
+                            'w-full h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/25',
                             p5Meta.badgeClass
                         )}
                     >
@@ -844,7 +842,7 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                 </td>
             )}
 
-            <td className="px-3 py-3">
+            <td className="px-3 py-2.5">
                 <div className="flex items-start gap-1.5">
                     <textarea
                         rows={2}
@@ -863,24 +861,24 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                             }));
                         }}
                         placeholder={labels.homeroomNotePlaceholder}
-                        className="w-full p-2 rounded-lg border border-input bg-background text-xs leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary"
+                        className="w-full p-2 rounded-lg border border-input bg-background text-xs leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
                     />
                     <button
                         type="button"
                         title={labels.btnAutoSingleTooltip}
                         onClick={() => onGenerateSingle(row)}
-                        className="p-2 rounded-lg border border-amber-200 bg-amber-50/80 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-300 shrink-0 transition-colors"
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-amber-300/80 bg-amber-50/80 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-300 shrink-0 transition-colors"
                     >
                         <Sparkles className="w-3.5 h-3.5" />
                     </button>
                 </div>
             </td>
 
-            <td className="px-3 py-3 space-y-1.5">
+            <td className="px-3 py-2.5 space-y-1.5">
                 <button
                     type="button"
                     onClick={() => onOpenDetail(row)}
-                    className="w-full inline-flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border border-input bg-background hover:bg-muted/70 text-xs font-medium transition-colors"
+                    className="w-full h-8 inline-flex items-center justify-between gap-1.5 px-2.5 rounded-lg border border-input bg-background hover:bg-muted/70 text-xs font-medium transition-colors"
                 >
                     <span className="truncate">{labels.ekskulBtnText}</span>
                     <Pencil className="w-3 h-3 text-muted-foreground shrink-0" />
@@ -896,7 +894,7 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                                 promotionStatus: status,
                             }));
                         }}
-                        className="w-full px-2 py-1.5 rounded-lg border border-input bg-muted/40 text-[11px] font-medium focus:outline-none focus:ring-2 focus:ring-primary/25"
+                        className="w-full h-8 px-2 rounded-lg border border-input bg-muted/40 text-[11px] font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/25"
                     >
                         <option value="PROSES">{labels.promoProses}</option>
                         <option value="NAIK_KELAS">{labels.promoNaik}</option>
@@ -907,12 +905,12 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                 )}
             </td>
 
-            <td className="px-3 py-3 text-center">
+            <td className="px-3 py-2.5 text-center">
                 <label
                     className={cn(
-                        'inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-full border cursor-pointer text-[11px] font-semibold transition-colors select-none',
+                        'h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg border cursor-pointer text-[11px] font-semibold transition-all select-none',
                         isPublished
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
                             : 'bg-muted/40 text-muted-foreground border-border hover:bg-muted'
                     )}
                 >
@@ -934,7 +932,7 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                     <span
                         className={cn(
                             'w-2 h-2 rounded-full',
-                            isPublished ? 'bg-emerald-500' : 'bg-muted-foreground/50'
+                            isPublished ? 'bg-emerald-600' : 'bg-muted-foreground/40'
                         )}
                     />
                     <span>
@@ -943,19 +941,19 @@ const StudentNoteTableRow = React.memo(function StudentNoteTableRow({
                 </label>
             </td>
 
-            <td className="px-3 py-3 text-right">
+            <td className="px-3 py-2.5 text-right">
                 <button
                     type="button"
                     onClick={() => onPrintSingle(row)}
                     disabled={isPrintingThis}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-input bg-background text-xs font-semibold hover:bg-muted/80 hover:border-primary/40 disabled:opacity-50 transition-colors"
+                    className="h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:border-emerald-500/50 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 disabled:opacity-50 transition-all"
                 >
                     {isPrintingThis ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
                     ) : (
-                        <FileText className="w-3.5 h-3.5 text-rose-500" />
+                        <FileText className="w-3.5 h-3.5 text-rose-600" />
                     )}
-                    {labels.btnPdf}
+                    <span>{labels.btnPdf}</span>
                 </button>
             </td>
         </tr>
@@ -1118,6 +1116,17 @@ export default function GradesAndReportPage() {
         classId: selectedClassId,
         examMode,
     };
+
+    // Sinkronisasi tanggal rapor saat berpindah antara STS dan SAS
+    useEffect(() => {
+        const firstNote = Array.from(notesMap.values())[0];
+        if (!firstNote) return;
+        const targetDate =
+            examMode === 'STS' ? firstNote.reportDateSts : firstNote.reportDateSas;
+        if (targetDate && targetDate !== classReportDateRef.current) {
+            setClassReportDate(targetDate);
+        }
+    }, [examMode, notesMap]);
 
     // Muat preferensi format identitas Wali Kelas / Kepsek dari localStorage per sekolah
     useEffect(() => {
@@ -2305,7 +2314,7 @@ export default function GradesAndReportPage() {
         return copy;
     }, [rankings, rankingNameSort]);
 
-    // Statistik Ringkas Real-Time (KPI Summary Strip)
+    // Statistik Ringkas Real-Time (Unified Telemetry Strip)
     const summaryMetrics = useMemo(() => {
         const totalStudents = gradeRows.length;
         const activeScores = gradeRows
@@ -2337,11 +2346,22 @@ export default function GradesAndReportPage() {
             if (hasText) notedCount += 1;
         });
 
+        const gradedPct =
+            totalStudents > 0
+                ? Math.round((activeScores.length / totalStudents) * 100)
+                : 0;
+        const publishedPct =
+            totalStudents > 0
+                ? Math.round((publishedCount / totalStudents) * 100)
+                : 0;
+
         return {
             totalStudents,
             gradedCount: activeScores.length,
+            gradedPct,
             subjectAvg,
             publishedCount,
+            publishedPct,
             notedCount,
         };
     }, [gradeRows, examMode, notesMap]);
@@ -2393,105 +2413,141 @@ export default function GradesAndReportPage() {
     );
 
     return (
-        <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6">
+        <div className="p-4 sm:p-6 lg:p-7 max-w-[1600px] mx-auto space-y-5">
             {/* ==================================================================== */}
-            {/* HEADER HALAMAN & SAKLAR MODE DOKUMEN                                 */}
+            {/* COMMAND SURFACE: IDENTITAS, SAKLAR STS/SAS & FILTER AKADEMIK         */}
             {/* ==================================================================== */}
-            <div className="rounded-2xl border border-border/80 bg-card p-5 sm:p-6 shadow-2xs">
-                <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-5">
-                    <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 text-primary text-xs font-semibold tracking-wide">
+            <section className="rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden">
+                {/* Baris Atas: Judul + Saklar Dokumen STS/SAS Simetris */}
+                <div className="p-5 sm:px-6 sm:py-5 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+                    <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70 font-semibold">
                                 <GraduationCap className="w-3.5 h-3.5" />
                                 {activeLang === 'en'
                                     ? 'Academic Assessment & Report'
-                                    : 'Penilaian & Rapor Akademik'}
+                                    : 'Penilaian & Rapor Kurikulum Merdeka'}
                             </span>
+
                             {currentClassContext && (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted text-muted-foreground text-xs font-medium">
-                                    <span>{currentClassContext.className}</span>
-                                    <span>•</span>
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-muted/70 text-muted-foreground font-medium">
+                                    <span className="font-semibold text-foreground">
+                                        {currentClassContext.className}
+                                    </span>
+                                    <span className="opacity-50">•</span>
                                     <span>
                                         {tr('grades.homeroomPrefix')}:{' '}
-                                        <strong className="text-foreground font-semibold">
+                                        <span className="text-foreground font-medium">
                                             {currentClassContext.homeroomTeacherName}
-                                        </strong>
+                                        </span>
                                     </span>
                                 </span>
                             )}
                         </div>
 
-                        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
                             {tr('grades.pageTitle')}
                         </h1>
-                        <p className="text-sm text-muted-foreground max-w-2xl">
+                        <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl leading-relaxed">
                             {tr('grades.pageSubtitle')}
                         </p>
                     </div>
 
-                    {/* Saklar Mode Laporan Tengah Semester / Laporan Hasil Belajar */}
-                    <div className="flex flex-col items-start xl:items-end gap-2 w-full xl:w-auto">
+                    {/* Saklar Mode Dokumen STS vs SAS (Lebar Simetris, Hierarki Tegas) */}
+                    <div className="flex flex-col sm:items-end gap-2 shrink-0">
                         <div
                             role="group"
                             aria-label="Report Document Mode"
-                            className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-xl border border-border bg-muted/60 w-full sm:w-auto"
+                            className="grid grid-cols-2 p-1 rounded-xl border border-border bg-muted/60 w-full sm:w-107.5"
                         >
                             <button
                                 type="button"
                                 onClick={() => setExamMode('STS')}
                                 className={cn(
-                                    'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center',
+                                    'flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
                                     examMode === 'STS'
-                                        ? 'bg-background text-foreground shadow-xs ring-1 ring-border'
+                                        ? 'bg-background text-foreground shadow-xs ring-1 ring-amber-400/70'
                                         : 'text-muted-foreground hover:text-foreground'
                                 )}
                             >
-                                {activeLang === 'en'
-                                    ? 'Mid-Semester Report'
-                                    : 'Laporan Tengah Semester'}
+                                <span
+                                    className={cn(
+                                        'px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider',
+                                        examMode === 'STS'
+                                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                            : 'bg-muted text-muted-foreground'
+                                    )}
+                                >
+                                    STS
+                                </span>
+                                <span className="truncate">
+                                    {activeLang === 'en'
+                                        ? 'Mid-Semester'
+                                        : 'Tengah Semester'}
+                                </span>
                             </button>
+
                             <button
                                 type="button"
                                 onClick={() => setExamMode('SAS')}
                                 className={cn(
-                                    'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center',
+                                    'flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
                                     examMode === 'SAS'
-                                        ? 'bg-primary text-primary-foreground shadow-xs'
+                                        ? 'bg-emerald-600 text-white shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground'
                                 )}
                             >
-                                {activeLang === 'en'
-                                    ? 'Semester Learning Report'
-                                    : 'Laporan Hasil Belajar'}
+                                <span
+                                    className={cn(
+                                        'px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider',
+                                        examMode === 'SAS'
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-muted text-muted-foreground'
+                                    )}
+                                >
+                                    SAS
+                                </span>
+                                <span className="truncate">
+                                    {activeLang === 'en'
+                                        ? 'Semester Report'
+                                        : 'Hasil Belajar'}
+                                </span>
                             </button>
                         </div>
 
-                        <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/40 px-3 py-1 rounded-lg border border-border/60">
-                            <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground px-1">
+                            <FileCheck2
+                                className={cn(
+                                    'w-3.5 h-3.5 shrink-0',
+                                    examMode === 'SAS'
+                                        ? 'text-emerald-600'
+                                        : 'text-amber-600'
+                                )}
+                            />
                             <span>
                                 {examMode === 'SAS'
                                     ? activeLang === 'en'
-                                        ? `Active: ${reportHeader.title} (Extracurricular, P5, Principal Sign & Stamp)`
-                                        : `Dokumen Aktif: ${reportHeader.title} (Ekskul, P5, TTD Kepsek & Stempel)`
+                                        ? `${reportHeader.title} • Includes Extracurricular, P5 & Principal Stamp`
+                                        : `${reportHeader.title} • Termasuk Ekskul, P5, TTD Kepsek & Stempel`
                                     : activeLang === 'en'
-                                        ? `Active: ${reportHeader.title}`
-                                        : `Dokumen Aktif: ${reportHeader.title}`}
+                                        ? `${reportHeader.title} • Mid-Semester Progress Format`
+                                        : `${reportHeader.title} • Format Capaian Tengah Semester`}
                             </span>
                         </div>
                     </div>
                 </div>
 
-                {/* Filter Akademik 4 Kolom */}
-                <div className="mt-5 pt-5 border-t border-border/70 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    <div className="space-y-1.5">
-                        <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            <Calendar className="w-3.5 h-3.5 text-primary" />
+                {/* Baris Filter Akademik Terpadu (4 Kolom dengan Pembatas Halus) */}
+                <div className="border-t border-border/70 bg-muted/20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border/70">
+                    <div className="px-4 py-3 sm:px-5 space-y-1">
+                        <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            <Calendar className="w-3 h-3 text-emerald-600" />
                             <span>{tr('grades.filterYear')}</span>
                         </label>
                         <select
                             value={selectedYearId}
                             onChange={(e) => setSelectedYearId(e.target.value)}
-                            className="w-full h-10 px-3 text-sm rounded-xl border border-input bg-background font-medium focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-shadow"
+                            className="w-full h-9 px-2.5 text-xs sm:text-sm rounded-lg border border-input bg-background font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600 transition-all"
                         >
                             {academicYears.map((ay) => (
                                 <option key={ay.id} value={ay.id}>
@@ -2501,15 +2557,15 @@ export default function GradesAndReportPage() {
                         </select>
                     </div>
 
-                    <div className="space-y-1.5">
-                        <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            <Layers className="w-3.5 h-3.5 text-primary" />
+                    <div className="px-4 py-3 sm:px-5 space-y-1">
+                        <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            <Layers className="w-3 h-3 text-emerald-600" />
                             <span>{tr('grades.filterSemester')}</span>
                         </label>
                         <select
                             value={selectedSemesterId}
                             onChange={(e) => setSelectedSemesterId(e.target.value)}
-                            className="w-full h-10 px-3 text-sm rounded-xl border border-input bg-background font-medium focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-shadow"
+                            className="w-full h-9 px-2.5 text-xs sm:text-sm rounded-lg border border-input bg-background font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600 transition-all"
                         >
                             {filteredSemesters.map((sem) => (
                                 <option key={sem.id} value={sem.id}>
@@ -2520,15 +2576,15 @@ export default function GradesAndReportPage() {
                         </select>
                     </div>
 
-                    <div className="space-y-1.5">
-                        <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            <Users className="w-3.5 h-3.5 text-primary" />
+                    <div className="px-4 py-3 sm:px-5 space-y-1">
+                        <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            <Users className="w-3 h-3 text-emerald-600" />
                             <span>{tr('grades.filterClass')}</span>
                         </label>
                         <select
                             value={selectedClassId}
                             onChange={(e) => setSelectedClassId(e.target.value)}
-                            className="w-full h-10 px-3 text-sm rounded-xl border border-input bg-background font-medium focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-shadow"
+                            className="w-full h-9 px-2.5 text-xs sm:text-sm rounded-lg border border-input bg-background font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600 transition-all"
                         >
                             {classes.length === 0 ? (
                                 <option value="">{tr('grades.noClasses')}</option>
@@ -2543,15 +2599,15 @@ export default function GradesAndReportPage() {
                         </select>
                     </div>
 
-                    <div className="space-y-1.5">
-                        <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            <BookOpen className="w-3.5 h-3.5 text-primary" />
+                    <div className="px-4 py-3 sm:px-5 space-y-1">
+                        <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            <BookOpen className="w-3 h-3 text-emerald-600" />
                             <span>{tr('grades.filterSubject')}</span>
                         </label>
                         <select
                             value={selectedSubjectId}
                             onChange={(e) => setSelectedSubjectId(e.target.value)}
-                            className="w-full h-10 px-3 text-sm rounded-xl border border-input bg-background font-medium focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-shadow"
+                            className="w-full h-9 px-2.5 text-xs sm:text-sm rounded-lg border border-input bg-background font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600 transition-all"
                         >
                             {subjects.length === 0 ? (
                                 <option value="">{tr('grades.noSubjects')}</option>
@@ -2566,112 +2622,116 @@ export default function GradesAndReportPage() {
                         </select>
                     </div>
                 </div>
-            </div>
 
-            {/* ==================================================================== */}
-            {/* RINGKASAN STATISTIK KELAS (KPI SUMMARY STRIP)                        */}
-            {/* ==================================================================== */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <div className="rounded-xl border border-border/80 bg-card p-4 flex items-center justify-between gap-3 shadow-2xs">
-                    <div>
-                        <p className="text-xs font-medium text-muted-foreground">
-                            {activeLang === 'en' ? 'Total Students' : 'Peserta Didik'}
-                        </p>
-                        <p className="text-2xl font-bold text-foreground font-mono tabular-nums mt-0.5">
-                            {summaryMetrics.totalStudents}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-36">
-                            {currentClassContext?.className || '-'}
-                        </p>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                        <Users className="w-5 h-5" />
-                    </div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 flex items-center justify-between gap-3 shadow-2xs">
-                    <div>
-                        <p className="text-xs font-medium text-muted-foreground">
-                            {activeLang === 'en'
-                                ? 'Subject Average'
-                                : 'Rata-Rata Mapel'}
-                        </p>
-                        <p className="text-2xl font-bold text-foreground font-mono tabular-nums mt-0.5">
-                            {summaryMetrics.subjectAvg !== null
-                                ? summaryMetrics.subjectAvg.toFixed(1)
-                                : '-'}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-36">
-                            {selectedSubjectObj?.name || '-'}
-                        </p>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                        <TrendingUp className="w-5 h-5" />
-                    </div>
-                </div>
-
-                <div className="rounded-xl border border-border/80 bg-card p-4 flex items-center justify-between gap-3 shadow-2xs">
-                    <div>
-                        <p className="text-xs font-medium text-muted-foreground">
-                            {activeLang === 'en'
-                                ? 'Grades Entered'
-                                : 'Nilai Terinput'}
-                        </p>
-                        <p className="text-2xl font-bold text-foreground font-mono tabular-nums mt-0.5">
-                            {summaryMetrics.gradedCount}
-                            <span className="text-sm font-normal text-muted-foreground">
-                                /{summaryMetrics.totalStudents}
+                {/* Strip Metrik Ringkas (Compact Telemetry Bar — Anti Card-itis) */}
+                <div className="border-t border-border/70 bg-card grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border/60">
+                    <div className="px-4 py-3 sm:px-5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                            <span className="text-[11px] font-medium text-muted-foreground block">
+                                {activeLang === 'en'
+                                    ? 'Total Students'
+                                    : 'Peserta Didik'}
                             </span>
-                        </p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">
-                            {summaryMetrics.totalStudents > 0
-                                ? `${Math.round((summaryMetrics.gradedCount / summaryMetrics.totalStudents) * 100)}%`
-                                : '0%'}{' '}
-                            {activeLang === 'en' ? 'completed' : 'terisi'}
-                        </p>
+                            <div className="flex items-baseline gap-2 mt-0.5">
+                                <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-foreground">
+                                    {summaryMetrics.totalStudents}
+                                </span>
+                                <span className="text-[11px] text-muted-foreground truncate">
+                                    {currentClassContext?.className || '-'}
+                                </span>
+                            </div>
+                        </div>
+                        <Users className="w-4 h-4 text-emerald-600/80 shrink-0" />
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                        <FileSpreadsheet className="w-5 h-5" />
-                    </div>
-                </div>
 
-                <div className="rounded-xl border border-border/80 bg-card p-4 flex items-center justify-between gap-3 shadow-2xs">
-                    <div>
-                        <p className="text-xs font-medium text-muted-foreground">
-                            {activeLang === 'en'
-                                ? 'Published Reports'
-                                : 'Rapor Terbit'}
-                        </p>
-                        <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
-                            {summaryMetrics.publishedCount}
-                            <span className="text-sm font-normal text-muted-foreground">
-                                /{summaryMetrics.totalStudents}
+                    <div className="px-4 py-3 sm:px-5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                            <span className="text-[11px] font-medium text-muted-foreground block">
+                                {activeLang === 'en'
+                                    ? 'Subject Average'
+                                    : 'Rata-Rata Mapel'}
                             </span>
-                        </p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">
-                            {summaryMetrics.notedCount}{' '}
-                            {activeLang === 'en' ? 'homeroom notes' : 'catatan terisi'}
-                        </p>
+                            <div className="flex items-baseline gap-2 mt-0.5">
+                                <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-foreground">
+                                    {summaryMetrics.subjectAvg !== null
+                                        ? summaryMetrics.subjectAvg.toFixed(1)
+                                        : '-'}
+                                </span>
+                                <span className="text-[11px] text-muted-foreground truncate max-w-32">
+                                    {selectedSubjectObj?.code ||
+                                        selectedSubjectObj?.name ||
+                                        '-'}
+                                </span>
+                            </div>
+                        </div>
+                        <TrendingUp className="w-4 h-4 text-sky-600/80 shrink-0" />
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                        <UserCheck className="w-5 h-5" />
+
+                    <div className="px-4 py-3 sm:px-5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-muted-foreground">
+                                {activeLang === 'en'
+                                    ? 'Grades Entered'
+                                    : 'Nilai Terinput'}
+                            </span>
+                            <span className="text-xs font-bold font-mono tabular-nums text-foreground">
+                                {summaryMetrics.gradedCount}/
+                                {summaryMetrics.totalStudents}{' '}
+                                <span className="text-muted-foreground font-normal">
+                                    ({summaryMetrics.gradedPct}%)
+                                </span>
+                            </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                                className="h-full rounded-full bg-amber-500 transition-all duration-300"
+                                style={{ width: `${summaryMetrics.gradedPct}%` }}
+                            />
+                        </div>
+                    </div>
+
+                    <div className="px-4 py-3 sm:px-5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-muted-foreground">
+                                {activeLang === 'en'
+                                    ? 'Published Reports'
+                                    : 'Rapor Terbit'}
+                            </span>
+                            <span className="text-xs font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                                {summaryMetrics.publishedCount}/
+                                {summaryMetrics.totalStudents}{' '}
+                                <span className="text-muted-foreground font-normal">
+                                    ({summaryMetrics.notedCount}{' '}
+                                    {activeLang === 'en' ? 'notes' : 'catatan'})
+                                </span>
+                            </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                                className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                                style={{ width: `${summaryMetrics.publishedPct}%` }}
+                            />
+                        </div>
                     </div>
                 </div>
-            </div>
+            </section>
 
             {/* ==================================================================== */}
-            {/* NAVIGASI 3 TAB UTAMA                                                 */}
+            {/* NAVIGASI WORKSPACE: EDITORIAL UNDERLINE TABS                         */}
             {/* ==================================================================== */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border">
+                <nav
+                    aria-label="Grades and Report Sections"
+                    className="flex items-center gap-1 sm:gap-2 overflow-x-auto -mb-px"
+                >
                     <button
                         type="button"
                         onClick={() => setActiveTab('GRADES')}
                         className={cn(
-                            'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all',
+                            'inline-flex items-center gap-2 px-3.5 py-3 border-b-2 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer',
                             activeTab === 'GRADES'
-                                ? 'bg-primary text-primary-foreground shadow-xs'
-                                : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                                ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                                : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
                         )}
                     >
                         <FileSpreadsheet className="w-4 h-4" />
@@ -2680,7 +2740,7 @@ export default function GradesAndReportPage() {
                             className={cn(
                                 'px-1.5 py-0.5 rounded-md text-[11px] font-mono tabular-nums',
                                 activeTab === 'GRADES'
-                                    ? 'bg-primary-foreground/20 text-primary-foreground'
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                                     : 'bg-muted text-muted-foreground'
                             )}
                         >
@@ -2692,10 +2752,10 @@ export default function GradesAndReportPage() {
                         type="button"
                         onClick={() => setActiveTab('NOTES')}
                         className={cn(
-                            'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all',
+                            'inline-flex items-center gap-2 px-3.5 py-3 border-b-2 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer',
                             activeTab === 'NOTES'
-                                ? 'bg-primary text-primary-foreground shadow-xs'
-                                : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                                ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                                : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
                         )}
                     >
                         <ClipboardCheck className="w-4 h-4" />
@@ -2703,8 +2763,11 @@ export default function GradesAndReportPage() {
                         {hasUnsavedNotes && (
                             <span
                                 title={tr('grades.unsavedBadge')}
-                                className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
-                            />
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 text-[10px] font-semibold"
+                            >
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                                {activeLang === 'en' ? 'Draft' : 'Belum Simpan'}
+                            </span>
                         )}
                     </button>
 
@@ -2712,80 +2775,84 @@ export default function GradesAndReportPage() {
                         type="button"
                         onClick={() => setActiveTab('RANKING')}
                         className={cn(
-                            'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all',
+                            'inline-flex items-center gap-2 px-3.5 py-3 border-b-2 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer',
                             activeTab === 'RANKING'
-                                ? 'bg-primary text-primary-foreground shadow-xs'
-                                : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                                ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                                : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
                         )}
                     >
                         <Trophy className="w-4 h-4" />
                         <span>{tr('grades.tabRanking')}</span>
                     </button>
-                </div>
+                </nav>
             </div>
 
             {/* ==================================================================== */}
             {/* TAB 1: LEMBAR INPUT NILAI MATA PELAJARAN                            */}
             {/* ==================================================================== */}
             {activeTab === 'GRADES' && (
-                <Card className="border border-border/80 shadow-2xs overflow-hidden">
-                    <CardHeader className="border-b border-border/70 bg-card space-y-4">
-                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                            <div>
-                                <CardTitle className="text-lg font-bold">
-                                    {tr('grades.sheetTitle')}
-                                </CardTitle>
-                                <CardDescription className="mt-0.5">
-                                    {tr('grades.sheetSubtitle')}
-                                </CardDescription>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2.5">
-                                <div className="relative">
-                                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                                    <input
-                                        type="text"
-                                        value={gradeSearchQuery}
-                                        onChange={(e) => setGradeSearchQuery(e.target.value)}
-                                        placeholder={tr('grades.searchStudentPlaceholder')}
-                                        className="pl-8 pr-3 py-2 text-xs rounded-xl border border-input bg-background w-48 sm:w-56 focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary"
-                                    />
-                                </div>
-
-                                <button
-                                    type="button"
-                                    onClick={handleAutoFillDescriptions}
-                                    disabled={gradeRows.length === 0}
-                                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-amber-300/80 bg-amber-50/70 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100/80 disabled:opacity-50 transition-colors"
-                                >
-                                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                                    {tr('grades.btnAutoDesc')}
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={handleSaveAllGrades}
-                                    disabled={isSavingGrades || gradeRows.length === 0}
-                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 disabled:opacity-50 shadow-2xs transition-opacity"
-                                >
-                                    {isSavingGrades ? (
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    ) : (
-                                        <Save className="w-3.5 h-3.5" />
-                                    )}
-                                    {tr('grades.btnSaveGrades')}
-                                </button>
-                            </div>
+                <section className="rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden">
+                    {/* Header Lembar Nilai + Hierarki Tombol Jelas */}
+                    <div className="p-4 sm:px-6 sm:py-4 border-b border-border/70 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div>
+                            <h2 className="text-base sm:text-lg font-bold text-foreground">
+                                {tr('grades.sheetTitle')}
+                            </h2>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                                {tr('grades.sheetSubtitle')}
+                            </p>
                         </div>
 
-                        {/* Pengaturan Bobot & Jumlah Kolom TP */}
-                        <div className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-xl bg-muted/40 border border-border/70 text-xs">
-                            <div className="flex flex-wrap items-center gap-3">
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                                    <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
-                                    {tr('grades.weightsLabel')}
-                                </span>
-                                <label className="inline-flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input
+                                    type="text"
+                                    value={gradeSearchQuery}
+                                    onChange={(e) => setGradeSearchQuery(e.target.value)}
+                                    placeholder={tr('grades.searchStudentPlaceholder')}
+                                    className="h-9 pl-8 pr-3 text-xs rounded-lg border border-input bg-background w-48 sm:w-56 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
+                                />
+                            </div>
+
+                            {/* Tombol Tonal: Generator Deskripsi Otomatis */}
+                            <button
+                                type="button"
+                                onClick={handleAutoFillDescriptions}
+                                disabled={gradeRows.length === 0}
+                                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-amber-300/80 bg-amber-50/80 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100/80 disabled:opacity-50 transition-colors"
+                            >
+                                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                                <span>{tr('grades.btnAutoDesc')}</span>
+                            </button>
+
+                            {/* Primary CTA: Simpan Semua Nilai */}
+                            <button
+                                type="button"
+                                onClick={handleSaveAllGrades}
+                                disabled={isSavingGrades || gradeRows.length === 0}
+                                className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 shadow-2xs transition-colors"
+                            >
+                                {isSavingGrades ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                    <Save className="w-3.5 h-3.5" />
+                                )}
+                                <span>{tr('grades.btnSaveGrades')}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Control Bar Bobot Penilaian & Jumlah Kolom TP */}
+                    <div className="px-4 py-2.5 sm:px-6 bg-muted/30 border-b border-border/70 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600" />
+                                {tr('grades.weightsLabel')}
+                            </span>
+
+                            <div className="inline-flex items-center rounded-lg border border-input bg-background divide-x divide-input overflow-hidden">
+                                <label className="inline-flex items-center gap-1.5 px-2.5 py-1">
                                     <span className="text-muted-foreground">
                                         {tr('grades.weightFormative')}
                                     </span>
@@ -2800,10 +2867,12 @@ export default function GradesAndReportPage() {
                                                 formative: Number(e.target.value) || 0,
                                             })
                                         }
-                                        className="w-14 px-2 py-1 rounded-md border border-input bg-background text-center font-semibold tabular-nums"
+                                        className="w-11 text-center font-bold tabular-nums bg-transparent focus:outline-none"
                                     />
+                                    <span className="text-[10px] text-muted-foreground">%</span>
                                 </label>
-                                <label className="inline-flex items-center gap-1.5">
+
+                                <label className="inline-flex items-center gap-1.5 px-2.5 py-1">
                                     <span className="text-muted-foreground">
                                         {tr('grades.weightSts')}
                                     </span>
@@ -2818,10 +2887,12 @@ export default function GradesAndReportPage() {
                                                 sts: Number(e.target.value) || 0,
                                             })
                                         }
-                                        className="w-14 px-2 py-1 rounded-md border border-input bg-background text-center font-semibold tabular-nums"
+                                        className="w-11 text-center font-bold tabular-nums bg-transparent focus:outline-none"
                                     />
+                                    <span className="text-[10px] text-muted-foreground">%</span>
                                 </label>
-                                <label className="inline-flex items-center gap-1.5">
+
+                                <label className="inline-flex items-center gap-1.5 px-2.5 py-1">
                                     <span className="text-muted-foreground">
                                         {tr('grades.weightSas')}
                                     </span>
@@ -2836,162 +2907,162 @@ export default function GradesAndReportPage() {
                                                 sas: Number(e.target.value) || 0,
                                             })
                                         }
-                                        className="w-14 px-2 py-1 rounded-md border border-input bg-background text-center font-semibold tabular-nums"
+                                        className="w-11 text-center font-bold tabular-nums bg-transparent focus:outline-none"
                                     />
+                                    <span className="text-[10px] text-muted-foreground">%</span>
                                 </label>
+                            </div>
 
-                                <span
-                                    className={cn(
-                                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-semibold tabular-nums',
-                                        totalWeight === 100
-                                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                                    )}
-                                >
-                                    {totalWeight !== 100 && (
-                                        <AlertCircle className="w-3 h-3" />
-                                    )}
-                                    Total: {totalWeight}%
-                                </span>
+                            <span
+                                className={cn(
+                                    'inline-flex items-center gap-1 px-2 py-1 rounded-md font-mono font-semibold tabular-nums',
+                                    totalWeight === 100
+                                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                )}
+                            >
+                                {totalWeight !== 100 && (
+                                    <AlertCircle className="w-3 h-3" />
+                                )}
+                                Total {totalWeight}%
+                            </span>
 
+                            <button
+                                type="button"
+                                onClick={handleRecalculateAll}
+                                className="h-7 px-2.5 rounded-lg border border-input bg-background hover:bg-muted font-semibold text-foreground transition-colors"
+                            >
+                                {tr('grades.btnRecalculate')}
+                            </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <span className="font-semibold text-muted-foreground">
+                                {tr('grades.tpColumnsLabel')}
+                            </span>
+                            <div className="inline-flex items-center rounded-lg border border-input bg-background overflow-hidden">
                                 <button
                                     type="button"
-                                    onClick={handleRecalculateAll}
-                                    className="px-2.5 py-1 rounded-md border border-input bg-background hover:bg-muted font-semibold transition-colors"
+                                    onClick={() => setTpCount((c) => Math.max(1, c - 1))}
+                                    className="w-7 h-7 flex items-center justify-center hover:bg-muted font-bold transition-colors"
                                 >
-                                    {tr('grades.btnRecalculate')}
+                                    -
+                                </button>
+                                <span className="font-mono font-bold px-2.5 h-7 flex items-center border-x border-input tabular-nums">
+                                    {tpCount} TP
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setTpCount((c) => Math.min(10, c + 1))}
+                                    className="w-7 h-7 flex items-center justify-center hover:bg-muted font-bold transition-colors"
+                                >
+                                    +
                                 </button>
                             </div>
-
-                            <div className="flex items-center gap-2">
-                                <span className="font-semibold text-foreground">
-                                    {tr('grades.tpColumnsLabel')}
-                                </span>
-                                <div className="inline-flex items-center rounded-lg border border-input bg-background overflow-hidden">
-                                    <button
-                                        type="button"
-                                        onClick={() => setTpCount((c) => Math.max(1, c - 1))}
-                                        className="px-2.5 py-1 hover:bg-muted font-bold transition-colors"
-                                    >
-                                        -
-                                    </button>
-                                    <span className="font-mono font-bold px-2.5 py-1 border-x border-input tabular-nums">
-                                        {tpCount} TP
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => setTpCount((c) => Math.min(10, c + 1))}
-                                        className="px-2.5 py-1 hover:bg-muted font-bold transition-colors"
-                                    >
-                                        +
-                                    </button>
-                                </div>
-                            </div>
                         </div>
-                    </CardHeader>
+                    </div>
 
-                    <CardContent className="p-0">
-                        {isLoadingSheet ? (
-                            <div className="p-14 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-                                <Loader2 className="w-8 h-8 animate-spin text-primary" />
-                                <p className="text-sm font-medium">
-                                    {tr('grades.loadingSheet')}
-                                </p>
+                    {/* Isi Tabel Nilai */}
+                    {isLoadingSheet ? (
+                        <div className="p-14 flex flex-col items-center justify-center gap-3 text-muted-foreground">
+                            <Loader2 className="w-7 h-7 animate-spin text-emerald-600" />
+                            <p className="text-sm font-medium">
+                                {tr('grades.loadingSheet')}
+                            </p>
+                        </div>
+                    ) : gradeRows.length === 0 ? (
+                        <div className="p-14 text-center space-y-2 text-muted-foreground">
+                            <div className="w-12 h-12 rounded-2xl bg-muted/70 flex items-center justify-center mx-auto mb-3">
+                                <Users className="w-6 h-6 opacity-60" />
                             </div>
-                        ) : gradeRows.length === 0 ? (
-                            <div className="p-14 text-center space-y-2 text-muted-foreground">
-                                <div className="w-12 h-12 rounded-2xl bg-muted/70 flex items-center justify-center mx-auto mb-3">
-                                    <Users className="w-6 h-6 opacity-60" />
-                                </div>
-                                <p className="font-semibold text-foreground">
-                                    {tr('grades.emptyStudentsTitle')}
-                                </p>
-                                <p className="text-xs max-w-md mx-auto">
-                                    {tr('grades.emptyStudentsDesc')}
-                                </p>
-                            </div>
-                        ) : filteredGradeRows.length === 0 ? (
-                            <div className="p-12 text-center text-sm text-muted-foreground">
-                                {tr('grades.noFilteredStudents')}
-                            </div>
-                        ) : (
-                            <div className="overflow-x-auto max-h-[70vh]">
-                                <table className="w-full text-xs text-left border-collapse">
-                                    <thead className="sticky top-0 z-20 bg-muted/95 backdrop-blur-xs text-muted-foreground uppercase border-b border-border">
-                                        <tr>
-                                            <th className="sticky left-0 z-30 bg-muted/95 px-3 py-3.5 w-10 text-center border-r border-border/50">
-                                                {tr('grades.colNo')}
+                            <p className="font-semibold text-foreground">
+                                {tr('grades.emptyStudentsTitle')}
+                            </p>
+                            <p className="text-xs max-w-md mx-auto">
+                                {tr('grades.emptyStudentsDesc')}
+                            </p>
+                        </div>
+                    ) : filteredGradeRows.length === 0 ? (
+                        <div className="p-12 text-center text-sm text-muted-foreground">
+                            {tr('grades.noFilteredStudents')}
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto max-h-[68vh]">
+                            <table className="w-full text-xs text-left border-collapse">
+                                <thead className="sticky top-0 z-20 bg-muted/95 backdrop-blur-xs text-muted-foreground uppercase border-b border-border">
+                                    <tr>
+                                        <th className="sticky left-0 z-30 bg-muted/95 px-2.5 py-3 w-10 text-center border-r border-border/50">
+                                            {tr('grades.colNo')}
+                                        </th>
+                                        <th className="sticky left-10 z-30 bg-muted/95 px-3 py-3 min-w-48 border-r border-border/70 shadow-[2px_0_8px_-3px_rgba(15,23,42,0.08)]">
+                                            <button
+                                                type="button"
+                                                onClick={handleToggleNameSort}
+                                                title={
+                                                    nameSortOrder === 'asc'
+                                                        ? 'Urut Abjad A-Z (Klik untuk Z-A)'
+                                                        : 'Urut Abjad Z-A (Klik untuk A-Z)'
+                                                }
+                                                className="inline-flex items-center gap-1.5 uppercase font-semibold hover:text-foreground transition-colors cursor-pointer select-none"
+                                            >
+                                                <span>{tr('grades.colStudentName')}</span>
+                                                {nameSortOrder === 'asc' ? (
+                                                    <ArrowUp className="w-3.5 h-3.5 text-emerald-600" />
+                                                ) : (
+                                                    <ArrowDown className="w-3.5 h-3.5 text-emerald-600" />
+                                                )}
+                                            </button>
+                                        </th>
+                                        {Array.from({ length: tpCount }).map((_, idx) => (
+                                            <th
+                                                key={idx}
+                                                className="px-2 py-3 w-16 text-center border-t-2 border-t-sky-500 text-sky-900 dark:text-sky-200"
+                                            >
+                                                TP {idx + 1}
                                             </th>
-                                            <th className="sticky left-10 z-30 bg-muted/95 px-3 py-3.5 min-w-48 border-r border-border/70 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)]">
-                                                <button
-                                                    type="button"
-                                                    onClick={handleToggleNameSort}
-                                                    title={
-                                                        nameSortOrder === 'asc'
-                                                            ? 'Urut Abjad A-Z (Klik untuk Z-A)'
-                                                            : 'Urut Abjad Z-A (Klik untuk A-Z)'
-                                                    }
-                                                    className="inline-flex items-center gap-1.5 uppercase font-semibold hover:text-foreground transition-colors cursor-pointer select-none"
-                                                >
-                                                    <span>{tr('grades.colStudentName')}</span>
-                                                    {nameSortOrder === 'asc' ? (
-                                                        <ArrowUp className="w-3.5 h-3.5 text-primary" />
-                                                    ) : (
-                                                        <ArrowDown className="w-3.5 h-3.5 text-primary" />
-                                                    )}
-                                                </button>
-                                            </th>
-                                            {Array.from({ length: tpCount }).map((_, idx) => (
-                                                <th
-                                                    key={idx}
-                                                    className="px-2 py-3.5 w-17 text-center bg-sky-50/70 dark:bg-sky-950/30 text-sky-900 dark:text-sky-200"
-                                                >
-                                                    TP {idx + 1}
-                                                </th>
-                                            ))}
-                                            <th className="px-2.5 py-3.5 w-18 text-center font-bold">
-                                                {tr('grades.colTpAvg')}
-                                            </th>
-                                            <th className="px-2 py-3.5 w-20 text-center bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200">
-                                                STS
-                                            </th>
-                                            <th className="px-2 py-3.5 w-20 text-center bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200">
-                                                SAS
-                                            </th>
-                                            <th className="px-2 py-3.5 w-20 text-center font-bold text-primary">
-                                                {tr('grades.colFinalScore')}
-                                            </th>
-                                            <th className="px-2 py-3.5 w-14 text-center">
-                                                {tr('grades.colPred')}
-                                            </th>
-                                            <th className="px-3 py-3.5 min-w-60">
-                                                {tr('grades.colDescSts')}
-                                            </th>
-                                            <th className="px-3 py-3.5 min-w-60">
-                                                {tr('grades.colDescSas')}
-                                            </th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {filteredGradeRows.map((row, idx) => (
-                                            <GradeSheetTableRow
-                                                key={row.student.id}
-                                                row={row}
-                                                index={idx}
-                                                tpCount={tpCount}
-                                                placeholderDescSts={placeholderDescSts}
-                                                placeholderDescSas={placeholderDescSas}
-                                                onTpChange={handleFormativeTpChange}
-                                                onExamChange={handleExamScoreChange}
-                                                onDescChange={handleDescriptionChange}
-                                            />
                                         ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
+                                        <th className="px-2.5 py-3 w-18 text-center font-bold border-x border-border/40">
+                                            {tr('grades.colTpAvg')}
+                                        </th>
+                                        <th className="px-2 py-3 w-20 text-center border-t-2 border-t-amber-500 text-amber-900 dark:text-amber-200">
+                                            STS
+                                        </th>
+                                        <th className="px-2 py-3 w-20 text-center border-t-2 border-t-emerald-500 text-emerald-900 dark:text-emerald-200">
+                                            SAS
+                                        </th>
+                                        <th className="px-2 py-3 w-20 text-center font-bold border-t-2 border-t-emerald-600 text-emerald-800 dark:text-emerald-300">
+                                            {tr('grades.colFinalScore')}
+                                        </th>
+                                        <th className="px-2 py-3 w-14 text-center">
+                                            {tr('grades.colPred')}
+                                        </th>
+                                        <th className="px-3 py-3 min-w-60">
+                                            {tr('grades.colDescSts')}
+                                        </th>
+                                        <th className="px-3 py-3 min-w-60">
+                                            {tr('grades.colDescSas')}
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredGradeRows.map((row, idx) => (
+                                        <GradeSheetTableRow
+                                            key={row.student.id}
+                                            row={row}
+                                            index={idx}
+                                            tpCount={tpCount}
+                                            placeholderDescSts={placeholderDescSts}
+                                            placeholderDescSas={placeholderDescSas}
+                                            onTpChange={handleFormativeTpChange}
+                                            onExamChange={handleExamScoreChange}
+                                            onDescChange={handleDescriptionChange}
+                                        />
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </section>
             )}
 
             {/* ==================================================================== */}
@@ -2999,275 +3070,280 @@ export default function GradesAndReportPage() {
             {/* ==================================================================== */}
             {activeTab === 'NOTES' && (
                 <div className="space-y-4">
-                    <Card className="border border-border/80 shadow-2xs">
-                        <CardHeader className="pb-4 border-b border-border/70">
-                            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                                <div>
-                                    <CardTitle className="text-lg font-bold flex flex-wrap items-center gap-2">
-                                        <span>
-                                            {activeLang === 'en'
-                                                ? `Class Report Settings — ${reportHeader.title}`
-                                                : `Pengaturan Rapor Kelas — ${reportHeader.title}`}
-                                        </span>
-                                        {hasUnsavedNotes && (
-                                            <Badge className="bg-amber-500 hover:bg-amber-500 text-white text-[11px]">
-                                                {tr('grades.unsavedBadge')}
-                                            </Badge>
-                                        )}
-                                    </CardTitle>
-                                    <CardDescription className="mt-0.5">
-                                        {tr('grades.classSettingsSubtitle')}
-                                    </CardDescription>
+                    <section className="rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden">
+                        {/* Header Pengaturan Rapor & Aksi Utama */}
+                        <div className="p-4 sm:px-6 sm:py-4 border-b border-border/70 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                            <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h2 className="text-base sm:text-lg font-bold text-foreground">
+                                        {activeLang === 'en'
+                                            ? `Class Report Settings — ${reportHeader.title}`
+                                            : `Pengaturan Rapor Kelas — ${reportHeader.title}`}
+                                    </h2>
+                                    {hasUnsavedNotes && (
+                                        <Badge className="bg-amber-500 hover:bg-amber-500 text-white text-[11px]">
+                                            {tr('grades.unsavedBadge')}
+                                        </Badge>
+                                    )}
                                 </div>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    {tr('grades.classSettingsSubtitle')}
+                                </p>
+                            </div>
 
-                                <div className="flex flex-wrap items-center gap-2.5">
-                                    <button
-                                        type="button"
-                                        onClick={handleSaveAllNotesBatch}
-                                        disabled={isSavingAllNotes || gradeRows.length === 0}
-                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 shadow-2xs transition-colors"
-                                    >
-                                        {isSavingAllNotes ? (
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                        ) : (
-                                            <Save className="w-4 h-4" />
-                                        )}
+                            <div className="flex flex-wrap items-center gap-2">
+                                {/* Primary CTA: Simpan Semua Catatan */}
+                                <button
+                                    type="button"
+                                    onClick={handleSaveAllNotesBatch}
+                                    disabled={isSavingAllNotes || gradeRows.length === 0}
+                                    className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 shadow-2xs transition-colors"
+                                >
+                                    {isSavingAllNotes ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                        <Save className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
                                         {tr('grades.btnSaveAllNotes', {
                                             count: gradeRows.length,
                                         })}
-                                    </button>
+                                    </span>
+                                </button>
 
-                                    <button
-                                        type="button"
-                                        onClick={handlePrintEntireClassPdf}
-                                        disabled={isPrintingBatch || gradeRows.length === 0}
-                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 disabled:opacity-50 shadow-2xs transition-opacity"
-                                    >
-                                        {isPrintingBatch ? (
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                        ) : (
-                                            <Download className="w-4 h-4" />
-                                        )}
+                                {/* Document Export CTA: Kontras Gelap */}
+                                <button
+                                    type="button"
+                                    onClick={handlePrintEntireClassPdf}
+                                    disabled={isPrintingBatch || gradeRows.length === 0}
+                                    className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-xs font-semibold hover:opacity-90 disabled:opacity-50 shadow-2xs transition-opacity"
+                                >
+                                    {isPrintingBatch ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                        <Download className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
                                         {activeLang === 'en'
                                             ? `Download Class PDF (${gradeRows.length})`
                                             : `Unduh PDF Satu Kelas (${gradeRows.length})`}
-                                    </button>
-                                </div>
+                                    </span>
+                                </button>
                             </div>
-                        </CardHeader>
+                        </div>
 
-                        <CardContent className="p-5 space-y-5">
-                            {examMode === 'SAS' && (
-                                <div className="p-4 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-900/60 space-y-3.5">
-                                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-300">
-                                        <Award className="w-4 h-4" />
-                                        <span>{tr('grades.p5MasterTitle')}</span>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
-                                        <div>
-                                            <label className="block font-semibold mb-1.5 text-foreground">
-                                                {tr('grades.p5ThemeLabel')}
-                                            </label>
-                                            <select
-                                                value={p5Theme}
-                                                onChange={(e) => setP5Theme(e.target.value)}
-                                                className="w-full h-9 px-3 rounded-lg border border-input bg-background font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/25"
-                                            >
-                                                {P5_THEMES.map((theme) => (
-                                                    <option key={theme.id} value={theme.idLabel}>
-                                                        {activeLang === 'en'
-                                                            ? theme.enLabel
-                                                            : theme.idLabel}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-
-                                        <div>
-                                            <label className="block font-semibold mb-1.5 text-foreground">
-                                                {tr('grades.p5ActivityLabel')}{' '}
-                                                <span className="text-muted-foreground font-normal">
-                                                    {tr('grades.p5Optional')}
-                                                </span>
-                                            </label>
-                                            <input
-                                                type="text"
-                                                value={p5ActivityTitle}
-                                                onChange={(e) => setP5ActivityTitle(e.target.value)}
-                                                placeholder={tr('grades.p5ActivityPlaceholder')}
-                                                className="w-full h-9 px-3 rounded-lg border border-input bg-background focus:outline-none focus:ring-2 focus:ring-indigo-500/25"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="text-xs space-y-2">
-                                        <label className="block font-semibold text-foreground">
-                                            {tr('grades.p5DimensionsLabel')}
-                                        </label>
-                                        <div className="flex flex-wrap gap-2">
-                                            {P5_DIMENSION_KEYS.map((dim) => {
-                                                const active = p5Dimensions.includes(dim.idText);
-                                                return (
-                                                    <button
-                                                        key={dim.id}
-                                                        type="button"
-                                                        onClick={() => toggleP5Dimension(dim.idText)}
-                                                        className={cn(
-                                                            'px-3 py-1.5 rounded-full border text-xs font-medium transition-all',
-                                                            active
-                                                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                                                                : 'bg-background text-muted-foreground border-input hover:bg-muted'
-                                                        )}
-                                                    >
-                                                        {active ? '✓ ' : '+ '}
-                                                        {tr(dim.key)}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
+                        {/* Konfigurasi Kokurikuler P5 (Khusus Mode SAS) */}
+                        {examMode === 'SAS' && (
+                            <div className="p-4 sm:px-6 bg-emerald-50/40 dark:bg-emerald-950/20 border-b border-border/70 space-y-3.5">
+                                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                                    <Award className="w-4 h-4 text-emerald-600" />
+                                    <span>{tr('grades.p5MasterTitle')}</span>
                                 </div>
-                            )}
 
-                            {/* Toolbar Pengaturan & Aksi Massal */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                                <div className="flex flex-wrap items-center gap-2.5">
-                                    <div className="flex items-center gap-2 bg-muted/40 px-3 py-1.5 rounded-xl border border-border/80 text-xs">
-                                        <IdCard className="w-3.5 h-3.5 text-primary shrink-0" />
-                                        <span className="font-semibold text-muted-foreground">
-                                            {activeLang === 'en'
-                                                ? 'Teacher ID:'
-                                                : 'Identitas:'}
-                                        </span>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+                                    <div>
+                                        <label className="block font-semibold mb-1 text-foreground">
+                                            {tr('grades.p5ThemeLabel')}
+                                        </label>
                                         <select
-                                            value={teacherIdLabelType}
-                                            onChange={(e) =>
-                                                handleTeacherIdLabelTypeChange(
-                                                    e.target.value as SignerDropdownOption
-                                                )
-                                            }
-                                            className="px-2 py-1 text-xs rounded-md border border-input bg-background font-semibold focus:outline-none"
+                                            value={p5Theme}
+                                            onChange={(e) => setP5Theme(e.target.value)}
+                                            className="w-full h-9 px-3 rounded-lg border border-input bg-background font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
                                         >
-                                            <option value="AUTO">
-                                                {activeLang === 'en'
-                                                    ? 'Automatic (School Profile)'
-                                                    : 'Otomatis (Profil Sekolah)'}
-                                            </option>
-                                            <option value="NIP">
-                                                {activeLang === 'en'
-                                                    ? 'Public School (NIP)'
-                                                    : 'Sekolah Negeri (NIP)'}
-                                            </option>
-                                            <option value="NUPTK">
-                                                {activeLang === 'en'
-                                                    ? 'Private School (NUPTK)'
-                                                    : 'Sekolah Swasta (NUPTK)'}
-                                            </option>
-                                            <option value="NIY">
-                                                {activeLang === 'en'
-                                                    ? 'Foundation ID (NIY)'
-                                                    : 'Yayasan / Swasta (NIY)'}
-                                            </option>
-                                            <option value="NBM">Muhammadiyah (NBM)</option>
-                                            <option value="NONE">
-                                                {activeLang === 'en'
-                                                    ? 'Hide ID Number'
-                                                    : 'Sembunyikan Nomor'}
-                                            </option>
+                                            {P5_THEMES.map((theme) => (
+                                                <option key={theme.id} value={theme.idLabel}>
+                                                    {activeLang === 'en'
+                                                        ? theme.enLabel
+                                                        : theme.idLabel}
+                                                </option>
+                                            ))}
                                         </select>
                                     </div>
 
-                                    <div className="flex items-center gap-2 bg-muted/40 px-3 py-1.5 rounded-xl border border-border/80 text-xs">
-                                        <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
-                                        <span className="font-semibold text-muted-foreground">
-                                            {activeLang === 'en'
-                                                ? 'Report Date:'
-                                                : 'Tanggal Rapor:'}
-                                        </span>
+                                    <div>
+                                        <label className="block font-semibold mb-1 text-foreground">
+                                            {tr('grades.p5ActivityLabel')}{' '}
+                                            <span className="text-muted-foreground font-normal">
+                                                {tr('grades.p5Optional')}
+                                            </span>
+                                        </label>
                                         <input
-                                            type="date"
-                                            value={classReportDate}
-                                            onChange={(e) =>
-                                                handleClassReportDateChange(e.target.value)
-                                            }
-                                            className="px-2 py-1 text-xs rounded-md border border-input bg-background font-semibold focus:outline-none"
+                                            type="text"
+                                            value={p5ActivityTitle}
+                                            onChange={(e) => setP5ActivityTitle(e.target.value)}
+                                            placeholder={tr('grades.p5ActivityPlaceholder')}
+                                            className="w-full h-9 px-3 rounded-lg border border-input bg-background focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
                                         />
                                     </div>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => handleGenerateAllClassNotes(true)}
-                                        disabled={gradeRows.length === 0}
-                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-300/80 bg-amber-50/70 text-amber-800 text-xs font-semibold hover:bg-amber-100 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300 disabled:opacity-50 transition-colors"
-                                    >
-                                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                                        {tr('grades.btnAutoAllNotes')}
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={handleSyncDailyAttendance}
-                                        disabled={isSyncingAttendance || !selectedClassId}
-                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-input bg-card text-xs font-semibold hover:bg-muted disabled:opacity-50 transition-colors"
-                                    >
-                                        {isSyncingAttendance ? (
-                                            <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
-                                        ) : (
-                                            <RefreshCw className="w-3.5 h-3.5 text-sky-500" />
-                                        )}
-                                        {tr('grades.btnSyncAttendance')}
-                                    </button>
                                 </div>
 
-                                <div className="flex flex-wrap items-center gap-2">
-                                    {examMode === 'SAS' && (
-                                        <select
-                                            defaultValue=""
-                                            onChange={(e) => {
-                                                if (!e.target.value) return;
-                                                handleBulkPromotionStatus(
-                                                    e.target.value as PromotionStatus
-                                                );
-                                                e.target.value = '';
-                                            }}
-                                            className="px-3 py-2 rounded-xl border border-input bg-background text-xs font-semibold focus:outline-none"
-                                        >
-                                            <option value="" disabled>
-                                                {tr('grades.bulkPromotionPlaceholder')}
-                                            </option>
-                                            <option value="NAIK_KELAS">
-                                                {tr('grades.promoAllNaik')}
-                                            </option>
-                                            <option value="LULUS">
-                                                {tr('grades.promoAllLulus')}
-                                            </option>
-                                            <option value="PROSES">
-                                                {tr('grades.promoAllProses')}
-                                            </option>
-                                        </select>
-                                    )}
+                                <div className="text-xs space-y-1.5">
+                                    <label className="block font-semibold text-foreground">
+                                        {tr('grades.p5DimensionsLabel')}
+                                    </label>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {P5_DIMENSION_KEYS.map((dim) => {
+                                            const active = p5Dimensions.includes(dim.idText);
+                                            return (
+                                                <button
+                                                    key={dim.id}
+                                                    type="button"
+                                                    onClick={() => toggleP5Dimension(dim.idText)}
+                                                    className={cn(
+                                                        'px-3 py-1 rounded-lg border text-xs font-medium transition-all cursor-pointer',
+                                                        active
+                                                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                                            : 'bg-background text-muted-foreground border-input hover:bg-muted'
+                                                    )}
+                                                >
+                                                    {active ? '✓ ' : '+ '}
+                                                    {tr(dim.key)}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            handlePublishAllClassReports(examMode, true)
+                        {/* Control Bar Parameter Dokumen & Otomasi Massal */}
+                        <div className="px-4 py-3 sm:px-6 bg-muted/25 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-input bg-background">
+                                    <IdCard className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span className="font-semibold text-muted-foreground">
+                                        {activeLang === 'en' ? 'ID Label:' : 'Identitas:'}
+                                    </span>
+                                    <select
+                                        value={teacherIdLabelType}
+                                        onChange={(e) =>
+                                            handleTeacherIdLabelTypeChange(
+                                                e.target.value as SignerDropdownOption
+                                            )
                                         }
-                                        disabled={isPublishingBatch || gradeRows.length === 0}
-                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300 disabled:opacity-50 transition-colors"
+                                        className="text-xs bg-transparent font-semibold text-foreground focus:outline-none"
                                     >
-                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        <option value="AUTO">
+                                            {activeLang === 'en'
+                                                ? 'Automatic (School Profile)'
+                                                : 'Otomatis (Profil Sekolah)'}
+                                        </option>
+                                        <option value="NIP">
+                                            {activeLang === 'en'
+                                                ? 'Public School (NIP)'
+                                                : 'Sekolah Negeri (NIP)'}
+                                        </option>
+                                        <option value="NUPTK">
+                                            {activeLang === 'en'
+                                                ? 'Private School (NUPTK)'
+                                                : 'Sekolah Swasta (NUPTK)'}
+                                        </option>
+                                        <option value="NIY">
+                                            {activeLang === 'en'
+                                                ? 'Foundation ID (NIY)'
+                                                : 'Yayasan / Swasta (NIY)'}
+                                        </option>
+                                        <option value="NBM">Muhammadiyah (NBM)</option>
+                                        <option value="NONE">
+                                            {activeLang === 'en'
+                                                ? 'Hide ID Number'
+                                                : 'Sembunyikan Nomor'}
+                                        </option>
+                                    </select>
+                                </div>
+
+                                <div className="inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border border-input bg-background">
+                                    <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span className="font-semibold text-muted-foreground">
+                                        {activeLang === 'en'
+                                            ? 'Report Date:'
+                                            : 'Tanggal Rapor:'}
+                                    </span>
+                                    <input
+                                        type="date"
+                                        value={classReportDate}
+                                        onChange={(e) =>
+                                            handleClassReportDateChange(e.target.value)
+                                        }
+                                        className="text-xs bg-transparent font-semibold text-foreground focus:outline-none"
+                                    />
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => handleGenerateAllClassNotes(true)}
+                                    disabled={gradeRows.length === 0}
+                                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-amber-300/80 bg-amber-50/80 text-amber-800 text-xs font-semibold hover:bg-amber-100 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300 disabled:opacity-50 transition-colors"
+                                >
+                                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                                    <span>{tr('grades.btnAutoAllNotes')}</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={handleSyncDailyAttendance}
+                                    disabled={isSyncingAttendance || !selectedClassId}
+                                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-input bg-background text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 transition-colors"
+                                >
+                                    {isSyncingAttendance ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                                    ) : (
+                                        <RefreshCw className="w-3.5 h-3.5 text-sky-600" />
+                                    )}
+                                    <span>{tr('grades.btnSyncAttendance')}</span>
+                                </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                {examMode === 'SAS' && (
+                                    <select
+                                        defaultValue=""
+                                        onChange={(e) => {
+                                            if (!e.target.value) return;
+                                            handleBulkPromotionStatus(
+                                                e.target.value as PromotionStatus
+                                            );
+                                            e.target.value = '';
+                                        }}
+                                        className="h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-semibold focus:outline-none"
+                                    >
+                                        <option value="" disabled>
+                                            {tr('grades.bulkPromotionPlaceholder')}
+                                        </option>
+                                        <option value="NAIK_KELAS">
+                                            {tr('grades.promoAllNaik')}
+                                        </option>
+                                        <option value="LULUS">
+                                            {tr('grades.promoAllLulus')}
+                                        </option>
+                                        <option value="PROSES">
+                                            {tr('grades.promoAllProses')}
+                                        </option>
+                                    </select>
+                                )}
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        handlePublishAllClassReports(examMode, true)
+                                    }
+                                    disabled={isPublishingBatch || gradeRows.length === 0}
+                                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-emerald-300/80 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300 disabled:opacity-50 transition-colors"
+                                >
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span>
                                         {activeLang === 'en'
                                             ? `Publish All (${gradeRows.length})`
                                             : `Publikasikan Semua (${gradeRows.length})`}
-                                    </button>
-                                </div>
+                                    </span>
+                                </button>
                             </div>
-                        </CardContent>
-                    </Card>
+                        </div>
+                    </section>
 
-                    <Card className="border border-border/80 shadow-2xs overflow-hidden">
-                        <CardHeader className="py-3.5 px-5 border-b border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card">
+                    {/* Tabel Catatan Wali Kelas & Cetak PDF */}
+                    <section className="rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden">
+                        <div className="py-3 px-4 sm:px-6 border-b border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div className="text-xs font-medium text-muted-foreground">
                                 {tr('grades.showingCount', {
                                     shown: filteredNoteRows.length,
@@ -3282,117 +3358,115 @@ export default function GradesAndReportPage() {
                                     value={noteSearchQuery}
                                     onChange={(e) => setNoteSearchQuery(e.target.value)}
                                     placeholder={tr('grades.searchStudentPlaceholder')}
-                                    className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-input bg-background w-full sm:w-60 focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary"
+                                    className="h-8 pl-8 pr-3 text-xs rounded-lg border border-input bg-background w-full sm:w-60 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
                                 />
                             </div>
-                        </CardHeader>
+                        </div>
 
-                        <CardContent className="p-0">
-                            {filteredNoteRows.length === 0 ? (
-                                <div className="p-12 text-center text-sm text-muted-foreground">
-                                    {tr('grades.noFilteredStudents')}
-                                </div>
-                            ) : (
-                                <div className="overflow-x-auto max-h-[70vh]">
-                                    <table className="w-full text-xs text-left border-collapse">
-                                        <thead className="sticky top-0 z-20 bg-muted/95 backdrop-blur-xs text-muted-foreground uppercase border-b border-border">
-                                            <tr>
-                                                <th className="sticky left-0 z-30 bg-muted/95 px-3 py-3.5 w-10 text-center border-r border-border/50">
-                                                    {tr('grades.colNo')}
+                        {filteredNoteRows.length === 0 ? (
+                            <div className="p-12 text-center text-sm text-muted-foreground">
+                                {tr('grades.noFilteredStudents')}
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto max-h-[68vh]">
+                                <table className="w-full text-xs text-left border-collapse">
+                                    <thead className="sticky top-0 z-20 bg-muted/95 backdrop-blur-xs text-muted-foreground uppercase border-b border-border">
+                                        <tr>
+                                            <th className="sticky left-0 z-30 bg-muted/95 px-2.5 py-3 w-10 text-center border-r border-border/50">
+                                                {tr('grades.colNo')}
+                                            </th>
+                                            <th className="sticky left-10 z-30 bg-muted/95 px-3 py-3 min-w-46 border-r border-border/70 shadow-[2px_0_8px_-3px_rgba(15,23,42,0.08)]">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleToggleNameSort}
+                                                    title={
+                                                        nameSortOrder === 'asc'
+                                                            ? 'Urut Abjad A-Z (Klik untuk Z-A)'
+                                                            : 'Urut Abjad Z-A (Klik untuk A-Z)'
+                                                    }
+                                                    className="inline-flex items-center gap-1.5 uppercase font-semibold hover:text-foreground transition-colors cursor-pointer select-none"
+                                                >
+                                                    <span>{tr('grades.colStudentName')}</span>
+                                                    {nameSortOrder === 'asc' ? (
+                                                        <ArrowUp className="w-3.5 h-3.5 text-emerald-600" />
+                                                    ) : (
+                                                        <ArrowDown className="w-3.5 h-3.5 text-emerald-600" />
+                                                    )}
+                                                </button>
+                                            </th>
+                                            <th className="px-2.5 py-3 w-40 text-center">
+                                                {tr('grades.colAttendance')}
+                                            </th>
+                                            {examMode === 'SAS' && (
+                                                <th className="px-3 py-3 min-w-52">
+                                                    {tr('grades.colP5Achievement')}
                                                 </th>
-                                                <th className="sticky left-10 z-30 bg-muted/95 px-3 py-3.5 min-w-46 border-r border-border/70 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)]">
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleToggleNameSort}
-                                                        title={
-                                                            nameSortOrder === 'asc'
-                                                                ? 'Urut Abjad A-Z (Klik untuk Z-A)'
-                                                                : 'Urut Abjad Z-A (Klik untuk A-Z)'
-                                                        }
-                                                        className="inline-flex items-center gap-1.5 uppercase font-semibold hover:text-foreground transition-colors cursor-pointer select-none"
-                                                    >
-                                                        <span>{tr('grades.colStudentName')}</span>
-                                                        {nameSortOrder === 'asc' ? (
-                                                            <ArrowUp className="w-3.5 h-3.5 text-primary" />
-                                                        ) : (
-                                                            <ArrowDown className="w-3.5 h-3.5 text-primary" />
-                                                        )}
-                                                    </button>
-                                                </th>
-                                                <th className="px-2.5 py-3.5 w-40 text-center">
-                                                    {tr('grades.colAttendance')}
-                                                </th>
-                                                {examMode === 'SAS' && (
-                                                    <th className="px-3 py-3.5 min-w-52">
-                                                        {tr('grades.colP5Achievement')}
-                                                    </th>
-                                                )}
-                                                <th className="px-3 py-3.5 min-w-68">
-                                                    {activeLang === 'en'
-                                                        ? 'Homeroom Teacher Notes'
-                                                        : 'Catatan Wali Kelas'}
-                                                </th>
-                                                <th className="px-3 py-3.5 min-w-44">
-                                                    {tr('grades.colEkskulStatus')}
-                                                </th>
-                                                <th className="px-3 py-3.5 w-28 text-center">
-                                                    {tr('grades.colPublish')}
-                                                </th>
-                                                <th className="px-3 py-3.5 w-24 text-right">
-                                                    {tr('grades.colAction')}
-                                                </th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {filteredNoteRows.map((row, idx) => {
-                                                const note =
-                                                    notesMap.get(row.student.id) ??
-                                                    createDefaultNoteRecord({
-                                                        schoolId: resolvedSchoolId,
-                                                        academicYearId: selectedYearId,
-                                                        semesterId: selectedSemesterId,
-                                                        classId: selectedClassId,
-                                                        studentId: row.student.id,
-                                                        reportDate: classReportDate,
-                                                    });
+                                            )}
+                                            <th className="px-3 py-3 min-w-68">
+                                                {activeLang === 'en'
+                                                    ? 'Homeroom Teacher Notes'
+                                                    : 'Catatan Wali Kelas'}
+                                            </th>
+                                            <th className="px-3 py-3 min-w-44">
+                                                {tr('grades.colEkskulStatus')}
+                                            </th>
+                                            <th className="px-3 py-3 w-28 text-center">
+                                                {tr('grades.colPublish')}
+                                            </th>
+                                            <th className="px-3 py-3 w-24 text-right">
+                                                {tr('grades.colAction')}
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {filteredNoteRows.map((row, idx) => {
+                                            const note =
+                                                notesMap.get(row.student.id) ??
+                                                createDefaultNoteRecord({
+                                                    schoolId: resolvedSchoolId,
+                                                    academicYearId: selectedYearId,
+                                                    semesterId: selectedSemesterId,
+                                                    classId: selectedClassId,
+                                                    studentId: row.student.id,
+                                                    reportDate: classReportDate,
+                                                });
 
-                                                return (
-                                                    <StudentNoteTableRow
-                                                        key={row.student.id}
-                                                        row={row}
-                                                        index={idx}
-                                                        note={note}
-                                                        examMode={examMode}
-                                                        p5Code={p5LevelByStudent[row.student.id] ?? 'BSH'}
-                                                        isPrintingThis={
-                                                            printingStudentId === row.student.id
-                                                        }
-                                                        p5LevelOptions={p5LevelOptions}
-                                                        labels={{
-                                                            ...staticNoteRowLabels,
-                                                            ekskulBtnText: tr(
-                                                                'grades.ekskulAndNarrativeBtn',
-                                                                {
-                                                                    count: note.extracurriculars.length,
-                                                                }
-                                                            ),
-                                                        }}
-                                                        onUpdateNote={updateStudentNoteState}
-                                                        onP5LevelChange={handleStudentP5LevelChange}
-                                                        onGenerateSingle={
-                                                            handleGenerateSingleStudentNotes
-                                                        }
-                                                        onOpenDetail={setDetailStudentRow}
-                                                        onPrintSingle={handlePrintSingleStudentPdf}
-                                                    />
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
+                                            return (
+                                                <StudentNoteTableRow
+                                                    key={row.student.id}
+                                                    row={row}
+                                                    index={idx}
+                                                    note={note}
+                                                    examMode={examMode}
+                                                    p5Code={p5LevelByStudent[row.student.id] ?? 'BSH'}
+                                                    isPrintingThis={
+                                                        printingStudentId === row.student.id
+                                                    }
+                                                    p5LevelOptions={p5LevelOptions}
+                                                    labels={{
+                                                        ...staticNoteRowLabels,
+                                                        ekskulBtnText: tr(
+                                                            'grades.ekskulAndNarrativeBtn',
+                                                            {
+                                                                count: note.extracurriculars.length,
+                                                            }
+                                                        ),
+                                                    }}
+                                                    onUpdateNote={updateStudentNoteState}
+                                                    onP5LevelChange={handleStudentP5LevelChange}
+                                                    onGenerateSingle={
+                                                        handleGenerateSingleStudentNotes
+                                                    }
+                                                    onOpenDetail={setDetailStudentRow}
+                                                    onPrintSingle={handlePrintSingleStudentPdf}
+                                                />
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </section>
                 </div>
             )}
 
@@ -3401,7 +3475,7 @@ export default function GradesAndReportPage() {
             {/* ==================================================================== */}
             {detailStudentRow && (
                 <div
-                    className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+                    className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
                     onClick={() => setDetailStudentRow(null)}
                 >
                     <div
@@ -3423,7 +3497,7 @@ export default function GradesAndReportPage() {
                                 <>
                                     <div className="px-6 py-4 border-b border-border flex items-center justify-between sticky top-0 bg-card/95 backdrop-blur-xs z-10">
                                         <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
+                                            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 font-bold text-sm flex items-center justify-center shrink-0">
                                                 {getStudentInitials(
                                                     detailStudentRow.student.fullName
                                                 )}
@@ -3441,7 +3515,7 @@ export default function GradesAndReportPage() {
                                         <button
                                             type="button"
                                             onClick={() => setDetailStudentRow(null)}
-                                            className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                                            className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                                         >
                                             <X className="w-4 h-4" />
                                         </button>
@@ -3463,10 +3537,10 @@ export default function GradesAndReportPage() {
                                                             ] ?? 'BSH'
                                                         )
                                                     }
-                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-300 font-semibold hover:bg-indigo-100 transition-colors"
+                                                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300 font-semibold hover:bg-emerald-100 transition-colors"
                                                 >
-                                                    <Sparkles className="w-3.5 h-3.5" />
-                                                    {tr('grades.btnRebuildP5')}
+                                                    <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                                                    <span>{tr('grades.btnRebuildP5')}</span>
                                                 </button>
                                             </div>
                                             <textarea
@@ -3482,14 +3556,14 @@ export default function GradesAndReportPage() {
                                                     )
                                                 }
                                                 placeholder={tr('grades.modalP5Placeholder')}
-                                                className="w-full p-3 rounded-xl border border-input bg-background text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary/25"
+                                                className="w-full p-3 rounded-xl border border-input bg-background text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
                                             />
                                         </div>
 
                                         <div className="space-y-3 pt-4 border-t border-border">
                                             <div className="flex items-center justify-between">
                                                 <span className="font-bold text-sm flex items-center gap-2 text-foreground">
-                                                    <BookOpen className="w-4 h-4 text-primary" />
+                                                    <BookOpen className="w-4 h-4 text-emerald-600" />
                                                     {tr('grades.modalEkskulTitle')}
                                                 </span>
                                                 <button
@@ -3510,10 +3584,10 @@ export default function GradesAndReportPage() {
                                                             })
                                                         )
                                                     }
-                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:opacity-95 transition-opacity"
+                                                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition-colors"
                                                 >
                                                     <Plus className="w-3.5 h-3.5" />
-                                                    {tr('grades.btnAddEkskul')}
+                                                    <span>{tr('grades.btnAddEkskul')}</span>
                                                 </button>
                                             </div>
 
@@ -3556,7 +3630,7 @@ export default function GradesAndReportPage() {
                                                                     placeholder={tr(
                                                                         'grades.ekskulNamePlaceholder'
                                                                     )}
-                                                                    className="sm:col-span-4 px-2.5 py-2 rounded-lg border border-input bg-background font-medium"
+                                                                    className="sm:col-span-4 h-8 px-2.5 rounded-lg border border-input bg-background font-medium"
                                                                 />
                                                                 <select
                                                                     value={ex.predicate}
@@ -3578,7 +3652,7 @@ export default function GradesAndReportPage() {
                                                                             }
                                                                         )
                                                                     }
-                                                                    className="sm:col-span-3 px-2.5 py-2 rounded-lg border border-input bg-background font-medium"
+                                                                    className="sm:col-span-3 h-8 px-2.5 rounded-lg border border-input bg-background font-medium"
                                                                 >
                                                                     <option value="Sangat Baik">
                                                                         {tr('grades.predSangatBaik')}
@@ -3614,7 +3688,7 @@ export default function GradesAndReportPage() {
                                                                     placeholder={tr(
                                                                         'grades.ekskulDescPlaceholder'
                                                                     )}
-                                                                    className="sm:col-span-4 px-2.5 py-2 rounded-lg border border-input bg-background"
+                                                                    className="sm:col-span-4 h-8 px-2.5 rounded-lg border border-input bg-background"
                                                                 />
                                                                 <button
                                                                     type="button"
@@ -3630,7 +3704,7 @@ export default function GradesAndReportPage() {
                                                                             })
                                                                         )
                                                                     }
-                                                                    className="sm:col-span-1 p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg justify-self-end sm:justify-self-center transition-colors"
+                                                                    className="sm:col-span-1 p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg justify-self-end sm:justify-self-center transition-colors"
                                                                 >
                                                                     <Trash2 className="w-4 h-4" />
                                                                 </button>
@@ -3642,11 +3716,11 @@ export default function GradesAndReportPage() {
                                         </div>
                                     </div>
 
-                                    <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-end">
+                                    <div className="px-6 py-3.5 border-t border-border bg-muted/30 flex items-center justify-end">
                                         <button
                                             type="button"
                                             onClick={() => setDetailStudentRow(null)}
-                                            className="px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 transition-opacity"
+                                            className="h-9 px-5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors"
                                         >
                                             {tr('grades.btnDone')}
                                         </button>
@@ -3665,7 +3739,7 @@ export default function GradesAndReportPage() {
                 <div className="space-y-4">
                     {/* Podium Top 3 Siswa */}
                     {!isLoadingRankings && topThreeRankings.length > 0 && (
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                             {topThreeRankings.map((topStudent) => {
                                 const isFirst = topStudent.rank === 1;
                                 const isSecond = topStudent.rank === 2;
@@ -3673,11 +3747,11 @@ export default function GradesAndReportPage() {
                                     <div
                                         key={topStudent.studentId}
                                         className={cn(
-                                            'rounded-2xl border p-5 flex items-center justify-between gap-4 shadow-2xs transition-all',
+                                            'rounded-2xl border p-4 sm:p-5 flex items-center justify-between gap-4 shadow-2xs transition-all',
                                             isFirst
-                                                ? 'bg-amber-50/60 border-amber-300/90 dark:bg-amber-950/25 dark:border-amber-800/80'
+                                                ? 'bg-amber-50/70 border-amber-300/90 dark:bg-amber-950/25 dark:border-amber-800/80'
                                                 : isSecond
-                                                    ? 'bg-slate-50/80 border-slate-300/80 dark:bg-slate-900/50 dark:border-slate-700'
+                                                    ? 'bg-slate-50/90 border-slate-300/80 dark:bg-slate-900/50 dark:border-slate-700'
                                                     : 'bg-orange-50/50 border-orange-200/80 dark:bg-orange-950/20 dark:border-orange-900/70'
                                         )}
                                     >
@@ -3685,11 +3759,11 @@ export default function GradesAndReportPage() {
                                             <div className="flex items-center gap-2">
                                                 <span
                                                     className={cn(
-                                                        'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold',
+                                                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold font-mono',
                                                         isFirst
                                                             ? 'bg-amber-500 text-white'
                                                             : isSecond
-                                                                ? 'bg-slate-600 text-white'
+                                                                ? 'bg-slate-700 text-white'
                                                                 : 'bg-orange-600 text-white'
                                                     )}
                                                 >
@@ -3697,10 +3771,10 @@ export default function GradesAndReportPage() {
                                                     #{topStudent.rank}
                                                 </span>
                                                 <span className="text-[11px] font-mono text-muted-foreground">
-                                                    NISN: {topStudent.nisn}
+                                                    NISN {topStudent.nisn}
                                                 </span>
                                             </div>
-                                            <h4 className="font-bold text-base text-foreground truncate">
+                                            <h4 className="font-bold text-sm sm:text-base text-foreground truncate">
                                                 {topStudent.fullName}
                                             </h4>
                                             <p className="text-xs text-muted-foreground">
@@ -3713,10 +3787,10 @@ export default function GradesAndReportPage() {
                                         </div>
 
                                         <div className="text-right shrink-0">
-                                            <div className="text-[11px] uppercase font-semibold text-muted-foreground">
+                                            <div className="text-[10px] uppercase tracking-wider font-bold text-muted-foreground">
                                                 {tr('grades.colAverage')}
                                             </div>
-                                            <div className="text-2xl font-extrabold font-mono tabular-nums text-primary">
+                                            <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                                                 {topStudent.averageScore.toFixed(2)}
                                             </div>
                                         </div>
@@ -3726,158 +3800,156 @@ export default function GradesAndReportPage() {
                         </div>
                     )}
 
-                    <Card className="border border-border/80 shadow-2xs overflow-hidden">
-                        <CardHeader className="border-b border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card">
+                    <section className="rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden">
+                        <div className="p-4 sm:px-6 sm:py-4 border-b border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
-                                <CardTitle className="text-lg font-bold">
+                                <h2 className="text-base sm:text-lg font-bold text-foreground">
                                     {activeLang === 'en'
                                         ? `Class Ranking (${examMode === 'SAS' ? 'End of Semester' : 'Mid-Semester'})`
                                         : `Peringkat Kelas (${examMode === 'SAS' ? 'Akhir Semester' : 'Tengah Semester'})`}
-                                </CardTitle>
-                                <CardDescription className="mt-0.5">
+                                </h2>
+                                <p className="text-xs text-muted-foreground mt-0.5">
                                     {tr('grades.rankingSubtitle')}
-                                </CardDescription>
+                                </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={loadRankings}
                                 disabled={isLoadingRankings}
-                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-input bg-background text-xs font-semibold hover:bg-muted transition-colors self-start sm:self-auto"
+                                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-input bg-background text-xs font-semibold text-foreground hover:bg-muted transition-colors self-start sm:self-auto"
                             >
                                 <RefreshCw
                                     className={cn(
-                                        'w-3.5 h-3.5 text-primary',
+                                        'w-3.5 h-3.5 text-emerald-600',
                                         isLoadingRankings && 'animate-spin'
                                     )}
                                 />
-                                {tr('grades.btnReload')}
+                                <span>{tr('grades.btnReload')}</span>
                             </button>
-                        </CardHeader>
+                        </div>
 
-                        <CardContent className="p-0">
-                            {isLoadingRankings ? (
-                                <div className="p-14 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-                                    <Loader2 className="w-7 h-7 animate-spin text-primary" />
-                                    <p className="text-sm font-medium">
-                                        {tr('grades.loadingRanking')}
-                                    </p>
-                                </div>
-                            ) : displayedRankings.length === 0 ? (
-                                <div className="p-14 text-center text-sm text-muted-foreground">
-                                    {tr('grades.emptyRanking')}
-                                </div>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-sm text-left border-collapse">
-                                        <thead className="bg-muted/70 text-xs uppercase text-muted-foreground border-b border-border">
-                                            <tr>
-                                                <th className="px-6 py-3.5 w-24 text-center">
-                                                    {tr('grades.colRank')}
-                                                </th>
-                                                <th className="px-6 py-3.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleToggleRankingNameSort}
-                                                        title={
-                                                            rankingNameSort === null
-                                                                ? 'Klik untuk urut abjad A-Z'
-                                                                : rankingNameSort === 'asc'
-                                                                    ? 'Urut A-Z (Klik untuk Z-A)'
-                                                                    : 'Urut Z-A (Klik untuk kembali ke Peringkat)'
-                                                        }
-                                                        className="inline-flex items-center gap-1.5 uppercase font-semibold hover:text-foreground transition-colors cursor-pointer select-none"
-                                                    >
-                                                        <span>{tr('grades.colStudentName')}</span>
-                                                        {rankingNameSort === 'asc' ? (
-                                                            <ArrowUp className="w-3.5 h-3.5 text-primary" />
-                                                        ) : rankingNameSort === 'desc' ? (
-                                                            <ArrowDown className="w-3.5 h-3.5 text-primary" />
+                        {isLoadingRankings ? (
+                            <div className="p-14 flex flex-col items-center justify-center gap-3 text-muted-foreground">
+                                <Loader2 className="w-7 h-7 animate-spin text-emerald-600" />
+                                <p className="text-sm font-medium">
+                                    {tr('grades.loadingRanking')}
+                                </p>
+                            </div>
+                        ) : displayedRankings.length === 0 ? (
+                            <div className="p-14 text-center text-sm text-muted-foreground">
+                                {tr('grades.emptyRanking')}
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm text-left border-collapse">
+                                    <thead className="bg-muted/70 text-xs uppercase text-muted-foreground border-b border-border">
+                                        <tr>
+                                            <th className="px-6 py-3 w-24 text-center">
+                                                {tr('grades.colRank')}
+                                            </th>
+                                            <th className="px-6 py-3">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleToggleRankingNameSort}
+                                                    title={
+                                                        rankingNameSort === null
+                                                            ? 'Klik untuk urut abjad A-Z'
+                                                            : rankingNameSort === 'asc'
+                                                                ? 'Urut A-Z (Klik untuk Z-A)'
+                                                                : 'Urut Z-A (Klik untuk kembali ke Peringkat)'
+                                                    }
+                                                    className="inline-flex items-center gap-1.5 uppercase font-semibold hover:text-foreground transition-colors cursor-pointer select-none"
+                                                >
+                                                    <span>{tr('grades.colStudentName')}</span>
+                                                    {rankingNameSort === 'asc' ? (
+                                                        <ArrowUp className="w-3.5 h-3.5 text-emerald-600" />
+                                                    ) : rankingNameSort === 'desc' ? (
+                                                        <ArrowDown className="w-3.5 h-3.5 text-emerald-600" />
+                                                    ) : (
+                                                        <ArrowUpDown className="w-3.5 h-3.5 opacity-60" />
+                                                    )}
+                                                </button>
+                                            </th>
+                                            <th className="px-6 py-3 text-center">
+                                                {tr('grades.colGradedSubjects')}
+                                            </th>
+                                            <th className="px-6 py-3 text-right">
+                                                {tr('grades.colTotalScore')}
+                                            </th>
+                                            <th className="px-6 py-3 text-right min-w-44">
+                                                {tr('grades.colAverage')}
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {displayedRankings.map((r) => {
+                                            const clampedPct = Math.max(
+                                                0,
+                                                Math.min(100, r.averageScore)
+                                            );
+                                            return (
+                                                <tr
+                                                    key={r.studentId}
+                                                    className="border-b border-border/60 last:border-0 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/15 transition-colors"
+                                                >
+                                                    <td className="px-6 py-3 text-center">
+                                                        {r.rank !== null ? (
+                                                            <span
+                                                                className={cn(
+                                                                    'inline-flex items-center justify-center w-8 h-8 rounded-lg font-bold text-xs font-mono tabular-nums',
+                                                                    r.rank === 1
+                                                                        ? 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700'
+                                                                        : r.rank === 2
+                                                                            ? 'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200'
+                                                                            : r.rank === 3
+                                                                                ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/70 dark:text-orange-300'
+                                                                                : 'bg-muted text-foreground'
+                                                                )}
+                                                            >
+                                                                #{r.rank}
+                                                            </span>
                                                         ) : (
-                                                            <ArrowUpDown className="w-3.5 h-3.5 opacity-60" />
+                                                            '-'
                                                         )}
-                                                    </button>
-                                                </th>
-                                                <th className="px-6 py-3.5 text-center">
-                                                    {tr('grades.colGradedSubjects')}
-                                                </th>
-                                                <th className="px-6 py-3.5 text-right">
-                                                    {tr('grades.colTotalScore')}
-                                                </th>
-                                                <th className="px-6 py-3.5 text-right min-w-44">
-                                                    {tr('grades.colAverage')}
-                                                </th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {displayedRankings.map((r) => {
-                                                const clampedPct = Math.max(
-                                                    0,
-                                                    Math.min(100, r.averageScore)
-                                                );
-                                                return (
-                                                    <tr
-                                                        key={r.studentId}
-                                                        className="border-b border-border/70 last:border-0 hover:bg-muted/30 transition-colors"
-                                                    >
-                                                        <td className="px-6 py-3.5 text-center">
-                                                            {r.rank !== null ? (
-                                                                <span
-                                                                    className={cn(
-                                                                        'inline-flex items-center justify-center w-8 h-8 rounded-full font-bold text-xs font-mono tabular-nums',
-                                                                        r.rank === 1
-                                                                            ? 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700'
-                                                                            : r.rank === 2
-                                                                                ? 'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200'
-                                                                                : r.rank === 3
-                                                                                    ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/70 dark:text-orange-300'
-                                                                                    : 'bg-muted text-foreground'
-                                                                    )}
-                                                                >
-                                                                    #{r.rank}
-                                                                </span>
-                                                            ) : (
-                                                                '-'
-                                                            )}
-                                                        </td>
-                                                        <td className="px-6 py-3.5">
-                                                            <div className="font-semibold text-foreground">
-                                                                {r.fullName}
+                                                    </td>
+                                                    <td className="px-6 py-3">
+                                                        <div className="font-semibold text-foreground">
+                                                            {r.fullName}
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground font-mono tabular-nums">
+                                                            NISN {r.nisn}
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-6 py-3 text-center font-mono tabular-nums">
+                                                        {r.gradedSubjects}{' '}
+                                                        {tr('grades.subjectsUnit')}
+                                                    </td>
+                                                    <td className="px-6 py-3 text-right font-mono tabular-nums text-muted-foreground">
+                                                        {r.totalScore.toFixed(2)}
+                                                    </td>
+                                                    <td className="px-6 py-3 text-right">
+                                                        <div className="inline-flex flex-col items-end gap-1">
+                                                            <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+                                                                {r.averageScore.toFixed(2)}
+                                                            </span>
+                                                            <div className="w-24 h-1.5 rounded-full bg-muted overflow-hidden">
+                                                                <div
+                                                                    className="h-full rounded-full bg-emerald-600 transition-all"
+                                                                    style={{
+                                                                        width: `${clampedPct}%`,
+                                                                    }}
+                                                                />
                                                             </div>
-                                                            <div className="text-xs text-muted-foreground font-mono tabular-nums">
-                                                                NISN: {r.nisn}
-                                                            </div>
-                                                        </td>
-                                                        <td className="px-6 py-3.5 text-center font-mono tabular-nums">
-                                                            {r.gradedSubjects}{' '}
-                                                            {tr('grades.subjectsUnit')}
-                                                        </td>
-                                                        <td className="px-6 py-3.5 text-right font-mono tabular-nums text-muted-foreground">
-                                                            {r.totalScore.toFixed(2)}
-                                                        </td>
-                                                        <td className="px-6 py-3.5 text-right">
-                                                            <div className="inline-flex flex-col items-end gap-1">
-                                                                <span className="font-bold text-primary font-mono tabular-nums">
-                                                                    {r.averageScore.toFixed(2)}
-                                                                </span>
-                                                                <div className="w-24 h-1.5 rounded-full bg-muted overflow-hidden">
-                                                                    <div
-                                                                        className="h-full rounded-full bg-primary transition-all"
-                                                                        style={{
-                                                                            width: `${clampedPct}%`,
-                                                                        }}
-                                                                    />
-                                                                </div>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </section>
                 </div>
             )}
         </div>
