@@ -1,5 +1,9 @@
 // src/modules/grades/services/grade.service.ts
 import { supabase } from '@/services/supabase.client';
+import {
+  resolveSignerIdDisplayMode,
+  type SignerIdDisplayMode,
+} from '@/lib/reportFormatters';
 import type {
   ClassRankingRow,
   ReportExamMode,
@@ -19,6 +23,103 @@ export interface GradeSheetRow {
   student: StudentBasicProfile;
   grade: StudentGradeRecord;
   isManualFinalScore?: boolean;
+}
+
+export interface ReportSignersResolved {
+  principalName: string | null;
+  principalNip: string | null;
+  principalNuptk: string | null;
+  homeroomName: string | null;
+  homeroomNip: string | null;
+  homeroomNuptk: string | null;
+  signerIdMode: SignerIdDisplayMode;
+}
+
+function parseSchoolSettings(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  return {};
+}
+
+function hydrateSchoolReportProfile(
+  rawSchool: Record<string, unknown>,
+  rpcSigners?: ReportSignersResolved | null
+): SchoolReportProfile {
+  const settings = parseSchoolSettings(rawSchool.settings);
+  const settingsPrincipalNuptk =
+    typeof settings.principalNuptk === 'string' &&
+    settings.principalNuptk.trim() !== ''
+      ? settings.principalNuptk.trim()
+      : null;
+
+  const resolvedMode = rpcSigners?.signerIdMode
+    ? rpcSigners.signerIdMode
+    : resolveSignerIdDisplayMode(settings.reportSignerIdMode);
+
+  return {
+    id: String(rawSchool.id),
+    name: String(rawSchool.name ?? ''),
+    npsn: String(rawSchool.npsn ?? '-'),
+    level: String(rawSchool.level ?? ''),
+    address: String(rawSchool.address ?? ''),
+    city: String(rawSchool.city ?? ''),
+    province: String(rawSchool.province ?? ''),
+    postalCode: rawSchool.postalCode ? String(rawSchool.postalCode) : null,
+    phone: rawSchool.phone ? String(rawSchool.phone) : null,
+    email: rawSchool.email ? String(rawSchool.email) : null,
+    logoUrl: rawSchool.logoUrl ? String(rawSchool.logoUrl) : null,
+    principalName:
+      rpcSigners?.principalName ??
+      (rawSchool.principalName ? String(rawSchool.principalName) : null),
+    principalNip:
+      rpcSigners?.principalNip ??
+      (rawSchool.principalNip ? String(rawSchool.principalNip) : null),
+    principalNuptk: rpcSigners?.principalNuptk ?? settingsPrincipalNuptk,
+    principalSignatureUrl: rawSchool.principalSignatureUrl
+      ? String(rawSchool.principalSignatureUrl)
+      : null,
+    schoolStampUrl: rawSchool.schoolStampUrl
+      ? String(rawSchool.schoolStampUrl)
+      : null,
+    reportSignerIdMode: resolvedMode,
+  };
+}
+
+/**
+ * Mengambil identitas penandatangan raport (Kepala Sekolah & Wali Kelas beserta NIP/NUPTK)
+ * dari RPC `get_report_signers` dengan fallback aman jika RPC belum tersedia.
+ */
+async function fetchReportSignersSafe(
+  schoolId: string,
+  classId?: string | null
+): Promise<ReportSignersResolved | null> {
+  try {
+    const { data, error } = await supabase.rpc('get_report_signers', {
+      p_school_id: schoolId,
+      p_class_id: classId ?? null,
+    });
+
+    if (error || !data) return null;
+
+    const row = Array.isArray(data)
+      ? (data[0] as Record<string, unknown> | undefined)
+      : (data as Record<string, unknown>);
+
+    if (!row) return null;
+
+    return {
+      principalName: row.principal_name ? String(row.principal_name) : null,
+      principalNip: row.principal_nip ? String(row.principal_nip) : null,
+      principalNuptk: row.principal_nuptk ? String(row.principal_nuptk) : null,
+      homeroomName: row.homeroom_name ? String(row.homeroom_name) : null,
+      homeroomNip: row.homeroom_nip ? String(row.homeroom_nip) : null,
+      homeroomNuptk: row.homeroom_nuptk ? String(row.homeroom_nuptk) : null,
+      signerIdMode: resolveSignerIdDisplayMode(row.signer_id_mode),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -318,7 +419,7 @@ export const gradeService = {
     };
   },
 
-  /**
+/**
    * 3. Mengambil seluruh catatan wali kelas & status publikasi raport satu kelas.
    */
   async getClassReportNotes(params: {
@@ -484,10 +585,15 @@ export const gradeService = {
       await this.saveStudentReportNote(updated, params.updatedBy);
     }
 
+    const reportLabel =
+      params.mode === 'SAS'
+        ? 'Laporan Hasil Belajar'
+        : 'Laporan Tengah Semester';
+
     return {
       success: true,
       data: null,
-      message: `Raport ${params.mode} untuk ${params.studentIds.length} siswa berhasil ${
+      message: `${reportLabel} untuk ${params.studentIds.length} siswa berhasil ${
         params.isPublished ? 'dipublikasikan' : 'disembunyikan'
       }.`,
     };
@@ -702,45 +808,49 @@ export const gradeService = {
     schoolId: string;
     semesterId: string;
     studentId: string;
+    classId?: string;
   }): Promise<
     ServiceResponse<{
       school: SchoolReportProfile;
       subjects: SubjectOption[];
       grades: StudentGradeRecord[];
       achievements: StudentAchievementItem[];
+      signers: ReportSignersResolved | null;
     }>
   > {
-    const [schoolRes, subjectsRes, gradesRes, achRes] = await Promise.all([
-      supabase
-        .from('schools')
-        .select(
-          'id, name, npsn, level, address, city, province, postalCode, phone, email, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl'
-        )
-        .eq('id', params.schoolId)
-        .single(),
-      supabase
-        .from('subjects')
-        .select('id, code, name, category, sortOrder')
-        .eq('schoolId', params.schoolId)
-        .eq('isActive', true)
-        .order('sortOrder', { ascending: true })
-        .order('name', { ascending: true }),
-      supabase
-        .from('student_grades')
-        .select('*')
-        .eq('schoolId', params.schoolId)
-        .eq('semesterId', params.semesterId)
-        .eq('studentId', params.studentId),
-      supabase
-        .from('student_achievements')
-        .select(
-          'id, title, category, level, rank, year, organizer, showOnReport'
-        )
-        .eq('schoolId', params.schoolId)
-        .eq('studentId', params.studentId)
-        .eq('showOnReport', true)
-        .order('year', { ascending: false }),
-    ]);
+    const [schoolRes, subjectsRes, gradesRes, achRes, rpcSigners] =
+      await Promise.all([
+        supabase
+          .from('schools')
+          .select(
+            'id, name, npsn, level, address, city, province, postalCode, phone, email, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
+          )
+          .eq('id', params.schoolId)
+          .single(),
+        supabase
+          .from('subjects')
+          .select('id, code, name, category, sortOrder')
+          .eq('schoolId', params.schoolId)
+          .eq('isActive', true)
+          .order('sortOrder', { ascending: true })
+          .order('name', { ascending: true }),
+        supabase
+          .from('student_grades')
+          .select('*')
+          .eq('schoolId', params.schoolId)
+          .eq('semesterId', params.semesterId)
+          .eq('studentId', params.studentId),
+        supabase
+          .from('student_achievements')
+          .select(
+            'id, title, category, level, rank, year, organizer, showOnReport'
+          )
+          .eq('schoolId', params.schoolId)
+          .eq('studentId', params.studentId)
+          .eq('showOnReport', true)
+          .order('year', { ascending: false }),
+        fetchReportSignersSafe(params.schoolId, params.classId),
+      ]);
 
     if (schoolRes.error || !schoolRes.data) {
       throw new Error('Data profil sekolah tidak ditemukan.');
@@ -789,13 +899,19 @@ export const gradeService = {
       })
     );
 
+    const hydratedSchool = hydrateSchoolReportProfile(
+      schoolRes.data as Record<string, unknown>,
+      rpcSigners
+    );
+
     return {
       success: true,
       data: {
-        school: schoolRes.data as SchoolReportProfile,
+        school: hydratedSchool,
         subjects,
         grades,
         achievements,
+        signers: rpcSigners,
       },
       message: 'Paket data raport siswa berhasil dimuat.',
     };
@@ -815,40 +931,43 @@ export const gradeService = {
       subjects: SubjectOption[];
       gradesByStudent: Map<string, StudentGradeRecord[]>;
       achievementsByStudent: Map<string, StudentAchievementItem[]>;
+      signers: ReportSignersResolved | null;
     }>
   > {
-    const [schoolRes, subjectsRes, gradesRes, achRes] = await Promise.all([
-      supabase
-        .from('schools')
-        .select(
-          'id, name, npsn, level, address, city, province, postalCode, phone, email, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl'
-        )
-        .eq('id', params.schoolId)
-        .single(),
-      supabase
-        .from('subjects')
-        .select('id, code, name, category, sortOrder')
-        .eq('schoolId', params.schoolId)
-        .eq('isActive', true)
-        .order('sortOrder', { ascending: true })
-        .order('name', { ascending: true }),
-      supabase
-        .from('student_grades')
-        .select('*')
-        .eq('schoolId', params.schoolId)
-        .eq('semesterId', params.semesterId)
-        .eq('classId', params.classId),
-      params.studentIds.length > 0
-        ? supabase
-            .from('student_achievements')
-            .select(
-              'id, studentId, title, category, level, rank, year, organizer, showOnReport'
-            )
-            .eq('schoolId', params.schoolId)
-            .in('studentId', params.studentIds)
-            .eq('showOnReport', true)
-        : Promise.resolve({ data: [], error: null }),
-    ]);
+    const [schoolRes, subjectsRes, gradesRes, achRes, rpcSigners] =
+      await Promise.all([
+        supabase
+          .from('schools')
+          .select(
+            'id, name, npsn, level, address, city, province, postalCode, phone, email, logoUrl, principalName, principalNip, principalSignatureUrl, schoolStampUrl, settings'
+          )
+          .eq('id', params.schoolId)
+          .single(),
+        supabase
+          .from('subjects')
+          .select('id, code, name, category, sortOrder')
+          .eq('schoolId', params.schoolId)
+          .eq('isActive', true)
+          .order('sortOrder', { ascending: true })
+          .order('name', { ascending: true }),
+        supabase
+          .from('student_grades')
+          .select('*')
+          .eq('schoolId', params.schoolId)
+          .eq('semesterId', params.semesterId)
+          .eq('classId', params.classId),
+        params.studentIds.length > 0
+          ? supabase
+              .from('student_achievements')
+              .select(
+                'id, studentId, title, category, level, rank, year, organizer, showOnReport'
+              )
+              .eq('schoolId', params.schoolId)
+              .in('studentId', params.studentIds)
+              .eq('showOnReport', true)
+          : Promise.resolve({ data: [], error: null }),
+        fetchReportSignersSafe(params.schoolId, params.classId),
+      ]);
 
     if (schoolRes.error || !schoolRes.data) {
       throw new Error('Data profil sekolah tidak ditemukan.');
@@ -906,13 +1025,19 @@ export const gradeService = {
       achievementsByStudent.set(stId, list);
     });
 
+    const hydratedSchool = hydrateSchoolReportProfile(
+      schoolRes.data as Record<string, unknown>,
+      rpcSigners
+    );
+
     return {
       success: true,
       data: {
-        school: schoolRes.data as SchoolReportProfile,
+        school: hydratedSchool,
         subjects,
         gradesByStudent,
         achievementsByStudent,
+        signers: rpcSigners,
       },
       message: 'Paket data raport satu kelas berhasil dimuat.',
     };

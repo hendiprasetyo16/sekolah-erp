@@ -1,6 +1,10 @@
 // src/modules/grades/utils/reportPdfGenerator.ts
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import {
+  formatSignerIdentityLine,
+  getKurikulumMerdekaReportTitle,
+} from '@/lib/reportFormatters';
 import type {
   ClassReportContext,
   PromotionStatus,
@@ -11,11 +15,13 @@ import type {
   StudentGradeRecord,
   StudentReportNoteRecord,
   SubjectOption,
+  TeacherIdLabelType,
 } from '../types/grade.types';
 
 export interface GenerateReportPdfInput {
-  mode: ReportExamMode; // 'STS' atau 'SAS'
+  mode: ReportExamMode; // 'STS' (Tengah Semester) atau 'SAS' (Laporan Hasil Belajar Akhir Semester)
   lang?: 'id' | 'en';
+  teacherIdLabelType?: TeacherIdLabelType;
   school: SchoolReportProfile;
   classContext: ClassReportContext;
   student: StudentBasicProfile;
@@ -99,18 +105,37 @@ function formatTanggalRaport(
   });
 }
 
+/**
+ * Memetakan tingkat kelas & jenjang sekolah ke Fase
+ * (PAUD/TK -> Fase Fondasi, Kelas 1-2 -> Fase A, dst.)
+ */
 function getFaseKurikulumMerdeka(
   gradeLevel: number,
-  lang: 'id' | 'en' = 'id'
+  lang: 'id' | 'en' = 'id',
+  schoolLevel?: string | null
 ): string {
   const prefix = lang === 'en' ? 'Phase' : 'Fase';
+  const normalizedSchoolLevel = (schoolLevel ?? '').toUpperCase().trim();
+
+  if (
+    Number.isNaN(gradeLevel) ||
+    gradeLevel <= 0 ||
+    normalizedSchoolLevel === 'TK' ||
+    normalizedSchoolLevel === 'PAUD' ||
+    normalizedSchoolLevel === 'KB' ||
+    normalizedSchoolLevel === 'RA'
+  ) {
+    return lang === 'en' ? 'Foundation Phase' : 'Fase Fondasi';
+  }
+
   if (gradeLevel >= 1 && gradeLevel <= 2) return `${prefix} A`;
   if (gradeLevel >= 3 && gradeLevel <= 4) return `${prefix} B`;
   if (gradeLevel >= 5 && gradeLevel <= 6) return `${prefix} C`;
   if (gradeLevel >= 7 && gradeLevel <= 9) return `${prefix} D`;
   if (gradeLevel === 10) return `${prefix} E`;
-  if (gradeLevel === 11 || gradeLevel === 12) return `${prefix} F`;
-  return lang === 'en' ? `Grade ${gradeLevel}` : `Kelas ${gradeLevel}`;
+  if (gradeLevel >= 11 && gradeLevel <= 13) return `${prefix} F`;
+
+  return lang === 'en' ? 'Foundation Phase' : 'Fase Fondasi';
 }
 
 function formatPromotionLabel(
@@ -118,12 +143,17 @@ function formatPromotionLabel(
   gradeLevel: number,
   lang: 'id' | 'en' = 'id'
 ): string {
+  const nextGrade = Math.max(1, gradeLevel + 1);
+  const currentGrade = Math.max(1, gradeLevel);
+
   if (lang === 'en') {
     switch (status) {
       case 'NAIK_KELAS':
-        return `PROMOTED TO GRADE ${gradeLevel + 1}`;
+        return `PROMOTED TO GRADE ${nextGrade}`;
       case 'TINGGAL_KELAS':
-        return `RETAINED IN GRADE ${gradeLevel}`;
+        return gradeLevel <= 0
+          ? 'RETAINED IN CURRENT LEVEL'
+          : `RETAINED IN GRADE ${currentGrade}`;
       case 'LULUS':
         return 'GRADUATED FROM EDUCATIONAL UNIT';
       case 'TIDAK_LULUS':
@@ -135,9 +165,11 @@ function formatPromotionLabel(
 
   switch (status) {
     case 'NAIK_KELAS':
-      return `NAIK KE KELAS ${gradeLevel + 1}`;
+      return `NAIK KE KELAS ${nextGrade}`;
     case 'TINGGAL_KELAS':
-      return `TINGGAL DI KELAS ${gradeLevel}`;
+      return gradeLevel <= 0
+        ? 'MENGULANG PADA TINGKAT SAAT INI'
+        : `TINGGAL DI KELAS ${currentGrade}`;
     case 'LULUS':
       return 'LULUS DARI SATUAN PENDIDIKAN';
     case 'TIDAK_LULUS':
@@ -148,7 +180,7 @@ function formatPromotionLabel(
 }
 
 /**
- * Mengelompokkan mata pelajaran berdasarkan kategori Kurikulum Merdeka
+ * Mengelompokkan mata pelajaran berdasarkan kategori
  */
 function groupSubjectsByCategory(
   subjects: SubjectOption[],
@@ -195,7 +227,7 @@ function groupSubjectsByCategory(
 }
 
 /**
- * Merender satu raport siswa ke dalam instance jsPDF yang diberikan
+ * Merender satu laporan/raport siswa ke dalam instance jsPDF yang diberikan
  */
 async function renderSingleReportIntoDoc(
   doc: AutoTableDoc,
@@ -209,6 +241,7 @@ async function renderSingleReportIntoDoc(
   const {
     mode,
     lang = 'id',
+    teacherIdLabelType,
     school,
     classContext,
     student,
@@ -219,6 +252,7 @@ async function renderSingleReportIntoDoc(
   } = input;
 
   const isEn = lang === 'en';
+  const isEndSemesterReport = mode === 'SAS';
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 15;
@@ -279,33 +313,16 @@ async function renderSingleReportIntoDoc(
   doc.setLineWidth(0.2);
   doc.line(marginX, cursorY + 1, pageWidth - marginX, cursorY + 1);
 
-  cursorY += 7;
+  cursorY += 8;
 
-  // 2. JUDUL RAPORT
+  // 2. JUDUL DOKUMEN RESMI (TANPA SUBJUDUL "KURIKULUM MERDEKA" & TANPA EMBEL-EMBEL "SAS" / "STS")
+  const headerTitles = getKurikulumMerdekaReportTitle(mode, lang);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  const titleText =
-    mode === 'STS'
-      ? isEn
-        ? 'MID-SEMESTER LEARNING REPORT CARD (STS)'
-        : 'LAPORAN HASIL BELAJAR TENGAH SEMESTER (STS)'
-      : isEn
-        ? 'END-OF-SEMESTER LEARNING REPORT CARD (SAS)'
-        : 'LAPORAN HASIL BELAJAR AKHIR SEMESTER (SAS)';
-  doc.text(titleText, pageWidth / 2, cursorY, { align: 'center' });
+  doc.text(headerTitles.title, pageWidth / 2, cursorY, { align: 'center' });
 
-  doc.setFontSize(9.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(
-    isEn ? 'MERDEKA CURRICULUM' : 'KURIKULUM MERDEKA',
-    pageWidth / 2,
-    cursorY + 4.5,
-    {
-      align: 'center',
-    }
-  );
-
-  cursorY += 10;
+  // Beri jarak 1 baris kosong antara judul raport dan blok identitas siswa
+  cursorY += 11;
 
   // 3. IDENTITAS PESERTA DIDIK
   doc.setFontSize(9);
@@ -314,7 +331,11 @@ async function renderSingleReportIntoDoc(
   const rightColX = pageWidth / 2 + 6;
   const rightValX = rightColX + 32;
 
-  const faseLabel = getFaseKurikulumMerdeka(classContext.gradeLevel, lang);
+  const faseLabel = getFaseKurikulumMerdeka(
+    classContext.gradeLevel,
+    lang,
+    school.level
+  );
 
   const identityRows: Array<[string, string, string, string]> = [
     [
@@ -332,7 +353,7 @@ async function renderSingleReportIntoDoc(
     [
       isEn ? 'School Name' : 'Satuan Pendidikan',
       school.name,
-      isEn ? 'Academic Year' : 'Tahun Ajaran',
+      isEn ? 'Academic Year' : 'Tahun Pelajaran',
       classContext.academicYearName,
     ],
   ];
@@ -396,19 +417,17 @@ async function renderSingleReportIntoDoc(
 
     group.items.forEach((subj) => {
       const g = gradeBySubject.get(subj.id);
-      const scoreValue =
-        mode === 'STS'
-          ? (g?.stsScore ?? g?.formativeAvg ?? null)
-          : (g?.finalScore ?? null);
+      const scoreValue = isEndSemesterReport
+        ? (g?.finalScore ?? null)
+        : (g?.stsScore ?? g?.formativeAvg ?? null);
 
       const scoreDisplay =
         scoreValue !== null && scoreValue !== undefined
           ? String(Math.round(scoreValue))
           : '-';
-      const descDisplay =
-        mode === 'STS'
-          ? g?.stsCompetencyDescription || g?.competencyDescription || '-'
-          : g?.competencyDescription || '-';
+      const descDisplay = isEndSemesterReport
+        ? g?.competencyDescription || '-'
+        : g?.stsCompetencyDescription || g?.competencyDescription || '-';
 
       tableRows.push([String(rowIndex++), subj.name, scoreDisplay, descDisplay]);
     });
@@ -421,13 +440,13 @@ async function renderSingleReportIntoDoc(
       [
         'No',
         isEn ? 'Subject' : 'Mata Pelajaran',
-        mode === 'STS'
+        isEndSemesterReport
           ? isEn
-            ? 'STS Score'
-            : 'Nilai STS'
-          : isEn
             ? 'Final Score'
-            : 'Nilai Akhir',
+            : 'Nilai Akhir'
+          : isEn
+            ? 'Mid-Term Score'
+            : 'Nilai Tengah Semester',
         isEn ? 'Competency Achievement' : 'Capaian Kompetensi',
       ],
     ],
@@ -463,8 +482,8 @@ async function renderSingleReportIntoDoc(
     columnStyles: {
       0: { cellWidth: 10, halign: 'center' },
       1: { cellWidth: 52, fontStyle: 'bold' },
-      2: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
-      3: { cellWidth: contentWidth - 82, halign: 'left' },
+      2: { cellWidth: 24, halign: 'center', fontStyle: 'bold' },
+      3: { cellWidth: contentWidth - 86, halign: 'left' },
     },
   });
 
@@ -477,8 +496,8 @@ async function renderSingleReportIntoDoc(
     }
   };
 
-  // 5. EKSTRAKURIKULER, KOKURIKULER P5 & PRESTASI (KHUSUS SAS)
-  if (mode === 'SAS') {
+  // 5. EKSTRAKURIKULER, KOKURIKULER P5 & PRESTASI (KHUSUS RAPORT AKHIR SEMESTER)
+  if (isEndSemesterReport) {
     ensureSpace(32);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
@@ -542,7 +561,7 @@ async function renderSingleReportIntoDoc(
 
     cursorY = (doc.lastAutoTable?.finalY ?? cursorY) + 6;
 
-    // Bagian C selalu dirender pada mode SAS agar penomoran sub-bab tetap konsisten
+    // Bagian C selalu dirender pada raport akhir semester agar struktur konsisten
     ensureSpace(22);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
@@ -632,8 +651,11 @@ async function renderSingleReportIntoDoc(
 
   // 6. KETIDAKHADIRAN & CATATAN WALI KELAS
   ensureSpace(34);
-  const sectionLetter =
-    mode === 'STS' ? 'B' : achievements.length > 0 ? 'E' : 'D';
+  const sectionLetter = !isEndSemesterReport
+    ? 'B'
+    : achievements.length > 0
+      ? 'E'
+      : 'D';
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.text(
@@ -645,21 +667,24 @@ async function renderSingleReportIntoDoc(
   );
   cursorY += 2.5;
 
-  const sakit = mode === 'STS' ? reportNote.stsSickDays : reportNote.sickDays;
-  const izin =
-    mode === 'STS' ? reportNote.stsPermissionDays : reportNote.permissionDays;
-  const alpha =
-    mode === 'STS' ? reportNote.stsAlphaDays : reportNote.alphaDays;
-  const walasNote =
-    mode === 'STS'
-      ? reportNote.stsHomeroomNote ||
-        (isEn
-          ? 'Keep up your enthusiasm for learning and discipline at school.'
-          : 'Terus tingkatkan semangat belajar dan kedisiplinan di sekolah.')
-      : reportNote.homeroomNote ||
-        (isEn
-          ? 'Maintain the good achievements and character demonstrated throughout this semester.'
-          : 'Pertahankan prestasi dan sikap baik yang telah dicapai selama semester ini.');
+  const sakit = isEndSemesterReport
+    ? reportNote.sickDays
+    : reportNote.stsSickDays;
+  const izin = isEndSemesterReport
+    ? reportNote.permissionDays
+    : reportNote.stsPermissionDays;
+  const alpha = isEndSemesterReport
+    ? reportNote.alphaDays
+    : reportNote.stsAlphaDays;
+  const walasNote = isEndSemesterReport
+    ? reportNote.homeroomNote ||
+      (isEn
+        ? 'Maintain the good achievements and character demonstrated throughout this semester.'
+        : 'Pertahankan prestasi dan sikap baik yang telah dicapai selama semester ini.')
+    : reportNote.stsHomeroomNote ||
+      (isEn
+        ? 'Keep up your enthusiasm for learning and discipline at school.'
+        : 'Terus tingkatkan semangat belajar dan kedisiplinan di sekolah.');
 
   const dayUnit = isEn ? 'days' : 'hari';
 
@@ -706,8 +731,8 @@ async function renderSingleReportIntoDoc(
 
   cursorY = (doc.lastAutoTable?.finalY ?? cursorY) + 6;
 
-  // 7. KEPUTUSAN KENAIKAN KELAS / KELULUSAN (KHUSUS SAS SEMESTER GENAP)
-  if (mode === 'SAS' && classContext.semesterType === 'GENAP') {
+  // 7. KEPUTUSAN KENAIKAN KELAS / KELULUSAN (KHUSUS RAPORT SEMESTER GENAP)
+  if (isEndSemesterReport && classContext.semesterType === 'GENAP') {
     ensureSpace(18);
     const decisionText = isEn
       ? `Decision: Based on the achievement of all competencies in the odd and even semesters, the student is declared: ${formatPromotionLabel(
@@ -741,8 +766,28 @@ async function renderSingleReportIntoDoc(
   // 8. BLOK TANDA TANGAN (ORANG TUA, WALI KELAS & KEPALA SEKOLAH + STEMPEL)
   ensureSpace(46);
   const reportDateFormatted = formatTanggalRaport(
-    mode === 'STS' ? reportNote.reportDateSts : reportNote.reportDateSas,
+    isEndSemesterReport ? reportNote.reportDateSas : reportNote.reportDateSts,
     lang
+  );
+
+  // Mode identitas otomatis mengikuti pengaturan sekolah (default: 'AUTO')
+  // kecuali ada override label manual (mis. NIY / NBM)
+  const resolvedSignerMode =
+    classContext.reportSignerIdMode ?? school.reportSignerIdMode ?? 'AUTO';
+  const legacyLabelOverride =
+    teacherIdLabelType ??
+    classContext.teacherIdLabelType ??
+    school.teacherIdLabelType ??
+    null;
+
+  const homeroomIdLine = formatSignerIdentityLine(
+    {
+      fullName: classContext.homeroomTeacherName,
+      nip: classContext.homeroomTeacherNip,
+      nuptk: classContext.homeroomTeacherNuptk,
+    },
+    resolvedSignerMode,
+    legacyLabelOverride
   );
 
   doc.setFont('helvetica', 'normal');
@@ -756,7 +801,9 @@ async function renderSingleReportIntoDoc(
   );
 
   const rightSignX = pageWidth - marginX - 62;
-  doc.text(`${school.city}, ${reportDateFormatted}`, rightSignX, cursorY + 4);
+  doc.text(`${school.city}, ${reportDateFormatted}`, rightSignX, cursorY + 4, {
+    maxWidth: 65,
+  });
   doc.text(
     isEn ? 'Homeroom Teacher,' : 'Wali Kelas,',
     rightSignX,
@@ -767,20 +814,21 @@ async function renderSingleReportIntoDoc(
   doc.text('( ........................................ )', marginX, cursorY);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(classContext.homeroomTeacherName, rightSignX, cursorY);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(
-    `NIP/NBM. ${classContext.homeroomTeacherNip || '-'}`,
-    rightSignX,
-    cursorY + 4
-  );
+  doc.text(classContext.homeroomTeacherName, rightSignX, cursorY, {
+    maxWidth: 65,
+  });
+  if (homeroomIdLine) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(homeroomIdLine, rightSignX, cursorY + 4, { maxWidth: 65 });
+  }
 
-  if (mode === 'SAS') {
+  if (isEndSemesterReport) {
     cursorY += 9;
     ensureSpace(34);
     const centerSignX = pageWidth / 2 - 30;
     doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
     doc.text(isEn ? 'Approved by,' : 'Mengetahui,', centerSignX, cursorY);
     doc.text(
       isEn ? 'School Principal,' : 'Kepala Sekolah,',
@@ -817,25 +865,34 @@ async function renderSingleReportIntoDoc(
       }
     }
 
+    const principalIdLine = formatSignerIdentityLine(
+      {
+        fullName: school.principalName ?? '',
+        nip: school.principalNip,
+        nuptk: school.principalNuptk,
+      },
+      resolvedSignerMode,
+      legacyLabelOverride
+    );
+
     cursorY += 22;
     doc.setFont('helvetica', 'bold');
     doc.text(
       school.principalName || '( ........................................ )',
       centerSignX,
-      cursorY
+      cursorY,
+      { maxWidth: 75 }
     );
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.text(
-      `NIP/NBM. ${school.principalNip || '-'}`,
-      centerSignX,
-      cursorY + 4
-    );
+    if (principalIdLine) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text(principalIdLine, centerSignX, cursorY + 4, { maxWidth: 75 });
+    }
   }
 }
 
 /**
- * Mengunduh PDF Raport untuk 1 siswa
+ * Mengunduh PDF Laporan Hasil Belajar Tengah Semester / Laporan Hasil Belajar untuk 1 siswa
  */
 export async function generateCurriculumMerdekaReportPdf(
   input: GenerateReportPdfInput
@@ -849,7 +906,9 @@ export async function generateCurriculumMerdekaReportPdf(
   await renderSingleReportIntoDoc(doc, input);
 
   const cleanStudentName = input.student.fullName.replace(/[^a-zA-Z0-9]+/g, '_');
-  const fileName = `Raport_${input.mode}_${input.classContext.className}_${cleanStudentName}.pdf`;
+  const docPrefix =
+    input.mode === 'SAS' ? 'Laporan_Hasil_Belajar' : 'Laporan_Tengah_Semester';
+  const fileName = `${docPrefix}_${input.classContext.className}_${cleanStudentName}.pdf`;
   doc.save(fileName);
 }
 
@@ -886,6 +945,8 @@ export async function generateClassBatchReportPdf(
   }
 
   const first = inputs[0];
-  const fileName = `Raport_${first.mode}_Kelas_${first.classContext.className}_Semua_Siswa.pdf`;
+  const docPrefix =
+    first.mode === 'SAS' ? 'Laporan_Hasil_Belajar' : 'Laporan_Tengah_Semester';
+  const fileName = `${docPrefix}_Kelas_${first.classContext.className}_Semua_Siswa.pdf`;
   doc.save(fileName);
 }

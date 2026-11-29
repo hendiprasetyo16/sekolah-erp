@@ -1,6 +1,11 @@
 // src/modules/grades/types/grade.types.ts
+import type { SignerIdDisplayMode } from '@/lib/reportFormatters';
+
+export type { SignerIdDisplayMode };
 
 export type ReportExamMode = 'STS' | 'SAS';
+
+export type TeacherIdLabelType = 'NIP' | 'NUPTK' | 'NBM' | 'NIY' | 'NONE';
 
 export type PromotionStatus =
   | 'PROSES'
@@ -101,8 +106,11 @@ export interface SchoolReportProfile {
   logoUrl?: string | null;
   principalName?: string | null;
   principalNip?: string | null;
+  principalNuptk?: string | null;
   principalSignatureUrl?: string | null;
   schoolStampUrl?: string | null;
+  reportSignerIdMode?: SignerIdDisplayMode;
+  teacherIdLabelType?: TeacherIdLabelType;
 }
 
 export interface StudentBasicProfile {
@@ -126,6 +134,9 @@ export interface ClassReportContext {
   semesterType: 'GANJIL' | 'GENAP';
   homeroomTeacherName: string;
   homeroomTeacherNip?: string | null;
+  homeroomTeacherNuptk?: string | null;
+  reportSignerIdMode?: SignerIdDisplayMode;
+  teacherIdLabelType?: TeacherIdLabelType;
 }
 
 export interface SubjectOption {
