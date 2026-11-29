@@ -52,6 +52,7 @@ export interface TeacherSubjectAssignmentSectionProps {
 
 type ViewMode = 'by-teacher' | 'table';
 type SortDirection = 'asc' | 'desc' | null;
+type TableSortField = 'teacher' | 'subject' | null;
 
 interface TeacherWorkloadGroup {
     teacherId: string;
@@ -71,6 +72,14 @@ const isHomeroomTeacherPosition = (position?: string | null): boolean => {
     if (!position) return false;
     return position.toLowerCase().includes('guru kelas');
 };
+
+function formatClassLabel(className: string, isId: boolean): string {
+    const trimmed = className.trim();
+    if (/^kelas\b/i.test(trimmed)) {
+        return trimmed;
+    }
+    return `${isId ? 'Kelas' : 'Class'} ${trimmed}`;
+}
 
 function buildPageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
     if (totalPages <= 7) {
@@ -336,10 +345,16 @@ export function TeacherSubjectAssignmentSection({
     const [filterTeacherId, setFilterTeacherId] = useState<string>(ALL_VALUE);
     const [filterSubjectId, setFilterSubjectId] = useState<string>(ALL_VALUE);
     const [filterClassId, setFilterClassId] = useState<string>(ALL_VALUE);
-    const [nameSortDirection, setNameSortDirection] = useState<SortDirection>(null);
+    const [tableSortField, setTableSortField] = useState<TableSortField>(null);
+    const [tableSortDirection, setTableSortDirection] = useState<SortDirection>(null);
 
-    // Collapsible state for Rekap per Guru
-    const [collapsedTeacherIds, setCollapsedTeacherIds] = useState<Set<string>>(
+    // Per-teacher subject sort direction inside Rekap per Guru table
+    const [groupSubjectSortMap, setGroupSubjectSortMap] = useState<
+        Record<string, SortDirection>
+    >({});
+
+    // Expandable state for Rekap per Guru (default empty = all hidden/collapsed)
+    const [expandedTeacherIds, setExpandedTeacherIds] = useState<Set<string>>(
         () => new Set()
     );
 
@@ -380,9 +395,11 @@ export function TeacherSubjectAssignmentSection({
         setFilterTeacherId(ALL_VALUE);
         setFilterSubjectId(ALL_VALUE);
         setFilterClassId(ALL_VALUE);
-        setNameSortDirection(null);
+        setTableSortField(null);
+        setTableSortDirection(null);
+        setGroupSubjectSortMap({});
         setSelectedAssignmentIds([]);
-        setCollapsedTeacherIds(new Set());
+        setExpandedTeacherIds(new Set());
         setCurrentPage(1);
     }, [activeSchoolId]);
 
@@ -395,7 +412,8 @@ export function TeacherSubjectAssignmentSection({
         filterSubjectId,
         filterClassId,
         viewMode,
-        nameSortDirection,
+        tableSortField,
+        tableSortDirection,
         pageSize,
     ]);
 
@@ -518,9 +536,25 @@ export function TeacherSubjectAssignmentSection({
 
     // Sorted assignments for Detailed Table view
     const sortedTableAssignments = useMemo(() => {
-        if (!nameSortDirection) return filteredAssignments;
-        const factor = nameSortDirection === 'asc' ? 1 : -1;
+        if (!tableSortField || !tableSortDirection) return filteredAssignments;
+        const factor = tableSortDirection === 'asc' ? 1 : -1;
         return [...filteredAssignments].sort((a, b) => {
+            if (tableSortField === 'subject') {
+                const subjectCmp = a.subjectName.localeCompare(b.subjectName, 'id', {
+                    sensitivity: 'base',
+                });
+                if (subjectCmp !== 0) return subjectCmp * factor;
+
+                const teacherCmp = a.teacherName.localeCompare(b.teacherName, 'id', {
+                    sensitivity: 'base',
+                });
+                if (teacherCmp !== 0) return teacherCmp;
+
+                return a.className.localeCompare(b.className, 'id', {
+                    sensitivity: 'base',
+                });
+            }
+
             const nameCmp = a.teacherName.localeCompare(b.teacherName, 'id', {
                 sensitivity: 'base',
             });
@@ -535,7 +569,7 @@ export function TeacherSubjectAssignmentSection({
                 sensitivity: 'base',
             });
         });
-    }, [filteredAssignments, nameSortDirection]);
+    }, [filteredAssignments, tableSortField, tableSortDirection]);
 
     // Grouped by teacher
     const groupedByTeacher = useMemo<TeacherWorkloadGroup[]>(() => {
@@ -586,9 +620,9 @@ export function TeacherSubjectAssignmentSection({
         [sortedTableAssignments, pageStartIndex, pageSize]
     );
 
-    // Collapsible helpers for Rekap per Guru
-    const toggleTeacherCollapse = (teacherId: string) => {
-        setCollapsedTeacherIds((prev) => {
+    // Expand/Collapse helpers for Rekap per Guru (default is hidden)
+    const toggleTeacherExpand = (teacherId: string) => {
+        setExpandedTeacherIds((prev) => {
             const next = new Set(prev);
             if (next.has(teacherId)) {
                 next.delete(teacherId);
@@ -599,14 +633,14 @@ export function TeacherSubjectAssignmentSection({
         });
     };
 
-    const areAllVisibleTeachersCollapsed =
+    const areAllVisibleTeachersExpanded =
         paginatedTeacherGroups.length > 0 &&
-        paginatedTeacherGroups.every((g) => collapsedTeacherIds.has(g.teacherId));
+        paginatedTeacherGroups.every((g) => expandedTeacherIds.has(g.teacherId));
 
-    const toggleCollapseAllVisibleTeachers = () => {
-        setCollapsedTeacherIds((prev) => {
+    const toggleExpandAllVisibleTeachers = () => {
+        setExpandedTeacherIds((prev) => {
             const next = new Set(prev);
-            if (areAllVisibleTeachersCollapsed) {
+            if (areAllVisibleTeachersExpanded) {
                 for (const g of paginatedTeacherGroups) {
                     next.delete(g.teacherId);
                 }
@@ -619,6 +653,14 @@ export function TeacherSubjectAssignmentSection({
         });
     };
 
+    const toggleGroupSubjectSort = (teacherId: string) => {
+        setGroupSubjectSortMap((prev) => {
+            const current = prev[teacherId] ?? null;
+            const next: SortDirection = current === 'asc' ? 'desc' : 'asc';
+            return { ...prev, [teacherId]: next };
+        });
+    };
+
     // Selection helpers (works in both Rekap per Guru and Detailed Table)
     const selectedIdSet = useMemo(
         () => new Set(selectedAssignmentIds),
@@ -628,11 +670,6 @@ export function TeacherSubjectAssignmentSection({
     const visibleTableIds = useMemo(
         () => paginatedTableAssignments.map((item) => item.id),
         [paginatedTableAssignments]
-    );
-
-    const visibleTeacherAssignmentIds = useMemo(
-        () => paginatedTeacherGroups.flatMap((g) => g.assignments.map((item) => item.id)),
-        [paginatedTeacherGroups]
     );
 
     const selectedVisibleCount = useMemo(
@@ -676,12 +713,13 @@ export function TeacherSubjectAssignmentSection({
         );
     };
 
-    const toggleNameSort = () => {
-        setNameSortDirection((prev) => {
-            if (prev === null) return 'asc';
-            if (prev === 'asc') return 'desc';
-            return 'asc';
-        });
+    const toggleTableSort = (field: 'teacher' | 'subject') => {
+        if (tableSortField !== field) {
+            setTableSortField(field);
+            setTableSortDirection('asc');
+            return;
+        }
+        setTableSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     };
 
     // KPI metrics
@@ -816,8 +854,12 @@ export function TeacherSubjectAssignmentSection({
             });
         },
         onSuccess: (res) => {
+            const assignedTeacherId = formTeacherId;
             setFormError(null);
             setIsCreateOpen(false);
+            if (assignedTeacherId) {
+                setExpandedTeacherIds((prev) => new Set(prev).add(assignedTeacherId));
+            }
             queryClient.invalidateQueries({
                 queryKey: ['teacher-subject-assignments', activeSchoolId],
             });
@@ -1105,6 +1147,7 @@ export function TeacherSubjectAssignmentSection({
         setSelectedYearId(newYearId);
         setFilterClassId(ALL_VALUE);
         setSelectedAssignmentIds([]);
+        setExpandedTeacherIds(new Set());
         setCurrentPage(1);
     };
 
@@ -1113,7 +1156,8 @@ export function TeacherSubjectAssignmentSection({
         setFilterTeacherId(ALL_VALUE);
         setFilterSubjectId(ALL_VALUE);
         setFilterClassId(ALL_VALUE);
-        setNameSortDirection(null);
+        setTableSortField(null);
+        setTableSortDirection(null);
         setSelectedAssignmentIds([]);
         setCurrentPage(1);
     };
@@ -1510,89 +1554,30 @@ export function TeacherSubjectAssignmentSection({
             ) : viewMode === 'by-teacher' ? (
                 /* REKAP PER GURU */
                 <div className="space-y-4">
-                    {/* Bulk Selection Action Bar for Rekap per Guru */}
-                    {canDelete && selectedAssignmentIds.length > 0 && (
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-xs shadow-sm dark:border-rose-500/30 dark:bg-rose-500/10">
-                            <div className="flex flex-wrap items-center gap-2 font-medium text-rose-900 dark:text-rose-200">
-                                <span>
-                                    {isId
-                                        ? `${selectedAssignmentIds.length} penugasan dipilih`
-                                        : `${selectedAssignmentIds.length} assignment(s) selected`}
-                                </span>
-                                {visibleTeacherAssignmentIds.length > 0 &&
-                                    visibleTeacherAssignmentIds.some(
-                                        (id) => !selectedIdSet.has(id)
-                                    ) && (
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setSelectedAssignmentIds((prev) =>
-                                                    Array.from(
-                                                        new Set([
-                                                            ...prev,
-                                                            ...visibleTeacherAssignmentIds,
-                                                        ])
-                                                    )
-                                                )
-                                            }
-                                            className="font-semibold text-emerald-700 underline hover:text-emerald-900 dark:text-emerald-300"
-                                        >
-                                            {isId
-                                                ? `Pilih semua mapel di halaman ini (${visibleTeacherAssignmentIds.length})`
-                                                : `Select all on this page (${visibleTeacherAssignmentIds.length})`}
-                                        </button>
-                                    )}
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedAssignmentIds([])}
-                                    className="text-rose-700 underline hover:text-rose-900 dark:text-rose-300"
-                                >
-                                    {isId ? 'Batalkan pilihan' : 'Clear selection'}
-                                </button>
-                            </div>
-                            <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                onClick={() => setIsBulkDeleteOpen(true)}
-                                disabled={isAnyMutationPending}
-                            >
-                                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                                {isId
-                                    ? `Hapus Terpilih (${selectedAssignmentIds.length})`
-                                    : `Delete Selected (${selectedAssignmentIds.length})`}
-                            </Button>
-                        </div>
-                    )}
-
-                    {/* Bulk Expand/Collapse Controls for Teacher Cards */}
+                    {/* Show All / Hide All Controls for Teacher Cards (Default Hidden) */}
                     <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
                         <span>
                             {isId
-                                ? 'Klik nama guru untuk menyembunyikan atau menampilkan rincian mapel & kelas.'
-                                : 'Click a teacher name to hide or show their subject and class details.'}
+                                ? 'Klik nama guru atau tombol "Tampilkan Semua" untuk melihat tabel rincian mapel & kelas.'
+                                : 'Click a teacher name or "Show All" to view the subject and class table.'}
                         </span>
-                        {paginatedTeacherGroups.length > 1 && (
+                        {paginatedTeacherGroups.length > 0 && (
                             <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                onClick={toggleCollapseAllVisibleTeachers}
-                                className="h-8 text-xs"
+                                onClick={toggleExpandAllVisibleTeachers}
+                                className="h-8 text-xs font-medium"
                             >
-                                {areAllVisibleTeachersCollapsed ? (
+                                {areAllVisibleTeachersExpanded ? (
                                     <>
-                                        <ChevronsUpDown className="mr-1.5 h-3.5 w-3.5" />
-                                        {isId
-                                            ? 'Bentangkan Semua Guru'
-                                            : 'Expand All Teachers'}
+                                        <ChevronsDownUp className="mr-1.5 h-3.5 w-3.5" />
+                                        {isId ? 'Sembunyikan Semua' : 'Hide All'}
                                     </>
                                 ) : (
                                     <>
-                                        <ChevronsDownUp className="mr-1.5 h-3.5 w-3.5" />
-                                        {isId
-                                            ? 'Lipat Semua Guru'
-                                            : 'Collapse All Teachers'}
+                                        <ChevronsUpDown className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                                        {isId ? 'Tampilkan Semua' : 'Show All'}
                                     </>
                                 )}
                             </Button>
@@ -1601,11 +1586,27 @@ export function TeacherSubjectAssignmentSection({
 
                     {paginatedTeacherGroups.map((group, groupIdx) => {
                         const teacherNumber = pageStartIndex + groupIdx + 1;
-                        const isCollapsed = collapsedTeacherIds.has(group.teacherId);
+                        const isExpanded = expandedTeacherIds.has(group.teacherId);
                         const ratio = group.maxHours > 0 ? group.totalHours / group.maxHours : 0;
                         const isOverload = group.totalHours > group.maxHours;
                         const isNearLimit = !isOverload && ratio >= 0.85;
                         const barWidth = Math.min(100, Math.round(ratio * 100));
+
+                        const subjectSortDir = groupSubjectSortMap[group.teacherId] ?? null;
+                        const displayedAssignments = subjectSortDir
+                            ? [...group.assignments].sort((a, b) => {
+                                const factor = subjectSortDir === 'asc' ? 1 : -1;
+                                const subjCmp = a.subjectName.localeCompare(
+                                    b.subjectName,
+                                    'id',
+                                    { sensitivity: 'base' }
+                                );
+                                if (subjCmp !== 0) return subjCmp * factor;
+                                return a.className.localeCompare(b.className, 'id', {
+                                    sensitivity: 'base',
+                                });
+                            })
+                            : group.assignments;
 
                         const groupSelectedCount = group.assignments.filter((item) =>
                             selectedIdSet.has(item.id)
@@ -1623,44 +1624,11 @@ export function TeacherSubjectAssignmentSection({
                                 className="overflow-hidden border-border shadow-sm"
                             >
                                 <div
-                                    onClick={() => toggleTeacherCollapse(group.teacherId)}
-                                    className={`flex cursor-pointer flex-col gap-4 bg-muted/30 px-5 py-4 transition-colors hover:bg-muted/50 lg:flex-row lg:items-center lg:justify-between ${isCollapsed ? '' : 'border-b border-border'
+                                    onClick={() => toggleTeacherExpand(group.teacherId)}
+                                    className={`flex cursor-pointer flex-col gap-4 bg-muted/30 px-5 py-4 transition-colors hover:bg-muted/50 lg:flex-row lg:items-center lg:justify-between ${isExpanded ? 'border-b border-border' : ''
                                         }`}
                                 >
                                     <div className="flex items-start gap-3">
-                                        {/* Select All Subjects for This Teacher Checkbox */}
-                                        {canDelete && (
-                                            <div
-                                                className="mt-1 flex items-center"
-                                                onClick={(e) => e.stopPropagation()}
-                                            >
-                                                <input
-                                                    type="checkbox"
-                                                    ref={(el) => {
-                                                        if (el) {
-                                                            el.indeterminate =
-                                                                isSomeTeacherAssignmentsSelected;
-                                                        }
-                                                    }}
-                                                    checked={isAllTeacherAssignmentsSelected}
-                                                    onChange={() =>
-                                                        toggleSelectTeacherGroup(group.assignments)
-                                                    }
-                                                    aria-label={
-                                                        isId
-                                                            ? `Pilih semua mapel milik ${group.teacherName}`
-                                                            : `Select all subjects for ${group.teacherName}`
-                                                    }
-                                                    title={
-                                                        isId
-                                                            ? `Pilih semua (${group.assignments.length}) mapel milik ${group.teacherName}`
-                                                            : `Select all (${group.assignments.length}) subjects for ${group.teacherName}`
-                                                    }
-                                                    className="h-4 w-4 cursor-pointer rounded border-border accent-emerald-600"
-                                                />
-                                            </div>
-                                        )}
-
                                         {/* Teacher Number Badge */}
                                         <span className="mt-0.5 inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600/15 px-2 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300">
                                             {teacherNumber}
@@ -1672,16 +1640,16 @@ export function TeacherSubjectAssignmentSection({
                                                     type="button"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
-                                                        toggleTeacherCollapse(group.teacherId);
+                                                        toggleTeacherExpand(group.teacherId);
                                                     }}
-                                                    aria-expanded={!isCollapsed}
+                                                    aria-expanded={isExpanded}
                                                     className="inline-flex items-center gap-1.5 text-left text-base font-semibold text-foreground transition-colors hover:text-emerald-600 dark:hover:text-emerald-400"
                                                 >
                                                     <span>{group.teacherName}</span>
-                                                    {isCollapsed ? (
-                                                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                                    ) : (
+                                                    {isExpanded ? (
                                                         <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                                    ) : (
+                                                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                                                     )}
                                                 </button>
                                                 {group.teacherNip && (
@@ -1702,13 +1670,13 @@ export function TeacherSubjectAssignmentSection({
                                                     : `Teaching ${group.assignments.length} class/subject assignment(s) this academic year`}{' '}
                                                 <span className="font-medium text-emerald-700 dark:text-emerald-400">
                                                     •{' '}
-                                                    {isCollapsed
+                                                    {isExpanded
                                                         ? isId
-                                                            ? 'Klik untuk tampilkan'
-                                                            : 'Click to expand'
-                                                        : isId
                                                             ? 'Klik untuk sembunyikan'
-                                                            : 'Click to collapse'}
+                                                            : 'Click to hide'
+                                                        : isId
+                                                            ? 'Klik untuk tampilkan'
+                                                            : 'Click to show'}
                                                 </span>
                                             </p>
                                         </div>
@@ -1725,6 +1693,7 @@ export function TeacherSubjectAssignmentSection({
                                                 size="sm"
                                                 onClick={() => setIsBulkDeleteOpen(true)}
                                                 disabled={isAnyMutationPending}
+                                                className="whitespace-nowrap"
                                             >
                                                 <Trash2 className="mr-1.5 h-3.5 w-3.5" />
                                                 {isId
@@ -1769,6 +1738,7 @@ export function TeacherSubjectAssignmentSection({
                                                 variant="outline"
                                                 size="sm"
                                                 onClick={() => openCreateModal(group.teacherId)}
+                                                className="whitespace-nowrap"
                                             >
                                                 <Plus className="mr-1.5 h-3.5 w-3.5" />
                                                 {isId ? 'Tambah Kelas' : 'Add Class'}
@@ -1777,62 +1747,220 @@ export function TeacherSubjectAssignmentSection({
                                     </div>
                                 </div>
 
-                                {!isCollapsed && (
-                                    <div className="divide-y divide-border">
-                                        {group.assignments.map((item, itemIdx) => {
-                                            const isOwnHomeroom =
-                                                item.homeroomTeacherId === item.teacherId;
-                                            const isItemSelected = selectedIdSet.has(item.id);
-                                            return (
-                                                <div
-                                                    key={item.id}
-                                                    className={`flex flex-col gap-3 px-5 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${isItemSelected
-                                                        ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
-                                                        : 'hover:bg-muted/20'
-                                                        }`}
-                                                >
-                                                    <div className="flex items-start gap-3">
-                                                        {/* Individual Subject Row Checkbox */}
-                                                        {canDelete && (
+                                {isExpanded && (
+                                    <div className="overflow-x-auto">
+                                        <table className="min-w-full divide-y divide-border text-left text-sm">
+                                            <thead className="bg-muted/40 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                                <tr>
+                                                    {canDelete && (
+                                                        <th
+                                                            scope="col"
+                                                            className="w-10 whitespace-nowrap px-3 py-3"
+                                                        >
                                                             <input
                                                                 type="checkbox"
-                                                                checked={isItemSelected}
+                                                                ref={(el) => {
+                                                                    if (el) {
+                                                                        el.indeterminate =
+                                                                            isSomeTeacherAssignmentsSelected;
+                                                                    }
+                                                                }}
+                                                                checked={
+                                                                    isAllTeacherAssignmentsSelected
+                                                                }
                                                                 onChange={() =>
-                                                                    toggleSelectRow(item.id)
+                                                                    toggleSelectTeacherGroup(
+                                                                        group.assignments
+                                                                    )
                                                                 }
                                                                 aria-label={
                                                                     isId
-                                                                        ? `Pilih mapel ${item.subjectName} kelas ${item.className}`
-                                                                        : `Select ${item.subjectName} class ${item.className}`
+                                                                        ? `Pilih semua mapel milik ${group.teacherName}`
+                                                                        : `Select all subjects for ${group.teacherName}`
                                                                 }
-                                                                className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-border accent-emerald-600"
+                                                                title={
+                                                                    isId
+                                                                        ? `Pilih semua (${group.assignments.length}) mapel milik ${group.teacherName}`
+                                                                        : `Select all (${group.assignments.length}) subjects for ${group.teacherName}`
+                                                                }
+                                                                className="h-4 w-4 cursor-pointer rounded border-border accent-emerald-600"
                                                             />
-                                                        )}
-
-                                                        {/* Subject/Assignment Number */}
-                                                        <span className="mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 font-mono text-xs font-semibold tabular-nums text-muted-foreground">
-                                                            {itemIdx + 1}
-                                                        </span>
-
-                                                        <div className="space-y-1">
-                                                            <div className="flex flex-wrap items-center gap-2">
-                                                                <span className="font-medium text-foreground">
-                                                                    {item.subjectName}
-                                                                </span>
-                                                                {item.subjectCode && (
-                                                                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-                                                                        {item.subjectCode}
+                                                        </th>
+                                                    )}
+                                                    <th
+                                                        scope="col"
+                                                        className="w-10 whitespace-nowrap px-2 py-3 text-center"
+                                                    >
+                                                        No
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        aria-sort={
+                                                            subjectSortDir === 'asc'
+                                                                ? 'ascending'
+                                                                : subjectSortDir === 'desc'
+                                                                    ? 'descending'
+                                                                    : 'none'
+                                                        }
+                                                        className="whitespace-nowrap px-3 py-3"
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                toggleGroupSubjectSort(
+                                                                    group.teacherId
+                                                                )
+                                                            }
+                                                            className="inline-flex items-center gap-1.5 whitespace-nowrap uppercase tracking-wider text-muted-foreground transition hover:text-foreground"
+                                                            title={
+                                                                isId
+                                                                    ? 'Klik untuk mengurutkan mata pelajaran (A-Z / Z-A)'
+                                                                    : 'Click to sort subjects (A-Z / Z-A)'
+                                                            }
+                                                        >
+                                                            <span>
+                                                                {isId
+                                                                    ? 'Mata Pelajaran'
+                                                                    : 'Subject'}
+                                                            </span>
+                                                            {subjectSortDir === 'asc' ? (
+                                                                <ArrowUp className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                                            ) : subjectSortDir === 'desc' ? (
+                                                                <ArrowDown className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                                            ) : (
+                                                                <ArrowUpDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                                                            )}
+                                                        </button>
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        className="whitespace-nowrap px-3 py-3"
+                                                    >
+                                                        {isId ? 'Kelas / Rombel' : 'Class'}
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        className="whitespace-nowrap px-3 py-3"
+                                                    >
+                                                        {isId ? 'Peran' : 'Role'}
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        className="whitespace-nowrap px-3 py-3 text-right"
+                                                    >
+                                                        {isId ? 'Beban (JP)' : 'Load (JP)'}
+                                                    </th>
+                                                    {(canUpdate || canDelete) && (
+                                                        <th
+                                                            scope="col"
+                                                            className="whitespace-nowrap px-3 py-3 text-right"
+                                                        >
+                                                            {isId ? 'Aksi' : 'Actions'}
+                                                        </th>
+                                                    )}
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-border">
+                                                {displayedAssignments.map((item, itemIdx) => {
+                                                    const isOwnHomeroom =
+                                                        item.homeroomTeacherId === item.teacherId;
+                                                    const isItemSelected = selectedIdSet.has(
+                                                        item.id
+                                                    );
+                                                    const classLabel = formatClassLabel(
+                                                        item.className,
+                                                        isId
+                                                    );
+                                                    return (
+                                                        <tr
+                                                            key={item.id}
+                                                            className={`transition-colors ${isItemSelected
+                                                                ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+                                                                : 'hover:bg-muted/20'
+                                                                }`}
+                                                        >
+                                                            {canDelete && (
+                                                                <td className="whitespace-nowrap px-3 py-2.5">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={isItemSelected}
+                                                                        onChange={() =>
+                                                                            toggleSelectRow(item.id)
+                                                                        }
+                                                                        aria-label={
+                                                                            isId
+                                                                                ? `Pilih mapel ${item.subjectName} ${classLabel}`
+                                                                                : `Select ${item.subjectName} ${classLabel}`
+                                                                        }
+                                                                        className="h-4 w-4 cursor-pointer rounded border-border accent-emerald-600"
+                                                                    />
+                                                                </td>
+                                                            )}
+                                                            <td className="whitespace-nowrap px-2 py-2.5 text-center font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                                                                {itemIdx + 1}
+                                                            </td>
+                                                            <td className="px-3 py-2.5">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span className="font-medium text-foreground">
+                                                                        {item.subjectName}
                                                                     </span>
+                                                                    {item.subjectCode && (
+                                                                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                                                                            {item.subjectCode}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                {item.notes && (
+                                                                    <div className="mt-0.5 max-w-52 truncate text-xs text-muted-foreground" title={item.notes}>
+                                                                        {item.notes}
+                                                                    </div>
                                                                 )}
-                                                                <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                                                                    {isId ? 'Kelas' : 'Class'}{' '}
-                                                                    {item.className}
-                                                                    {item.classMajor
-                                                                        ? ` (${item.classMajor})`
-                                                                        : ''}
-                                                                </span>
+                                                            </td>
+                                                            <td className="px-3 py-2.5">
+                                                                <div className="flex flex-col items-start gap-1">
+                                                                    <div className="inline-flex items-center gap-1.5">
+                                                                        <span className="shrink-0 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                                                                            {classLabel}
+                                                                            {item.classMajor
+                                                                                ? ` (${item.classMajor})`
+                                                                                : ''}
+                                                                        </span>
+                                                                        {isOwnHomeroom && (
+                                                                            <span className="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                                                                                {isId
+                                                                                    ? 'Perwalian'
+                                                                                    : 'Homeroom'}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    {item.homeroomTeacherName && (
+                                                                        <div
+                                                                            className={`inline-flex max-w-52 items-center gap-1.5 rounded px-1.5 py-0.5 text-xs ${isOwnHomeroom
+                                                                                ? 'bg-sky-500/10 text-sky-800 dark:text-sky-200'
+                                                                                : 'bg-muted/70 text-muted-foreground'
+                                                                                }`}
+                                                                            title={item.homeroomTeacherName}
+                                                                        >
+                                                                            <span
+                                                                                aria-hidden="true"
+                                                                                className={`h-1.5 w-1.5 shrink-0 rounded-full ${isOwnHomeroom
+                                                                                    ? 'bg-sky-500'
+                                                                                    : 'bg-slate-400 dark:bg-slate-500'
+                                                                                    }`}
+                                                                            />
+                                                                            <span className="shrink-0 font-medium">
+                                                                                {isId ? 'Wali:' : 'Homeroom:'}
+                                                                            </span>
+                                                                            <span className="truncate font-medium text-foreground/85">
+                                                                                {item.homeroomTeacherName}
+                                                                            </span>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                            <td className="whitespace-nowrap px-3 py-2.5">
                                                                 <span
-                                                                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${item.isPrimary
+                                                                    className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${item.isPrimary
                                                                         ? 'bg-muted text-foreground'
                                                                         : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
                                                                         }`}
@@ -1845,77 +1973,60 @@ export function TeacherSubjectAssignmentSection({
                                                                             ? 'Pendamping'
                                                                             : 'Co-Teacher'}
                                                                 </span>
-                                                                {isOwnHomeroom && (
-                                                                    <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-xs text-sky-700 dark:text-sky-300">
-                                                                        {isId
-                                                                            ? 'Kelas Perwalian'
-                                                                            : 'Homeroom Class'}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-
-                                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                                                                {item.homeroomTeacherName && (
-                                                                    <span>
-                                                                        {isId
-                                                                            ? 'Wali Kelas:'
-                                                                            : 'Homeroom:'}{' '}
-                                                                        {item.homeroomTeacherName}
-                                                                    </span>
-                                                                )}
-                                                                {item.notes && (
-                                                                    <span>
-                                                                        {isId
-                                                                            ? 'Catatan:'
-                                                                            : 'Notes:'}{' '}
-                                                                        {item.notes}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-
-                                                    <div className="flex items-center justify-between gap-3 sm:justify-end">
-                                                        <span className="rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold text-foreground">
-                                                            {item.weeklyHours} JP /{' '}
-                                                            {isId ? 'minggu' : 'week'}
-                                                        </span>
-
-                                                        {(canUpdate || canDelete) && (
-                                                            <div className="flex items-center gap-1">
-                                                                {canUpdate && (
-                                                                    <Button
-                                                                        type="button"
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        onClick={() =>
-                                                                            openEditModal(item)
-                                                                        }
-                                                                    >
-                                                                        <Edit3 className="mr-1 h-3.5 w-3.5" />
-                                                                        {isId ? 'Ubah' : 'Edit'}
-                                                                    </Button>
-                                                                )}
-                                                                {canDelete && (
-                                                                    <Button
-                                                                        type="button"
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        onClick={() =>
-                                                                            setDeletingItem(item)
-                                                                        }
-                                                                        className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                                                                    >
-                                                                        <Trash2 className="mr-1 h-3.5 w-3.5" />
-                                                                        {isId ? 'Hapus' : 'Delete'}
-                                                                    </Button>
-                                                                )}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
+                                                            </td>
+                                                            <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                                                                <span className="inline-flex whitespace-nowrap rounded-lg border border-border bg-muted/40 px-2 py-1 text-xs font-semibold text-foreground">
+                                                                    {item.weeklyHours} JP /{' '}
+                                                                    {isId ? 'minggu' : 'week'}
+                                                                </span>
+                                                            </td>
+                                                            {(canUpdate || canDelete) && (
+                                                                <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                                                                    <div className="inline-flex items-center gap-1 whitespace-nowrap">
+                                                                        {canUpdate && (
+                                                                            <Button
+                                                                                type="button"
+                                                                                variant="ghost"
+                                                                                size="sm"
+                                                                                onClick={() =>
+                                                                                    openEditModal(
+                                                                                        item
+                                                                                    )
+                                                                                }
+                                                                                className="h-8 px-2 whitespace-nowrap"
+                                                                            >
+                                                                                <Edit3 className="mr-1 h-3.5 w-3.5" />
+                                                                                {isId
+                                                                                    ? 'Ubah'
+                                                                                    : 'Edit'}
+                                                                            </Button>
+                                                                        )}
+                                                                        {canDelete && (
+                                                                            <Button
+                                                                                type="button"
+                                                                                variant="ghost"
+                                                                                size="sm"
+                                                                                onClick={() =>
+                                                                                    setDeletingItem(
+                                                                                        item
+                                                                                    )
+                                                                                }
+                                                                                className="h-8 px-2 whitespace-nowrap text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                                                                            >
+                                                                                <Trash2 className="mr-1 h-3.5 w-3.5" />
+                                                                                {isId
+                                                                                    ? 'Hapus'
+                                                                                    : 'Delete'}
+                                                                            </Button>
+                                                                        )}
+                                                                    </div>
+                                                                </td>
+                                                            )}
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
                                     </div>
                                 )}
                             </Card>
@@ -1993,7 +2104,10 @@ export function TeacherSubjectAssignmentSection({
                                 <thead className="bg-muted/50 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                                     <tr>
                                         {canDelete && (
-                                            <th scope="col" className="w-10 px-4 py-3.5">
+                                            <th
+                                                scope="col"
+                                                className="w-10 whitespace-nowrap px-4 py-3.5"
+                                            >
                                                 <input
                                                     type="checkbox"
                                                     ref={(el) => {
@@ -2013,24 +2127,27 @@ export function TeacherSubjectAssignmentSection({
                                                 />
                                             </th>
                                         )}
-                                        <th scope="col" className="w-14 px-3 py-3.5 text-center">
+                                        <th
+                                            scope="col"
+                                            className="w-14 whitespace-nowrap px-3 py-3.5 text-center"
+                                        >
                                             No
                                         </th>
                                         <th
                                             scope="col"
                                             aria-sort={
-                                                nameSortDirection === 'asc'
-                                                    ? 'ascending'
-                                                    : nameSortDirection === 'desc'
-                                                        ? 'descending'
-                                                        : 'none'
+                                                tableSortField === 'teacher'
+                                                    ? tableSortDirection === 'asc'
+                                                        ? 'ascending'
+                                                        : 'descending'
+                                                    : 'none'
                                             }
-                                            className="px-4 py-3.5"
+                                            className="whitespace-nowrap px-4 py-3.5"
                                         >
                                             <button
                                                 type="button"
-                                                onClick={toggleNameSort}
-                                                className="inline-flex items-center gap-1.5 uppercase tracking-wider text-muted-foreground transition hover:text-foreground"
+                                                onClick={() => toggleTableSort('teacher')}
+                                                className="inline-flex items-center gap-1.5 whitespace-nowrap uppercase tracking-wider text-muted-foreground transition hover:text-foreground"
                                                 title={
                                                     isId
                                                         ? 'Klik untuk mengurutkan nama guru (A-Z / Z-A)'
@@ -2040,29 +2157,75 @@ export function TeacherSubjectAssignmentSection({
                                                 <span>
                                                     {isId ? 'Guru Pengampu' : 'Teacher'}
                                                 </span>
-                                                {nameSortDirection === 'asc' ? (
+                                                {tableSortField === 'teacher' &&
+                                                    tableSortDirection === 'asc' ? (
                                                     <ArrowUp className="h-3.5 w-3.5 text-emerald-600" />
-                                                ) : nameSortDirection === 'desc' ? (
+                                                ) : tableSortField === 'teacher' &&
+                                                    tableSortDirection === 'desc' ? (
                                                     <ArrowDown className="h-3.5 w-3.5 text-emerald-600" />
                                                 ) : (
                                                     <ArrowUpDown className="h-3.5 w-3.5 opacity-60" />
                                                 )}
                                             </button>
                                         </th>
-                                        <th scope="col" className="px-4 py-3.5">
-                                            {isId ? 'Mata Pelajaran' : 'Subject'}
+                                        <th
+                                            scope="col"
+                                            aria-sort={
+                                                tableSortField === 'subject'
+                                                    ? tableSortDirection === 'asc'
+                                                        ? 'ascending'
+                                                        : 'descending'
+                                                    : 'none'
+                                            }
+                                            className="whitespace-nowrap px-4 py-3.5"
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleTableSort('subject')}
+                                                className="inline-flex items-center gap-1.5 whitespace-nowrap uppercase tracking-wider text-muted-foreground transition hover:text-foreground"
+                                                title={
+                                                    isId
+                                                        ? 'Klik untuk mengurutkan mata pelajaran (A-Z / Z-A)'
+                                                        : 'Click to sort subject name (A-Z / Z-A)'
+                                                }
+                                            >
+                                                <span>
+                                                    {isId ? 'Mata Pelajaran' : 'Subject'}
+                                                </span>
+                                                {tableSortField === 'subject' &&
+                                                    tableSortDirection === 'asc' ? (
+                                                    <ArrowUp className="h-3.5 w-3.5 text-emerald-600" />
+                                                ) : tableSortField === 'subject' &&
+                                                    tableSortDirection === 'desc' ? (
+                                                    <ArrowDown className="h-3.5 w-3.5 text-emerald-600" />
+                                                ) : (
+                                                    <ArrowUpDown className="h-3.5 w-3.5 opacity-60" />
+                                                )}
+                                            </button>
                                         </th>
-                                        <th scope="col" className="px-4 py-3.5">
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap px-4 py-3.5"
+                                        >
                                             {isId ? 'Kelas / Rombel' : 'Class'}
                                         </th>
-                                        <th scope="col" className="px-4 py-3.5">
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap px-4 py-3.5"
+                                        >
                                             {isId ? 'Peran' : 'Role'}
                                         </th>
-                                        <th scope="col" className="px-4 py-3.5 text-right">
+                                        <th
+                                            scope="col"
+                                            className="whitespace-nowrap px-4 py-3.5 text-right"
+                                        >
                                             {isId ? 'Beban (JP)' : 'Load (JP)'}
                                         </th>
                                         {(canUpdate || canDelete) && (
-                                            <th scope="col" className="px-4 py-3.5 text-right">
+                                            <th
+                                                scope="col"
+                                                className="whitespace-nowrap px-4 py-3.5 text-right"
+                                            >
                                                 {isId ? 'Aksi' : 'Actions'}
                                             </th>
                                         )}
@@ -2076,6 +2239,8 @@ export function TeacherSubjectAssignmentSection({
                                         const isOverload =
                                             totalTeacherHours > (item.teacherMaxHours || 24);
                                         const isSelected = selectedIdSet.has(item.id);
+                                        const isOwnHomeroom =
+                                            item.homeroomTeacherId === item.teacherId;
 
                                         return (
                                             <tr
@@ -2086,7 +2251,7 @@ export function TeacherSubjectAssignmentSection({
                                                     }`}
                                             >
                                                 {canDelete && (
-                                                    <td className="px-4 py-3.5">
+                                                    <td className="whitespace-nowrap px-4 py-3.5">
                                                         <input
                                                             type="checkbox"
                                                             checked={isSelected}
@@ -2100,10 +2265,10 @@ export function TeacherSubjectAssignmentSection({
                                                         />
                                                     </td>
                                                 )}
-                                                <td className="px-3 py-3.5 text-center font-medium tabular-nums text-muted-foreground">
+                                                <td className="whitespace-nowrap px-3 py-3.5 text-center font-medium tabular-nums text-muted-foreground">
                                                     {rowNumber}
                                                 </td>
-                                                <td className="px-4 py-3.5">
+                                                <td className="whitespace-nowrap px-4 py-3.5">
                                                     <div className="font-medium text-foreground">
                                                         {item.teacherName}
                                                     </div>
@@ -2121,7 +2286,7 @@ export function TeacherSubjectAssignmentSection({
                                                         </span>
                                                     </div>
                                                 </td>
-                                                <td className="px-4 py-3.5">
+                                                <td className="whitespace-nowrap px-4 py-3.5">
                                                     <div className="font-medium text-foreground">
                                                         {item.subjectName}
                                                     </div>
@@ -2131,23 +2296,50 @@ export function TeacherSubjectAssignmentSection({
                                                         </div>
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3.5">
-                                                    <div className="font-medium text-foreground">
-                                                        {item.className}
-                                                        {item.classMajor
-                                                            ? ` (${item.classMajor})`
-                                                            : ''}
-                                                    </div>
-                                                    {item.homeroomTeacherName && (
-                                                        <div className="text-xs text-muted-foreground">
-                                                            {isId ? 'Wali:' : 'Homeroom:'}{' '}
-                                                            {item.homeroomTeacherName}
+                                                <td className="whitespace-nowrap px-4 py-3.5">
+                                                    <div className="flex flex-col items-start gap-1">
+                                                        <div className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                                                            <span>
+                                                                {item.className}
+                                                                {item.classMajor
+                                                                    ? ` (${item.classMajor})`
+                                                                    : ''}
+                                                            </span>
+                                                            {isOwnHomeroom && (
+                                                                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                                                                    {isId
+                                                                        ? 'Perwalian'
+                                                                        : 'Homeroom'}
+                                                                </span>
+                                                            )}
                                                         </div>
-                                                    )}
+                                                        {item.homeroomTeacherName && (
+                                                            <div
+                                                                className={`inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-xs ${isOwnHomeroom
+                                                                    ? 'bg-sky-500/10 text-sky-800 dark:text-sky-200'
+                                                                    : 'bg-muted/70 text-muted-foreground'
+                                                                    }`}
+                                                            >
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${isOwnHomeroom
+                                                                        ? 'bg-sky-500'
+                                                                        : 'bg-slate-400 dark:bg-slate-500'
+                                                                        }`}
+                                                                />
+                                                                <span className="font-medium">
+                                                                    {isId ? 'Wali:' : 'Homeroom:'}
+                                                                </span>
+                                                                <span className="font-medium text-foreground/85">
+                                                                    {item.homeroomTeacherName}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                 </td>
-                                                <td className="px-4 py-3.5">
+                                                <td className="whitespace-nowrap px-4 py-3.5">
                                                     <span
-                                                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${item.isPrimary
+                                                        className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${item.isPrimary
                                                             ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                                                             : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
                                                             }`}
@@ -2161,12 +2353,12 @@ export function TeacherSubjectAssignmentSection({
                                                                 : 'Co-Teacher'}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3.5 text-right font-semibold text-foreground">
+                                                <td className="whitespace-nowrap px-4 py-3.5 text-right font-semibold text-foreground">
                                                     {item.weeklyHours} JP
                                                 </td>
                                                 {(canUpdate || canDelete) && (
-                                                    <td className="px-4 py-3.5 text-right">
-                                                        <div className="inline-flex items-center gap-1">
+                                                    <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                                                        <div className="inline-flex items-center gap-1 whitespace-nowrap">
                                                             {canUpdate && (
                                                                 <Button
                                                                     type="button"
@@ -2175,6 +2367,7 @@ export function TeacherSubjectAssignmentSection({
                                                                     onClick={() =>
                                                                         openEditModal(item)
                                                                     }
+                                                                    className="whitespace-nowrap"
                                                                 >
                                                                     {isId ? 'Ubah' : 'Edit'}
                                                                 </Button>
@@ -2187,7 +2380,7 @@ export function TeacherSubjectAssignmentSection({
                                                                     onClick={() =>
                                                                         setDeletingItem(item)
                                                                     }
-                                                                    className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                                                                    className="whitespace-nowrap text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
                                                                 >
                                                                     {isId ? 'Hapus' : 'Delete'}
                                                                 </Button>
