@@ -15,9 +15,25 @@ import {
     ChevronRight,
     Briefcase,
     BadgeCheck,
+    ShieldCheck,
+    ShieldAlert,
+    Lock,
+    Trash2,
+    Star,
+    Ban,
+    Check,
+    Save,
+    X,
 } from 'lucide-react';
 import { supabase } from '@/services/supabase.client';
 import { useTranslation } from '@/hooks/useTranslation';
+import {
+    securityAuditService,
+    type DeviceLockMode,
+    type SchoolDevicePolicy,
+    type TeacherRegisteredDeviceItem,
+    type ManageDeviceAction,
+} from '@/services/securityAudit.service';
 
 // ============================================================================
 // PARAMETER KONFIGURASI TAMPILAN, BADGE & PAGINATION
@@ -57,15 +73,19 @@ export interface TeacherDesktopAccessCardProps {
     schoolId: string;
 }
 
-type FilterMode = 'ALL' | 'ALLOWED' | 'BLOCKED';
+type FilterMode = 'ALL' | 'ALLOWED' | 'BLOCKED' | 'HAS_DEVICE' | 'PENDING_DEVICE';
 
 interface FeedbackState {
     status: 'success' | 'error';
     text: string;
 }
 
-interface RawSchoolDesktopRow {
+interface RawSchoolPolicyRow {
     allowDesktopAttendanceGlobal: boolean | null;
+    teacherDeviceLockMode?: DeviceLockMode | null;
+    maxTeacherDevices?: number | null;
+    allowOneDeviceMultiTeacher?: boolean | null;
+    requireAdminApprovalNewDevice?: boolean | null;
 }
 
 interface RawUserRoleRow {
@@ -208,10 +228,24 @@ function isHighlightedDuty(duty: string): boolean {
     return HIGHLIGHT_DUTY_KEYWORDS.some((keyword) => lower.includes(keyword));
 }
 
+function formatShortDateTime(iso: string | null): string {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '-';
+    return d.toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
 /**
-- Kartu Pengaturan Izin Presensi via Komputer / Laptop (Desktop)
-- Mendukung Saklar Global sekolah (termasuk status campuran), Saklar Individual per Guru/PTK,
-- informasi Tugas Tambahan & Status Guru, serta Pagination.
+ * Kartu Pengaturan Perangkat Presensi PTK:
+ * 1. Kebijakan Pengikatan Perangkat Mobile (Device Binding: OFF / WARN_ONLY / STRICT)
+ * 2. Izin Presensi via Komputer / Laptop (Desktop: Global & Individual)
+ * 3. Manajemen HP Terdaftar per Guru (Approve, Primary, Revoke, Reset/Delete)
  */
 export function TeacherDesktopAccessCard({
     schoolId,
@@ -223,6 +257,25 @@ export function TeacherDesktopAccessCard({
     const [teachersList, setTeachersList] = useState<TeacherDesktopAccessItem[]>(
         []
     );
+    const [registeredDevices, setRegisteredDevices] = useState<
+        TeacherRegisteredDeviceItem[]
+    >([]);
+
+    // Kebijakan Device Binding Sekolah
+    const [devicePolicy, setDevicePolicy] = useState<SchoolDevicePolicy>({
+        teacherDeviceLockMode: 'WARN_ONLY',
+        maxTeacherDevices: 1,
+        allowOneDeviceMultiTeacher: false,
+        requireAdminApprovalNewDevice: false,
+    });
+    const [isSavingPolicy, setIsSavingPolicy] = useState<boolean>(false);
+    const [isPolicyDirty, setIsPolicyDirty] = useState<boolean>(false);
+
+    // Modal / Panel Manajemen HP per Guru
+    const [selectedTeacherForDevices, setSelectedTeacherForDevices] =
+        useState<TeacherDesktopAccessItem | null>(null);
+    const [managingDeviceId, setManagingDeviceId] = useState<string | null>(null);
+
     const [isLoadingTeachers, setIsLoadingTeachers] = useState<boolean>(false);
     const [isUpdatingGlobal, setIsUpdatingGlobal] = useState<boolean>(false);
     const [updatingTeacherIds, setUpdatingTeacherIds] = useState<
@@ -244,11 +297,9 @@ export function TeacherDesktopAccessCard({
         if (!schoolId) return;
         setIsLoadingTeachers(true);
         setFeedback(null);
-        setSearchQuery('');
-        setFilterMode('ALL');
 
         try {
-            const [teachersRes, schoolRes, usersRes] = await Promise.all([
+            const [teachersRes, schoolRes, usersRes, devicesData] = await Promise.all([
                 supabase
                     .from('teachers')
                     .select('*')
@@ -256,7 +307,9 @@ export function TeacherDesktopAccessCard({
                     .order('fullName', { ascending: true }),
                 supabase
                     .from('schools')
-                    .select('allowDesktopAttendanceGlobal')
+                    .select(
+                        'allowDesktopAttendanceGlobal, teacherDeviceLockMode, maxTeacherDevices, allowOneDeviceMultiTeacher, requireAdminApprovalNewDevice'
+                    )
                     .eq('id', schoolId)
                     .maybeSingle(),
                 supabase
@@ -264,12 +317,17 @@ export function TeacherDesktopAccessCard({
                     .select('id, role')
                     .eq('schoolId', schoolId)
                     .eq('role', 'KEPALA_SEKOLAH'),
+                securityAuditService
+                    .getTeacherRegisteredDevices({ schoolId })
+                    .catch(() => [] as TeacherRegisteredDeviceItem[]),
             ]);
 
             if (teachersRes.error) throw teachersRes.error;
             if (schoolRes.error && !isMissingColumnError(schoolRes.error)) {
                 throw schoolRes.error;
             }
+
+            setRegisteredDevices(devicesData);
 
             const userRoleMap = new Map<string, string>();
             if (!usersRes.error && Array.isArray(usersRes.data)) {
@@ -324,7 +382,25 @@ export function TeacherDesktopAccessCard({
             setTeachersList(mapped);
             setCurrentPage(1);
 
-            const schoolRow = schoolRes.data as RawSchoolDesktopRow | null;
+            const schoolRow = schoolRes.data as RawSchoolPolicyRow | null;
+            if (schoolRow) {
+                setDevicePolicy({
+                    teacherDeviceLockMode:
+                        schoolRow.teacherDeviceLockMode ?? 'WARN_ONLY',
+                    maxTeacherDevices:
+                        typeof schoolRow.maxTeacherDevices === 'number'
+                            ? schoolRow.maxTeacherDevices
+                            : 1,
+                    allowOneDeviceMultiTeacher: Boolean(
+                        schoolRow.allowOneDeviceMultiTeacher
+                    ),
+                    requireAdminApprovalNewDevice: Boolean(
+                        schoolRow.requireAdminApprovalNewDevice
+                    ),
+                });
+                setIsPolicyDirty(false);
+            }
+
             if (
                 mapped.length > 0 &&
                 mapped.every((teacher) => teacher.allowDesktopAttendance)
@@ -354,6 +430,21 @@ export function TeacherDesktopAccessCard({
         void loadTeachersDesktopAccess();
     }, [loadTeachersDesktopAccess]);
 
+    const devicesByTeacherId = useMemo(() => {
+        const map = new Map<string, TeacherRegisteredDeviceItem[]>();
+        for (const dev of registeredDevices) {
+            const list = map.get(dev.teacherId) ?? [];
+            list.push(dev);
+            map.set(dev.teacherId, list);
+        }
+        return map;
+    }, [registeredDevices]);
+
+    const totalPendingDevicesCount = useMemo(
+        () => registeredDevices.filter((d) => d.status === 'PENDING').length,
+        [registeredDevices]
+    );
+
     const allowedCount = useMemo(
         () => teachersList.filter((teacher) => teacher.allowDesktopAttendance).length,
         [teachersList]
@@ -367,6 +458,83 @@ export function TeacherDesktopAccessCard({
         allowedCount < teachersList.length;
     const effectiveGlobalActive =
         isAllAllowed || (teachersList.length === 0 && allowDesktopGlobal);
+
+    const handleSaveDevicePolicy = async () => {
+        if (!schoolId || isSavingPolicy) return;
+        setIsSavingPolicy(true);
+        setFeedback(null);
+
+        try {
+            const updated = await securityAuditService.setSchoolDevicePolicy(
+                schoolId,
+                devicePolicy
+            );
+            setDevicePolicy(updated);
+            setIsPolicyDirty(false);
+            setFeedback({
+                status: 'success',
+                text: isEnglish
+                    ? 'Teacher mobile device binding policy has been saved.'
+                    : 'Kebijakan pembatasan perangkat presensi guru berhasil disimpan.',
+            });
+        } catch (err: unknown) {
+            setFeedback({
+                status: 'error',
+                text: getErrorMessage(
+                    err,
+                    isEnglish
+                        ? 'Failed to save device binding policy.'
+                        : 'Gagal menyimpan kebijakan pembatasan perangkat.'
+                ),
+            });
+        } finally {
+            setIsSavingPolicy(false);
+        }
+    };
+
+    const handleManageDeviceAction = async (
+        device: TeacherRegisteredDeviceItem,
+        action: ManageDeviceAction
+    ) => {
+        if (managingDeviceId) return;
+        setManagingDeviceId(device.id);
+        setFeedback(null);
+
+        try {
+            await securityAuditService.manageTeacherDevice({
+                deviceId: device.id,
+                action,
+                reason:
+                    action === 'REVOKE'
+                        ? 'Dicabut melalui Pengaturan Presensi'
+                        : undefined,
+            });
+
+            const refreshed = await securityAuditService.getTeacherRegisteredDevices({
+                schoolId,
+            });
+            setRegisteredDevices(refreshed);
+
+            setFeedback({
+                status: 'success',
+                text: isEnglish
+                    ? `Device "${device.deviceName}" updated (${action}).`
+                    : `Status perangkat "${device.deviceName}" berhasil diperbarui.`,
+            });
+        } catch (err: unknown) {
+            setFeedback({
+                status: 'error',
+                text: getErrorMessage(
+                    err,
+                    isEnglish
+                        ? 'Failed to update teacher device.'
+                        : 'Gagal memperbarui perangkat guru.'
+                ),
+            });
+        } finally {
+            setManagingDeviceId(null);
+        }
+    };
 
     const handleToggleGlobal = async () => {
         if (!schoolId || isUpdatingGlobal) return;
@@ -502,12 +670,27 @@ export function TeacherDesktopAccessCard({
     const filteredTeachers = useMemo(() => {
         const keyword = searchQuery.trim().toLowerCase();
         return teachersList.filter((teacher) => {
+            const teacherDevices = devicesByTeacherId.get(teacher.id) ?? [];
+
             if (filterMode === 'ALLOWED' && !teacher.allowDesktopAttendance) {
                 return false;
             }
             if (filterMode === 'BLOCKED' && teacher.allowDesktopAttendance) {
                 return false;
             }
+            if (
+                filterMode === 'HAS_DEVICE' &&
+                !teacherDevices.some((d) => d.status === 'ACTIVE')
+            ) {
+                return false;
+            }
+            if (
+                filterMode === 'PENDING_DEVICE' &&
+                !teacherDevices.some((d) => d.status === 'PENDING')
+            ) {
+                return false;
+            }
+
             if (!keyword) return true;
             const matchName = teacher.fullName.toLowerCase().includes(keyword);
             const matchNip = (teacher.nip ?? '').toLowerCase().includes(keyword);
@@ -520,12 +703,20 @@ export function TeacherDesktopAccessCard({
             const matchActive = (teacher.activeStatus ?? '')
                 .toLowerCase()
                 .includes(keyword);
+            const matchDevice = teacherDevices.some((d) =>
+                d.deviceName.toLowerCase().includes(keyword)
+            );
 
             return (
-                matchName || matchNip || matchDuty || matchEmployment || matchActive
+                matchName ||
+                matchNip ||
+                matchDuty ||
+                matchEmployment ||
+                matchActive ||
+                matchDevice
             );
         });
-    }, [teachersList, searchQuery, filterMode]);
+    }, [teachersList, searchQuery, filterMode, devicesByTeacherId]);
 
     // Kalkulasi Pagination
     const totalPages = Math.max(1, Math.ceil(filteredTeachers.length / pageSize));
@@ -543,22 +734,49 @@ export function TeacherDesktopAccessCard({
         filteredTeachers.length
     );
 
+    const activeModalDevices = useMemo(() => {
+        if (!selectedTeacherForDevices) return [];
+        return devicesByTeacherId.get(selectedTeacherForDevices.id) ?? [];
+    }, [selectedTeacherForDevices, devicesByTeacherId]);
+
     if (!schoolId) return null;
 
     return (
-        <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
+        <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-5">
+            {/* HEADER KARTU */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-3">
                 <div>
                     <h2 className="text-base font-bold flex items-center gap-2">
-                        <Monitor size={18} className="text-blue-600" />
-                        {t('attendanceSettings.desktopCardTitle')}
+                        <ShieldCheck size={18} className="text-blue-600" />
+                        {isEnglish
+                            ? 'Teacher Attendance Device & Access Settings'
+                            : 'Pengaturan Perangkat & Akses Presensi Guru'}
                     </h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                        {t('attendanceSettings.desktopCardSubtitle')}
+                        {isEnglish
+                            ? 'Configure mobile device binding (anti-buddy punching) and desktop/laptop attendance permissions.'
+                            : 'Atur pembatasan pengikatan HP (anti titip absen) serta izin presensi via komputer/laptop per guru.'}
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {totalPendingDevicesCount > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setFilterMode('PENDING_DEVICE');
+                                setIsListExpanded(true);
+                                setCurrentPage(1);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/40 cursor-pointer"
+                        >
+                            <ShieldAlert size={13} />
+                            {isEnglish
+                                ? `${totalPendingDevicesCount} Pending Devices`
+                                : `${totalPendingDevicesCount} HP Menunggu Persetujuan`}
+                        </button>
+                    )}
+
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/25">
                         <Users size={13} />
                         {t('attendanceSettings.desktopAllowedBadge', {
@@ -609,7 +827,207 @@ export function TeacherDesktopAccessCard({
                 </div>
             </div>
 
-            {/* Saklar Global Sekolah (Mendukung Status Campuran / Indeterminate) */}
+            {/* BAGIAN 1: KEBIJAKAN PENGIKATAN PERANGKAT MOBILE (DEVICE BINDING) */}
+            <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-start gap-2.5">
+                        <div className="p-2 rounded-xl bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 shrink-0 mt-0.5">
+                            <Lock size={16} />
+                        </div>
+                        <div>
+                            <h3 className="text-xs font-bold text-foreground">
+                                {isEnglish
+                                    ? 'Mobile Device Binding Policy (Anti-Buddy Punching)'
+                                    : 'Kebijakan Pengikatan Perangkat HP (Anti Titip Absen)'}
+                            </h3>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                                {isEnglish
+                                    ? 'Bind each teacher account to their own smartphone so another person cannot clock in on their behalf.'
+                                    : 'Ikat setiap akun guru ke HP miliknya sendiri agar tidak bisa titip absen menggunakan HP rekan kerja.'}
+                            </p>
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        disabled={!isPolicyDirty || isSavingPolicy}
+                        onClick={() => void handleSaveDevicePolicy()}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white shadow-2xs transition cursor-pointer shrink-0"
+                    >
+                        {isSavingPolicy ? (
+                            <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                            <Save size={13} />
+                        )}
+                        {isEnglish ? 'Save Policy' : 'Simpan Kebijakan HP'}
+                    </button>
+                </div>
+
+                {/* Pilihan Mode Penguncian */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {(
+                        [
+                            {
+                                mode: 'OFF',
+                                titleId: 'Nonaktif (Bebas)',
+                                titleEn: 'Disabled (Unrestricted)',
+                                descId: 'Tidak memeriksa identitas HP saat presensi.',
+                                descEn: 'No device verification during attendance.',
+                            },
+                            {
+                                mode: 'WARN_ONLY',
+                                titleId: 'Catat & Tandai (Disarankan Awal)',
+                                titleEn: 'Log & Flag (Recommended First)',
+                                descId:
+                                    'Otomatis mendaftarkan HP guru & memberi flag peringatan jika ganti HP.',
+                                descEn:
+                                    'Auto-registers teacher phones and flags anomalies without blocking.',
+                            },
+                            {
+                                mode: 'STRICT',
+                                titleId: 'Kunci Ketat (Blokir HP Lain)',
+                                titleEn: 'Strict Lock (Block Other Phones)',
+                                descId:
+                                    'Hanya HP terdaftar & aktif yang diizinkan melakukan presensi GPS.',
+                                descEn:
+                                    'Only registered & active phones are allowed to clock in.',
+                            },
+                        ] as const
+                    ).map((opt) => {
+                        const isSelected =
+                            devicePolicy.teacherDeviceLockMode === opt.mode;
+                        return (
+                            <button
+                                key={opt.mode}
+                                type="button"
+                                onClick={() => {
+                                    setDevicePolicy((prev) => ({
+                                        ...prev,
+                                        teacherDeviceLockMode: opt.mode,
+                                    }));
+                                    setIsPolicyDirty(true);
+                                }}
+                                className={`text-left p-3 rounded-xl border transition cursor-pointer ${isSelected
+                                        ? 'border-emerald-600 bg-emerald-500/10 shadow-2xs'
+                                        : 'border-border bg-card hover:bg-muted/40'
+                                    }`}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold text-foreground">
+                                        {isEnglish ? opt.titleEn : opt.titleId}
+                                    </span>
+                                    <span
+                                        className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${isSelected
+                                                ? 'border-emerald-600 bg-emerald-600'
+                                                : 'border-muted-foreground/40'
+                                            }`}
+                                    >
+                                        {isSelected && (
+                                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                                        )}
+                                    </span>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+                                    {isEnglish ? opt.descEn : opt.descId}
+                                </p>
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {/* Parameter Tambahan Kebijakan HP */}
+                {devicePolicy.teacherDeviceLockMode !== 'OFF' && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                        <div className="p-3 rounded-xl border border-border bg-card flex items-center justify-between gap-3">
+                            <div>
+                                <p className="text-xs font-semibold text-foreground">
+                                    {isEnglish
+                                        ? 'Max Devices / Teacher'
+                                        : 'Maks. HP per Guru'}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">
+                                    {isEnglish
+                                        ? 'Default: 1 smartphone'
+                                        : 'Standar: 1 HP utama'}
+                                </p>
+                            </div>
+                            <select
+                                value={devicePolicy.maxTeacherDevices}
+                                onChange={(e) => {
+                                    setDevicePolicy((prev) => ({
+                                        ...prev,
+                                        maxTeacherDevices: Number(e.target.value),
+                                    }));
+                                    setIsPolicyDirty(true);
+                                }}
+                                className="form-input w-auto! text-xs py-1 px-2.5 bg-background font-bold"
+                            >
+                                {[1, 2, 3, 4, 5].map((num) => (
+                                    <option key={num} value={num}>
+                                        {num} HP
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <label className="p-3 rounded-xl border border-border bg-card flex items-center justify-between gap-3 cursor-pointer select-none">
+                            <div>
+                                <p className="text-xs font-semibold text-foreground">
+                                    {isEnglish
+                                        ? 'Block Shared Phone'
+                                        : 'Larang 1 HP Banyak Akun'}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">
+                                    {isEnglish
+                                        ? 'Prevent 1 phone clocking in for 2+ teachers'
+                                        : 'Cegah 1 HP dipakai absen rekan lain'}
+                                </p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={!devicePolicy.allowOneDeviceMultiTeacher}
+                                onChange={(e) => {
+                                    setDevicePolicy((prev) => ({
+                                        ...prev,
+                                        allowOneDeviceMultiTeacher: !e.target.checked,
+                                    }));
+                                    setIsPolicyDirty(true);
+                                }}
+                                className="h-4 w-4 accent-emerald-600 rounded cursor-pointer"
+                            />
+                        </label>
+
+                        <label className="p-3 rounded-xl border border-border bg-card flex items-center justify-between gap-3 cursor-pointer select-none">
+                            <div>
+                                <p className="text-xs font-semibold text-foreground">
+                                    {isEnglish
+                                        ? 'Approve New Device'
+                                        : 'Wajib ACC HP Baru'}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">
+                                    {isEnglish
+                                        ? 'New device requires Admin approval first'
+                                        : 'HP baru butuh persetujuan Admin dulu'}
+                                </p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={devicePolicy.requireAdminApprovalNewDevice}
+                                onChange={(e) => {
+                                    setDevicePolicy((prev) => ({
+                                        ...prev,
+                                        requireAdminApprovalNewDevice: e.target.checked,
+                                    }));
+                                    setIsPolicyDirty(true);
+                                }}
+                                className="h-4 w-4 accent-emerald-600 rounded cursor-pointer"
+                            />
+                        </label>
+                    </div>
+                )}
+            </div>
+
+            {/* BAGIAN 2: SAKLAR GLOBAL IZIN PRESENSI DESKTOP */}
             <div
                 onClick={() => void handleToggleGlobal()}
                 role="switch"
@@ -622,19 +1040,19 @@ export function TeacherDesktopAccessCard({
                     }
                 }}
                 className={`p-4 rounded-xl border cursor-pointer transition-all duration-200 flex items-center justify-between gap-4 select-none active:scale-[0.99] ${effectiveGlobalActive
-                    ? 'border-blue-600/70 bg-blue-500/10 shadow-2xs'
-                    : isMixedState
-                        ? 'border-amber-500/60 bg-amber-500/10 shadow-2xs'
-                        : 'border-border bg-muted/25 hover:bg-muted/40'
+                        ? 'border-blue-600/70 bg-blue-500/10 shadow-2xs'
+                        : isMixedState
+                            ? 'border-amber-500/60 bg-amber-500/10 shadow-2xs'
+                            : 'border-border bg-muted/25 hover:bg-muted/40'
                     } ${isUpdatingGlobal ? 'opacity-70 pointer-events-none' : ''}`}
             >
                 <div className="flex items-start gap-3">
                     <div
                         className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${effectiveGlobalActive
-                            ? 'bg-blue-600 text-white'
-                            : isMixedState
-                                ? 'bg-amber-500 text-white'
-                                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                ? 'bg-blue-600 text-white'
+                                : isMixedState
+                                    ? 'bg-amber-500 text-white'
+                                    : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                             }`}
                     >
                         {isUpdatingGlobal ? (
@@ -652,10 +1070,10 @@ export function TeacherDesktopAccessCard({
                             </span>
                             <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${effectiveGlobalActive
-                                    ? 'bg-blue-600 text-white'
-                                    : isMixedState
-                                        ? 'bg-amber-500 text-white'
-                                        : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                        ? 'bg-blue-600 text-white'
+                                        : isMixedState
+                                            ? 'bg-amber-500 text-white'
+                                            : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                                     }`}
                             >
                                 {effectiveGlobalActive
@@ -681,18 +1099,18 @@ export function TeacherDesktopAccessCard({
 
                 <span
                     className={`w-12 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${effectiveGlobalActive
-                        ? 'bg-blue-600'
-                        : isMixedState
-                            ? 'bg-amber-500'
-                            : 'bg-slate-300 dark:bg-slate-600'
+                            ? 'bg-blue-600'
+                            : isMixedState
+                                ? 'bg-amber-500'
+                                : 'bg-slate-300 dark:bg-slate-600'
                         }`}
                 >
                     <span
                         className={`w-5 h-5 rounded-full bg-white shadow-sm transform transition-transform ${effectiveGlobalActive
-                            ? 'translate-x-6'
-                            : isMixedState
-                                ? 'translate-x-3'
-                                : 'translate-x-0'
+                                ? 'translate-x-6'
+                                : isMixedState
+                                    ? 'translate-x-3'
+                                    : 'translate-x-0'
                             }`}
                     />
                 </span>
@@ -701,8 +1119,8 @@ export function TeacherDesktopAccessCard({
             {feedback && (
                 <div
                     className={`p-2.5 rounded-lg border text-xs font-medium flex items-center gap-2 ${feedback.status === 'success'
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
-                        : 'bg-red-500/15 border-red-500/40 text-red-800 dark:text-red-200'
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-red-500/15 border-red-500/40 text-red-800 dark:text-red-200'
                         }`}
                 >
                     {feedback.status === 'success' ? (
@@ -714,9 +1132,10 @@ export function TeacherDesktopAccessCard({
                 </div>
             )}
 
+            {/* BAGIAN 3: DAFTAR PERANGKAT & AKSES INDIVIDUAL PER GURU */}
             {isListExpanded && (
                 <>
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-1">
                         <div className="flex items-center gap-2 flex-1 min-w-0 rounded-xl border border-border bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500/40">
                             <Search
                                 size={14}
@@ -730,12 +1149,16 @@ export function TeacherDesktopAccessCard({
                                     setSearchQuery(e.target.value);
                                     setCurrentPage(1);
                                 }}
-                                placeholder={t('attendanceSettings.searchTeachersPlaceholder')}
+                                placeholder={
+                                    isEnglish
+                                        ? 'Search teacher name, NIP, duty, or phone model...'
+                                        : 'Cari nama guru, NIP, jabatan, atau nama HP terdaftar...'
+                                }
                                 className="w-full min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
                             />
                         </div>
 
-                        <div className="inline-flex rounded-xl border border-border bg-muted/60 p-1 gap-1 shrink-0">
+                        <div className="flex flex-wrap rounded-xl border border-border bg-muted/60 p-1 gap-1 shrink-0">
                             <button
                                 type="button"
                                 onClick={() => {
@@ -743,8 +1166,8 @@ export function TeacherDesktopAccessCard({
                                     setCurrentPage(1);
                                 }}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'ALL'
-                                    ? 'bg-card text-foreground shadow-2xs'
-                                    : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-card text-foreground shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {t('attendanceSettings.filterAllTeachers', {
@@ -758,8 +1181,8 @@ export function TeacherDesktopAccessCard({
                                     setCurrentPage(1);
                                 }}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'ALLOWED'
-                                    ? 'bg-card text-blue-600 dark:text-blue-300 shadow-2xs'
-                                    : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-card text-blue-600 dark:text-blue-300 shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {t('attendanceSettings.filterAllowedTeachers', {
@@ -773,13 +1196,26 @@ export function TeacherDesktopAccessCard({
                                     setCurrentPage(1);
                                 }}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'BLOCKED'
-                                    ? 'bg-card text-foreground shadow-2xs'
-                                    : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-card text-foreground shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {t('attendanceSettings.filterBlockedTeachers', {
                                     count: teachersList.length - allowedCount,
                                 })}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setFilterMode('HAS_DEVICE');
+                                    setCurrentPage(1);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'HAS_DEVICE'
+                                        ? 'bg-card text-emerald-600 dark:text-emerald-300 shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                    }`}
+                            >
+                                {isEnglish ? 'Has Phone' : 'Punya HP'}
                             </button>
                         </div>
                     </div>
@@ -801,19 +1237,31 @@ export function TeacherDesktopAccessCard({
                                 {paginatedTeachers.map((teacher, idx) => {
                                     const rowNumber =
                                         (safeCurrentPage - 1) * pageSize + idx + 1;
-                                    const isBusyRow = Boolean(updatingTeacherIds[teacher.id]);
+                                    const isBusyRow = Boolean(
+                                        updatingTeacherIds[teacher.id]
+                                    );
                                     const isInactive =
-                                        teacher.activeStatus?.toLowerCase() === 'non-aktif';
+                                        teacher.activeStatus?.toLowerCase() ===
+                                        'non-aktif';
                                     const activeBadgeLabel = isInactive
                                         ? t('attendanceSettings.statusInactiveBadge')
                                         : teacher.activeStatus === 'Aktif'
                                             ? t('attendanceSettings.statusActiveBadge')
                                             : teacher.activeStatus;
 
+                                    const teacherDevices =
+                                        devicesByTeacherId.get(teacher.id) ?? [];
+                                    const activeDevCount = teacherDevices.filter(
+                                        (d) => d.status === 'ACTIVE'
+                                    ).length;
+                                    const pendingDevCount = teacherDevices.filter(
+                                        (d) => d.status === 'PENDING'
+                                    ).length;
+
                                     return (
                                         <div
                                             key={teacher.id}
-                                            className="px-3.5 py-3 flex items-center justify-between gap-3 hover:bg-muted/30 transition text-xs"
+                                            className="px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/30 transition text-xs"
                                         >
                                             <div className="flex items-start gap-2.5 min-w-0">
                                                 <span className="w-7 text-center font-mono text-[11px] font-bold text-muted-foreground shrink-0 pt-0.5">
@@ -836,8 +1284,8 @@ export function TeacherDesktopAccessCard({
                                                             activeBadgeLabel && (
                                                                 <span
                                                                     className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${isInactive
-                                                                        ? 'bg-red-500/12 text-red-700 dark:text-red-300 border-red-500/25'
-                                                                        : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                                                            ? 'bg-red-500/12 text-red-700 dark:text-red-300 border-red-500/25'
+                                                                            : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
                                                                         }`}
                                                                 >
                                                                     {activeBadgeLabel}
@@ -852,41 +1300,80 @@ export function TeacherDesktopAccessCard({
                                                                 : t('attendanceSettings.noNip')}
                                                         </span>
 
-                                                        {teacher.additionalDuties.map((duty) => {
-                                                            const highlighted = isHighlightedDuty(duty);
-                                                            return (
-                                                                <span
-                                                                    key={duty}
-                                                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${highlighted
-                                                                        ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/35'
-                                                                        : 'bg-muted text-foreground/80 border-border'
-                                                                        }`}
-                                                                >
-                                                                    <Briefcase size={10} className="shrink-0" />
-                                                                    {duty}
-                                                                </span>
-                                                            );
-                                                        })}
+                                                        {teacher.additionalDuties.map(
+                                                            (duty) => {
+                                                                const highlighted =
+                                                                    isHighlightedDuty(duty);
+                                                                return (
+                                                                    <span
+                                                                        key={duty}
+                                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${highlighted
+                                                                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/35'
+                                                                                : 'bg-muted text-foreground/80 border-border'
+                                                                            }`}
+                                                                    >
+                                                                        <Briefcase
+                                                                            size={10}
+                                                                            className="shrink-0"
+                                                                        />
+                                                                        {duty}
+                                                                    </span>
+                                                                );
+                                                            }
+                                                        )}
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <div className="flex items-center gap-3 shrink-0">
+                                            <div className="flex items-center justify-end gap-2.5 shrink-0 pl-9 sm:pl-0">
+                                                {/* Tombol Kelola HP Terdaftar */}
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setSelectedTeacherForDevices(
+                                                            teacher
+                                                        )
+                                                    }
+                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${pendingDevCount > 0
+                                                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-200'
+                                                            : activeDevCount > 0
+                                                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                                                                : 'bg-muted/60 border-border text-muted-foreground hover:text-foreground'
+                                                        }`}
+                                                    title={
+                                                        isEnglish
+                                                            ? 'Manage registered phones for this teacher'
+                                                            : 'Kelola HP terdaftar milik guru ini'
+                                                    }
+                                                >
+                                                    <Smartphone size={12} />
+                                                    <span>
+                                                        {activeDevCount} HP
+                                                        {pendingDevCount > 0
+                                                            ? ` (+${pendingDevCount})`
+                                                            : ''}
+                                                    </span>
+                                                </button>
+
                                                 <span
-                                                    className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${teacher.allowDesktopAttendance
-                                                        ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
-                                                        : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                                                    className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${teacher.allowDesktopAttendance
+                                                            ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                                                            : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
                                                         }`}
                                                 >
                                                     {teacher.allowDesktopAttendance ? (
                                                         <>
                                                             <Monitor size={11} />{' '}
-                                                            {t('attendanceSettings.badgeDesktopAllowed')}
+                                                            {t(
+                                                                'attendanceSettings.badgeDesktopAllowed'
+                                                            )}
                                                         </>
                                                     ) : (
                                                         <>
                                                             <Smartphone size={11} />{' '}
-                                                            {t('attendanceSettings.badgeMobileOnly')}
+                                                            {t(
+                                                                'attendanceSettings.badgeMobileOnly'
+                                                            )}
                                                         </>
                                                     )}
                                                 </span>
@@ -894,24 +1381,30 @@ export function TeacherDesktopAccessCard({
                                                 <button
                                                     type="button"
                                                     role="switch"
-                                                    aria-checked={teacher.allowDesktopAttendance}
+                                                    aria-checked={
+                                                        teacher.allowDesktopAttendance
+                                                    }
                                                     aria-label={t(
                                                         'attendanceSettings.ariaToggleDesktopFor',
                                                         { name: teacher.fullName }
                                                     )}
-                                                    disabled={isBusyRow || isUpdatingGlobal}
+                                                    disabled={
+                                                        isBusyRow || isUpdatingGlobal
+                                                    }
                                                     onClick={() =>
-                                                        void handleToggleSingleTeacher(teacher)
+                                                        void handleToggleSingleTeacher(
+                                                            teacher
+                                                        )
                                                     }
                                                     className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center cursor-pointer disabled:opacity-50 ${teacher.allowDesktopAttendance
-                                                        ? 'bg-blue-600'
-                                                        : 'bg-slate-300 dark:bg-slate-600'
+                                                            ? 'bg-blue-600'
+                                                            : 'bg-slate-300 dark:bg-slate-600'
                                                         }`}
                                                 >
                                                     <span
                                                         className={`w-5 h-5 rounded-full bg-white shadow-sm transform transition-transform flex items-center justify-center ${teacher.allowDesktopAttendance
-                                                            ? 'translate-x-5'
-                                                            : 'translate-x-0'
+                                                                ? 'translate-x-5'
+                                                                : 'translate-x-0'
                                                             }`}
                                                     >
                                                         {isBusyRow && (
@@ -944,12 +1437,16 @@ export function TeacherDesktopAccessCard({
                                             setPageSize(Number(e.target.value));
                                             setCurrentPage(1);
                                         }}
-                                        aria-label={t('attendanceSettings.ariaPageSize')}
+                                        aria-label={t(
+                                            'attendanceSettings.ariaPageSize'
+                                        )}
                                         className="form-input w-auto! text-xs py-1 px-2 bg-card font-medium"
                                     >
                                         {TEACHER_PAGE_SIZE_OPTIONS.map((opt) => (
                                             <option key={opt} value={opt}>
-                                                {t('attendanceSettings.perPageOption', { count: opt })}
+                                                {t('attendanceSettings.perPageOption', {
+                                                    count: opt,
+                                                })}
                                             </option>
                                         ))}
                                     </select>
@@ -961,7 +1458,9 @@ export function TeacherDesktopAccessCard({
                                             type="button"
                                             disabled={safeCurrentPage <= 1}
                                             onClick={() =>
-                                                setCurrentPage((p) => Math.max(1, p - 1))
+                                                setCurrentPage((p) =>
+                                                    Math.max(1, p - 1)
+                                                )
                                             }
                                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer font-medium"
                                         >
@@ -980,7 +1479,9 @@ export function TeacherDesktopAccessCard({
                                             type="button"
                                             disabled={safeCurrentPage >= totalPages}
                                             onClick={() =>
-                                                setCurrentPage((p) => Math.min(totalPages, p + 1))
+                                                setCurrentPage((p) =>
+                                                    Math.min(totalPages, p + 1)
+                                                )
                                             }
                                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer font-medium"
                                         >
@@ -993,6 +1494,173 @@ export function TeacherDesktopAccessCard({
                         </div>
                     )}
                 </>
+            )}
+
+            {/* MODAL KELOLA PERANGKAT HP PER GURU */}
+            {selectedTeacherForDevices && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                    role="dialog"
+                    aria-modal="true"
+                >
+                    <div className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-xl overflow-hidden">
+                        <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
+                            <div>
+                                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                                    <Smartphone
+                                        size={16}
+                                        className="text-emerald-600"
+                                    />
+                                    {isEnglish
+                                        ? `Registered Devices: ${selectedTeacherForDevices.fullName}`
+                                        : `Perangkat Terdaftar: ${selectedTeacherForDevices.fullName}`}
+                                </h3>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    {isEnglish
+                                        ? 'Approve new devices, revoke compromised phones, or reset quota when a teacher replaces their smartphone.'
+                                        : 'Setujui HP baru, blokir perangkat, atau hapus perangkat lama jika guru berganti ponsel.'}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedTeacherForDevices(null)}
+                                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground cursor-pointer"
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
+
+                        <div className="p-5 max-h-[65vh] overflow-y-auto space-y-3">
+                            {activeModalDevices.length === 0 ? (
+                                <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
+                                    {isEnglish
+                                        ? 'No smartphone registered yet. Device will be recorded automatically on next GPS clock-in.'
+                                        : 'Belum ada perangkat HP yang tercatat. Perangkat akan otomatis terdaftar saat guru melakukan presensi GPS berikutnya.'}
+                                </div>
+                            ) : (
+                                activeModalDevices.map((dev) => {
+                                    const isBusy = managingDeviceId === dev.id;
+                                    return (
+                                        <div
+                                            key={dev.id}
+                                            className="p-3.5 rounded-xl border border-border bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                                        >
+                                            <div className="space-y-1 min-w-0">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="font-bold text-foreground">
+                                                        {dev.deviceName}
+                                                    </span>
+                                                    {dev.isPrimary && (
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300">
+                                                            <Star size={10} /> Utama
+                                                        </span>
+                                                    )}
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${dev.status === 'ACTIVE'
+                                                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                                                : dev.status === 'PENDING'
+                                                                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                                                                    : 'bg-red-500/15 text-red-700 dark:text-red-300'
+                                                            }`}
+                                                    >
+                                                        {dev.status}
+                                                    </span>
+                                                </div>
+                                                <p className="text-[11px] font-mono text-muted-foreground truncate">
+                                                    ID: {dev.deviceFingerprint}
+                                                </p>
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    IP Terakhir:{' '}
+                                                    <span className="font-mono">
+                                                        {dev.lastIpAddress || '-'}
+                                                    </span>{' '}
+                                                    · Dipakai:{' '}
+                                                    {formatShortDateTime(dev.lastUsedAt)}
+                                                </p>
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                                {dev.status !== 'ACTIVE' && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isBusy}
+                                                        onClick={() =>
+                                                            void handleManageDeviceAction(
+                                                                dev,
+                                                                'APPROVE'
+                                                            )
+                                                        }
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50"
+                                                    >
+                                                        <Check size={12} /> Setujui
+                                                    </button>
+                                                )}
+
+                                                {dev.status === 'ACTIVE' &&
+                                                    !dev.isPrimary && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={isBusy}
+                                                            onClick={() =>
+                                                                void handleManageDeviceAction(
+                                                                    dev,
+                                                                    'SET_PRIMARY'
+                                                                )
+                                                            }
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-border bg-card hover:bg-muted cursor-pointer disabled:opacity-50"
+                                                        >
+                                                            <Star size={12} /> Utama
+                                                        </button>
+                                                    )}
+
+                                                {dev.status === 'ACTIVE' && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isBusy}
+                                                        onClick={() =>
+                                                            void handleManageDeviceAction(
+                                                                dev,
+                                                                'REVOKE'
+                                                            )
+                                                        }
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/30 cursor-pointer disabled:opacity-50"
+                                                    >
+                                                        <Ban size={12} /> Cabut
+                                                    </button>
+                                                )}
+
+                                                <button
+                                                    type="button"
+                                                    disabled={isBusy}
+                                                    onClick={() =>
+                                                        void handleManageDeviceAction(
+                                                            dev,
+                                                            'DELETE'
+                                                        )
+                                                    }
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-500/15 hover:bg-red-500/25 text-red-700 dark:text-red-300 border border-red-500/30 cursor-pointer disabled:opacity-50"
+                                                    title="Hapus perangkat agar kuota HP guru ter-reset"
+                                                >
+                                                    <Trash2 size={12} /> Reset
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+
+                        <div className="px-5 py-3 border-t border-border bg-muted/25 flex justify-end">
+                            <button
+                                type="button"
+                                onClick={() => setSelectedTeacherForDevices(null)}
+                                className="px-4 py-1.5 rounded-xl text-xs font-semibold border border-border bg-card hover:bg-muted cursor-pointer"
+                            >
+                                {isEnglish ? 'Close' : 'Tutup'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );

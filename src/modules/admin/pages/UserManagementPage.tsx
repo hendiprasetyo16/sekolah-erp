@@ -67,6 +67,7 @@ import {
     SelectMasterCandidatesModal,
 } from '../components/UserManagementForms';
 import { UserManagementTable } from '../components/UserManagementTable';
+import { SecurityAuditPanel } from '../components/SecurityAuditPanel';
 
 const EMPTY_TAB_COUNTS: UserTabCounts = {
     semua: 0,
@@ -75,6 +76,8 @@ const EMPTY_TAB_COUNTS: UserTabCounts = {
     siswa: 0,
     orangtua: 0,
 };
+
+type ActiveManagementView = 'users' | 'security_audit';
 
 export function UserManagementPage() {
     const { school, user: currentUser } = useAuthStore();
@@ -111,8 +114,9 @@ export function UserManagementPage() {
     };
 
     // ------------------------------------------
-    // FILTER, SORT & MODAL STATES
+    // VIEW, FILTER, SORT & MODAL STATES
     // ------------------------------------------
+    const [activeView, setActiveView] = useState<ActiveManagementView>('users');
     const [activeTab, setActiveTab] = useState<UserTabKey>('semua');
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [debouncedSearch, setDebouncedSearch] = useState<string>('');
@@ -132,6 +136,12 @@ export function UserManagementPage() {
     const [isGenerateAllModalOpen, setIsGenerateAllModalOpen] = useState(false);
     const [isDeleteSelectedModalOpen, setIsDeleteSelectedModalOpen] = useState(false);
     const [isDeleteAllModalOpen, setIsDeleteAllModalOpen] = useState(false);
+
+    useEffect(() => {
+        if (!canManageUsers && activeView === 'security_audit') {
+            setActiveView('users');
+        }
+    }, [canManageUsers, activeView]);
 
     // Debounce pencarian 250ms agar mengetik tetap mulus tanpa spam kueri DB
     useEffect(() => {
@@ -804,7 +814,7 @@ export function UserManagementPage() {
                     </h1>
                     <p className="mt-1 text-sm text-muted-foreground">{tUM('pageSubtitle')}</p>
                 </div>
-                {canManageUsers && (
+                {canManageUsers && activeView === 'users' && (
                     <Button
                         onClick={() => setIsAddUserModalOpen(true)}
                         className="bg-emerald-600 text-white shadow-md hover:bg-emerald-700"
@@ -832,238 +842,289 @@ export function UserManagementPage() {
                 </div>
             )}
 
-            <div className="space-y-4 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm">
-                {/* ================= TAB FILTER ================= */}
-                <div className="w-full overflow-x-auto pb-1">
-                    <Tabs value={activeTab} onValueChange={handleTabChange} className="w-max">
-                        <TabsList className="h-auto gap-1 bg-muted/50 p-1">
-                            {TAB_ITEMS.map(({ value, label, icon: Icon }) => {
-                                const isActive = activeTab === value;
-                                return (
-                                    <TabsTrigger
-                                        key={value}
-                                        value={value}
-                                        className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-muted-foreground transition-all hover:text-foreground data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:text-white"
-                                    >
-                                        <Icon size={14} />
-                                        {label}
-                                        <span
-                                            className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${isActive
-                                                    ? 'bg-white/20 text-white'
-                                                    : 'bg-muted text-muted-foreground'
-                                                }`}
-                                        >
-                                            {tabCounts[value] ?? 0}
-                                        </span>
-                                    </TabsTrigger>
-                                );
-                            })}
-                        </TabsList>
-                    </Tabs>
+            {/* ================= SWITCHER UTAMA (AKUN PENGGUNA vs AUDIT KEAMANAN) ================= */}
+            {canManageUsers && (
+                <div
+                    role="tablist"
+                    aria-label={
+                        lang === 'id'
+                            ? 'Navigasi Manajemen Pengguna'
+                            : 'User Management Navigation'
+                    }
+                    className="flex w-fit max-w-full flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 p-1.5"
+                >
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeView === 'users'}
+                        onClick={() => setActiveView('users')}
+                        className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${activeView === 'users'
+                                ? 'bg-emerald-600 text-white shadow-sm'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                    >
+                        <Users className="h-4 w-4 shrink-0" />
+                        <span>
+                            {lang === 'id' ? 'Daftar Akun Pengguna' : 'User Accounts'}
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeView === 'security_audit'}
+                        onClick={() => setActiveView('security_audit')}
+                        className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${activeView === 'security_audit'
+                                ? 'bg-blue-600 text-white shadow-sm'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                    >
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        <span>
+                            {lang === 'id'
+                                ? 'Audit Keamanan & Perangkat'
+                                : 'Security & Device Audit'}
+                        </span>
+                    </button>
                 </div>
+            )}
 
-                {/* ================= TOOLBAR ================= */}
-                <div className="border-b border-border pb-4">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        {/* SEARCH */}
-                        <div className="relative w-full min-w-0 lg:max-w-md lg:flex-1">
-                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                            <Input
-                                placeholder={tUM('searchPlaceholder')}
-                                value={searchQuery}
-                                onChange={(e) => handleSearchChange(e.target.value)}
-                                className="h-10 w-full pl-9"
-                            />
-                        </div>
+            {canManageUsers && activeView === 'security_audit' ? (
+                <SecurityAuditPanel schoolId={activeSchoolId} />
+            ) : (
+                <div className="space-y-4 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm">
+                    {/* ================= TAB FILTER ================= */}
+                    <div className="w-full overflow-x-auto pb-1">
+                        <Tabs value={activeTab} onValueChange={handleTabChange} className="w-max">
+                            <TabsList className="h-auto gap-1 bg-muted/50 p-1">
+                                {TAB_ITEMS.map(({ value, label, icon: Icon }) => {
+                                    const isActive = activeTab === value;
+                                    return (
+                                        <TabsTrigger
+                                            key={value}
+                                            value={value}
+                                            className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-muted-foreground transition-all hover:text-foreground data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:text-white"
+                                        >
+                                            <Icon size={14} />
+                                            {label}
+                                            <span
+                                                className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${isActive
+                                                        ? 'bg-white/20 text-white'
+                                                        : 'bg-muted text-muted-foreground'
+                                                    }`}
+                                            >
+                                                {tabCounts[value] ?? 0}
+                                            </span>
+                                        </TabsTrigger>
+                                    );
+                                })}
+                            </TabsList>
+                        </Tabs>
+                    </div>
 
-                        {/* ACTIONS */}
-                        <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap lg:justify-end">
-                            {/* SORTIR */}
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        className="h-10 min-w-33 grow justify-center gap-2 whitespace-nowrap px-3 sm:grow-0 sm:px-4"
-                                    >
-                                        {sortConfig.key === 'none' ? (
-                                            <ArrowUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                        ) : sortConfig.direction === 'asc' ? (
-                                            <ArrowDown className="h-4 w-4 shrink-0 text-primary" />
-                                        ) : (
-                                            <ArrowUp className="h-4 w-4 shrink-0 text-primary" />
-                                        )}
-                                        <span className="font-normal">{sortLabel}</span>
-                                        <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
-                                    </Button>
-                                </DropdownMenuTrigger>
+                    {/* ================= TOOLBAR ================= */}
+                    <div className="border-b border-border pb-4">
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            {/* SEARCH */}
+                            <div className="relative w-full min-w-0 lg:max-w-md lg:flex-1">
+                                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    placeholder={tUM('searchPlaceholder')}
+                                    value={searchQuery}
+                                    onChange={(e) => handleSearchChange(e.target.value)}
+                                    className="h-10 w-full pl-9"
+                                />
+                            </div>
 
-                                <DropdownMenuContent align="end" className="w-52">
-                                    <DropdownMenuItem
-                                        onClick={() =>
-                                            handleSortChange({ key: 'fullName', direction: 'asc' })
-                                        }
-                                        className="cursor-pointer"
-                                    >
-                                        <ArrowDownAZ className="mr-2 h-4 w-4 shrink-0" />
-                                        {lang === 'id' ? 'Nama (A - Z)' : 'Name (A - Z)'}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        onClick={() =>
-                                            handleSortChange({
-                                                key: 'fullName',
-                                                direction: 'desc',
-                                            })
-                                        }
-                                        className="cursor-pointer"
-                                    >
-                                        <ArrowUpZA className="mr-2 h-4 w-4 shrink-0" />
-                                        {lang === 'id' ? 'Nama (Z - A)' : 'Name (Z - A)'}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        onClick={() =>
-                                            handleSortChange({ key: 'role', direction: 'asc' })
-                                        }
-                                        className="cursor-pointer"
-                                    >
-                                        <ArrowDown className="mr-2 h-4 w-4 shrink-0" /> Role (A - Z)
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        onClick={() =>
-                                            handleSortChange({ key: 'isActive', direction: 'asc' })
-                                        }
-                                        className="cursor-pointer"
-                                    >
-                                        <CheckCircle2 className="mr-2 h-4 w-4 shrink-0" />
-                                        {lang === 'id' ? 'Status Aktif' : 'Active Status'}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                        onClick={() =>
-                                            handleSortChange({ key: 'none', direction: 'asc' })
-                                        }
-                                        className={`cursor-pointer ${sortConfig.key === 'none'
-                                                ? 'bg-primary/10 text-primary'
-                                                : ''
-                                            }`}
-                                    >
-                                        <ArrowUpDown className="mr-2 h-4 w-4 shrink-0" /> Reset
-                                        (Default)
-                                    </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-
-                            {/* GENERATE DATA */}
-                            {canManageUsers && activeBulkGroup && (
+                            {/* ACTIONS */}
+                            <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap lg:justify-end">
+                                {/* SORTIR */}
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                         <Button
                                             type="button"
-                                            disabled={!activeSchoolId}
-                                            className="h-10 grow justify-center gap-2 whitespace-nowrap bg-blue-600 px-3 text-white hover:bg-blue-700 sm:grow-0 sm:px-4"
+                                            variant="outline"
+                                            className="h-10 min-w-33 grow justify-center gap-2 whitespace-nowrap px-3 sm:grow-0 sm:px-4"
                                         >
-                                            <DatabaseZap className="h-4 w-4 shrink-0" />
-                                            <span>{tUM('generateData')}</span>
-                                            <ChevronDown className="h-4 w-4 shrink-0 opacity-70" />
+                                            {sortConfig.key === 'none' ? (
+                                                <ArrowUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                            ) : sortConfig.direction === 'asc' ? (
+                                                <ArrowDown className="h-4 w-4 shrink-0 text-primary" />
+                                            ) : (
+                                                <ArrowUp className="h-4 w-4 shrink-0 text-primary" />
+                                            )}
+                                            <span className="font-normal">{sortLabel}</span>
+                                            <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
                                         </Button>
                                     </DropdownMenuTrigger>
 
-                                    <DropdownMenuContent align="end" className="w-64">
+                                    <DropdownMenuContent align="end" className="w-52">
                                         <DropdownMenuItem
-                                            className="cursor-pointer font-medium text-blue-600 focus:bg-blue-50 focus:text-blue-700 dark:text-blue-400 dark:focus:bg-blue-500/10"
-                                            onClick={() => setIsGenerateAllModalOpen(true)}
+                                            onClick={() =>
+                                                handleSortChange({ key: 'fullName', direction: 'asc' })
+                                            }
+                                            className="cursor-pointer"
                                         >
-                                            <DatabaseZap className="mr-2 h-4 w-4 shrink-0" />
-                                            {tUM('generateAll')}
+                                            <ArrowDownAZ className="mr-2 h-4 w-4 shrink-0" />
+                                            {lang === 'id' ? 'Nama (A - Z)' : 'Name (A - Z)'}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            onClick={() =>
+                                                handleSortChange({
+                                                    key: 'fullName',
+                                                    direction: 'desc',
+                                                })
+                                            }
+                                            className="cursor-pointer"
+                                        >
+                                            <ArrowUpZA className="mr-2 h-4 w-4 shrink-0" />
+                                            {lang === 'id' ? 'Nama (Z - A)' : 'Name (Z - A)'}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            onClick={() =>
+                                                handleSortChange({ key: 'role', direction: 'asc' })
+                                            }
+                                            className="cursor-pointer"
+                                        >
+                                            <ArrowDown className="mr-2 h-4 w-4 shrink-0" /> Role (A - Z)
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            onClick={() =>
+                                                handleSortChange({ key: 'isActive', direction: 'asc' })
+                                            }
+                                            className="cursor-pointer"
+                                        >
+                                            <CheckCircle2 className="mr-2 h-4 w-4 shrink-0" />
+                                            {lang === 'id' ? 'Status Aktif' : 'Active Status'}
                                         </DropdownMenuItem>
                                         <DropdownMenuSeparator />
                                         <DropdownMenuItem
-                                            className="cursor-pointer"
-                                            onClick={() => setIsSelectMasterModalOpen(true)}
+                                            onClick={() =>
+                                                handleSortChange({ key: 'none', direction: 'asc' })
+                                            }
+                                            className={`cursor-pointer ${sortConfig.key === 'none'
+                                                    ? 'bg-primary/10 text-primary'
+                                                    : ''
+                                                }`}
                                         >
-                                            <UserPlus className="mr-2 h-4 w-4 shrink-0 text-emerald-600" />
-                                            <span className="truncate">
-                                                {lang === 'id'
-                                                    ? 'Generate Terpilih dari Master'
-                                                    : 'Generate Selected from Master'}
-                                            </span>
+                                            <ArrowUpDown className="mr-2 h-4 w-4 shrink-0" /> Reset
+                                            (Default)
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
-                            )}
 
-                            {/* AKSI BARIS TERCENTANG (RESET SANDI AWAL & HAPUS) */}
-                            {canManageUsers &&
-                                (eligibleSelectedUsers.length > 0 ? (
-                                    <>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            className="h-10 grow justify-center gap-2 whitespace-nowrap border-amber-300 px-3 text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:border-amber-500/30 dark:text-amber-300 dark:hover:bg-amber-500/10 sm:grow-0 sm:px-4"
-                                            onClick={() => setIsGenerateSelectedModalOpen(true)}
-                                        >
-                                            <KeyRound className="h-4 w-4 shrink-0" />
-                                            <span>
-                                                {lang === 'id'
-                                                    ? `Reset Sandi Awal (${eligibleSelectedUsers.length})`
-                                                    : `Reset Initial Password (${eligibleSelectedUsers.length})`}
-                                            </span>
-                                        </Button>
+                                {/* GENERATE DATA */}
+                                {canManageUsers && activeBulkGroup && (
+                                    <DropdownMenu>
+                                        <DropdownMenuTrigger asChild>
+                                            <Button
+                                                type="button"
+                                                disabled={!activeSchoolId}
+                                                className="h-10 grow justify-center gap-2 whitespace-nowrap bg-blue-600 px-3 text-white hover:bg-blue-700 sm:grow-0 sm:px-4"
+                                            >
+                                                <DatabaseZap className="h-4 w-4 shrink-0" />
+                                                <span>{tUM('generateData')}</span>
+                                                <ChevronDown className="h-4 w-4 shrink-0 opacity-70" />
+                                            </Button>
+                                        </DropdownMenuTrigger>
 
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            className="h-10 grow justify-center gap-2 whitespace-nowrap border-red-200 px-3 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10 sm:grow-0 sm:px-4"
-                                            onClick={() => setIsDeleteSelectedModalOpen(true)}
-                                        >
-                                            <Trash2 className="h-4 w-4 shrink-0" />
-                                            <span>
-                                                {tUM('deleteSelected')} ({eligibleSelectedUsers.length})
-                                            </span>
-                                        </Button>
-                                    </>
-                                ) : (
-                                    isSuperAdmin &&
-                                    activeBulkGroup &&
-                                    activeSchoolId && (
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            className="h-10 grow justify-center gap-2 whitespace-nowrap border-red-200 px-3 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10 sm:grow-0 sm:px-4"
-                                            onClick={() => setIsDeleteAllModalOpen(true)}
-                                        >
-                                            <AlertCircle className="h-4 w-4 shrink-0" />
-                                            <span>{tUM('bulkDeleteAll')}</span>
-                                        </Button>
-                                    )
-                                ))}
+                                        <DropdownMenuContent align="end" className="w-64">
+                                            <DropdownMenuItem
+                                                className="cursor-pointer font-medium text-blue-600 focus:bg-blue-50 focus:text-blue-700 dark:text-blue-400 dark:focus:bg-blue-500/10"
+                                                onClick={() => setIsGenerateAllModalOpen(true)}
+                                            >
+                                                <DatabaseZap className="mr-2 h-4 w-4 shrink-0" />
+                                                {tUM('generateAll')}
+                                            </DropdownMenuItem>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                                className="cursor-pointer"
+                                                onClick={() => setIsSelectMasterModalOpen(true)}
+                                            >
+                                                <UserPlus className="mr-2 h-4 w-4 shrink-0 text-emerald-600" />
+                                                <span className="truncate">
+                                                    {lang === 'id'
+                                                        ? 'Generate Terpilih dari Master'
+                                                        : 'Generate Selected from Master'}
+                                                </span>
+                                            </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
+                                )}
+
+                                {/* AKSI BARIS TERCENTANG (RESET SANDI AWAL & HAPUS) */}
+                                {canManageUsers &&
+                                    (eligibleSelectedUsers.length > 0 ? (
+                                        <>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                className="h-10 grow justify-center gap-2 whitespace-nowrap border-amber-300 px-3 text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:border-amber-500/30 dark:text-amber-300 dark:hover:bg-amber-500/10 sm:grow-0 sm:px-4"
+                                                onClick={() => setIsGenerateSelectedModalOpen(true)}
+                                            >
+                                                <KeyRound className="h-4 w-4 shrink-0" />
+                                                <span>
+                                                    {lang === 'id'
+                                                        ? `Reset Sandi Awal (${eligibleSelectedUsers.length})`
+                                                        : `Reset Initial Password (${eligibleSelectedUsers.length})`}
+                                                </span>
+                                            </Button>
+
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                className="h-10 grow justify-center gap-2 whitespace-nowrap border-red-200 px-3 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10 sm:grow-0 sm:px-4"
+                                                onClick={() => setIsDeleteSelectedModalOpen(true)}
+                                            >
+                                                <Trash2 className="h-4 w-4 shrink-0" />
+                                                <span>
+                                                    {tUM('deleteSelected')} ({eligibleSelectedUsers.length})
+                                                </span>
+                                            </Button>
+                                        </>
+                                    ) : (
+                                        isSuperAdmin &&
+                                        activeBulkGroup &&
+                                        activeSchoolId && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                className="h-10 grow justify-center gap-2 whitespace-nowrap border-red-200 px-3 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10 sm:grow-0 sm:px-4"
+                                                onClick={() => setIsDeleteAllModalOpen(true)}
+                                            >
+                                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                                <span>{tUM('bulkDeleteAll')}</span>
+                                            </Button>
+                                        )
+                                    ))}
+                            </div>
                         </div>
                     </div>
-                </div>
 
-                {/* ================= TABEL & PAGINATION ================= */}
-                <UserManagementTable
-                    users={paginatedUsers}
-                    totalFilteredCount={totalFilteredCount}
-                    isLoading={isLoading}
-                    lang={lang}
-                    currentPage={currentPage}
-                    totalPages={totalPages}
-                    sortConfig={sortConfig}
-                    selectedUserIds={selectedUserIds}
-                    currentUserId={currentUser?.id}
-                    isSuperAdmin={isSuperAdmin}
-                    canManageUsers={canManageUsers}
-                    onSort={handleColumnSort}
-                    onPageChange={setCurrentPage}
-                    onSelectAllPage={handleSelectAllPage}
-                    onToggleSelectUser={handleToggleSelectUser}
-                    onEditUser={setUserToEdit}
-                    onResetPassword={setUserToReset}
-                    onToggleStatus={(target) => toggleStatusMutation.mutate(target)}
-                    onDeleteUser={setUserToDelete}
-                />
-            </div>
+                    {/* ================= TABEL & PAGINATION ================= */}
+                    <UserManagementTable
+                        users={paginatedUsers}
+                        totalFilteredCount={totalFilteredCount}
+                        isLoading={isLoading}
+                        lang={lang}
+                        currentPage={currentPage}
+                        totalPages={totalPages}
+                        sortConfig={sortConfig}
+                        selectedUserIds={selectedUserIds}
+                        currentUserId={currentUser?.id}
+                        isSuperAdmin={isSuperAdmin}
+                        canManageUsers={canManageUsers}
+                        onSort={handleColumnSort}
+                        onPageChange={setCurrentPage}
+                        onSelectAllPage={handleSelectAllPage}
+                        onToggleSelectUser={handleToggleSelectUser}
+                        onEditUser={setUserToEdit}
+                        onResetPassword={setUserToReset}
+                        onToggleStatus={(target) => toggleStatusMutation.mutate(target)}
+                        onDeleteUser={setUserToDelete}
+                    />
+                </div>
+            )}
         </div>
     );
 }

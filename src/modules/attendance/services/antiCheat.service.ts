@@ -13,6 +13,7 @@ export const SECURITY_CONFIG = {
   GPS_SAMPLE_COUNT: 3, // Jumlah pengambilan sampel GPS beruntun
   GPS_SAMPLE_TIMEOUT_MS: 12000, // Batas waktu tunggu pengambilan sampel GPS (ms)
   MAX_HUMAN_SPEED_MPS: 35, // Kecepatan perpindahan maks antar sampel (~126 km/jam)
+  COARSE_GPS_ACCURACY_THRESHOLD_METERS: 100, // Abaikan lompatan jarak saat sinyal masih kasar (Wi-Fi/Cell)
 } as const;
 
 export interface EnvironmentAuditResult {
@@ -137,9 +138,16 @@ export function inspectDeviceEnvironment(
     flags.push('DESKTOP_BROWSER');
   }
 
-  // Format telemetri selaras dengan pengecekan p_device_telemetry->>'deviceType' di RPC SQL v20.2
+  const clientChannel = isAndroidApk
+    ? 'APK_NATIVE'
+    : platformInfo.isDesktop
+      ? 'DESKTOP_WEB'
+      : 'MOBILE_WEB';
+
+  // Format telemetri selaras dengan pengecekan p_device_telemetry->>'deviceType' di RPC SQL
   const telemetry: Record<string, unknown> = {
     deviceType: platformInfo.isDesktop ? 'DESKTOP' : 'MOBILE',
+    clientChannel,
     deviceLabel: platformInfo.deviceLabel,
     isAndroidApk,
     ua: ua.slice(0, 180),
@@ -355,6 +363,15 @@ export function acquireVerifiedGpsPosition(
       for (let i = 1; i < samples.length; i++) {
         const prev = samples[i - 1];
         const curr = samples[i];
+
+        // Abaikan perbandingan kecepatan jika salah satu sampel masih berupa lokasi perkiraan jaringan/Wi-Fi
+        if (
+          prev.accuracy > SECURITY_CONFIG.COARSE_GPS_ACCURACY_THRESHOLD_METERS ||
+          curr.accuracy > SECURITY_CONFIG.COARSE_GPS_ACCURACY_THRESHOLD_METERS
+        ) {
+          continue;
+        }
+
         const dist = calculateDistance(prev.lat, prev.lng, curr.lat, curr.lng);
         const dtSec = Math.max(0.5, (curr.timestamp - prev.timestamp) / 1000);
         const speedMps = dist / dtSec;

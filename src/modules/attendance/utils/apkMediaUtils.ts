@@ -1,3 +1,4 @@
+// src/modules/attendance/utils/apkMediaUtils.ts
 /**
  * Utilitas Media, Kamera, dan Telemetri Keamanan Presensi
  * Dioptimalkan untuk Web Browser & Android APK (Capacitor / WebView)
@@ -124,10 +125,48 @@ function canvasToJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<B
 }
 
 /**
- * Mendeteksi jenis perangkat (APK/Mobile vs Desktop) dan indikator anomali
- * untuk dikirimkan ke RPC 'submit_teacher_gps_attendance'.
+ * Menghasilkan fingerprint perangkat deterministik berbasis karakteristik browser/WebView
+ * untuk pencatatan audit perangkat pada RPC presensi.
  */
-export function collectAttendanceTelemetry(gpsAccuracy?: number | null): AttendanceTelemetryResult {
+export function buildClientDeviceFingerprint(): string {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') {
+    return 'unknown-device';
+  }
+
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const rawTraits = [
+    nav.userAgent || '',
+    nav.platform || '',
+    nav.language || '',
+    String(nav.hardwareConcurrency ?? 0),
+    String(nav.deviceMemory ?? 0),
+    `${window.screen.width}x${window.screen.height}x${window.screen.colorDepth ?? 24}`,
+    Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+  ].join('|');
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < rawTraits.length; i++) {
+    const ch = rawTraits.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+
+  const part1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const part2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `fp_${part1}${part2}`;
+}
+
+/**
+ * Mendeteksi jenis perangkat (APK/Mobile vs Desktop), fingerprint perangkat,
+ * dan indikator anomali untuk dikirimkan ke RPC 'submit_teacher_gps_attendance'.
+ */
+export function collectAttendanceTelemetry(
+  gpsAccuracy?: number | null,
+  externalDeviceFingerprint?: string | null
+): AttendanceTelemetryResult {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const isCapacitorNative =
     typeof window !== 'undefined' &&
@@ -161,11 +200,18 @@ export function collectAttendanceTelemetry(gpsAccuracy?: number | null): Attenda
     isSuspectedMock = true;
   }
 
+  const deviceFingerprint =
+    externalDeviceFingerprint && externalDeviceFingerprint.trim().length > 0
+      ? externalDeviceFingerprint.trim()
+      : buildClientDeviceFingerprint();
+
   return {
     isSuspectedMock,
     securityFlags,
     deviceTelemetry: {
-      deviceType: isDesktop ? 'DESKTOP' : isCapacitorNative ? 'APK_NATIVE' : 'MOBILE_WEB',
+      deviceType: isDesktop ? 'DESKTOP' : 'MOBILE',
+      clientChannel: isDesktop ? 'DESKTOP_WEB' : isCapacitorNative ? 'APK_NATIVE' : 'MOBILE_WEB',
+      deviceFingerprint,
       platform: typeof navigator !== 'undefined' ? navigator.platform : 'unknown',
       screenResolution:
         typeof window !== 'undefined' ? `${window.screen.width}x${window.screen.height}` : 'unknown',

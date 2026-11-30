@@ -1,5 +1,9 @@
 // src/modules/auth/services/auth.service.ts
 import { supabase } from '@/services/supabase.client';
+import {
+  recordCurrentUserLoginActivity,
+  clearLoginActivitySessionMarker,
+} from '@/services/securityAudit.service';
 import type { User, School, AcademicYear, UserRole } from '@/types/common.types';
 
 /**
@@ -228,15 +232,8 @@ export const authService = {
         };
       }
 
-      // 4. Catat waktu login terakhir dengan aman tanpa menggagalkan proses login
-      try {
-        await supabase
-          .from('users')
-          .update({ lastLogin: new Date().toISOString() })
-          .eq('id', userId);
-      } catch {
-        // Abaikan jika gagal memperbarui stempel waktu login terakhir
-      }
+      // 4. Catat waktu login terakhir, alamat IP publik, perangkat & audit log via RPC SECURITY DEFINER
+      await recordCurrentUserLoginActivity({ force: true });
 
       // 5. Muat tugas tambahan guru, data sekolah, dan tahun ajaran aktif secara paralel
       const [enrichedProfile, schoolData, academicYearData] = await Promise.all([
@@ -277,6 +274,7 @@ export const authService = {
     } finally {
       AUTH_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
       sessionStorage.removeItem(SESSION_ONLY_FLAG_KEY);
+      clearLoginActivitySessionMarker();
     }
   },
 

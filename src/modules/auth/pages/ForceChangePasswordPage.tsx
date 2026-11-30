@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { cn } from '@/utils/cn';
 import { detectDevicePlatform } from '@/utils/devicePlatform';
 import { supabase } from '@/services/supabase.client';
+import { recordPasswordChangeActivity } from '@/services/securityAudit.service';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { useUIStore } from '@/stores/ui.store';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -180,7 +181,10 @@ export function ForceChangePasswordPage() {
                 throw new Error(authError.message);
             }
 
-            // Trigger database otomatis mengelola kolom updatedAt
+            // Catat jejak perubahan password perdana (waktu, IP, perangkat) & reset isFirstLogin via RPC
+            await recordPasswordChangeActivity({ method: 'FORCE_FIRST_LOGIN' });
+
+            // Sinkronisasi tambahan isFirstLogin pada tabel public.users
             const { error: dbError } = await supabase
                 .from('users')
                 .update({ isFirstLogin: false })
