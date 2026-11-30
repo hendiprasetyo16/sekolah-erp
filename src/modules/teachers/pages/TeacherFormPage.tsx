@@ -583,9 +583,20 @@ export function TeacherFormPage() {
   const [pendingPhotoPreview, setPendingPhotoPreview] = useState<string | null>(null);
   const [photoLoadError, setPhotoLoadError] = useState(false);
 
-  const canSubmitForm = isEdit
-    ? hasPermission('teachers', 'update')
-    : hasPermission('teachers', 'create');
+  // Selaraskan pemeriksaan Super Admin dengan TeacherDetailPage
+  const isSuperAdmin = useMemo(() => {
+    const normalizedRole = String(currentUser?.role ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    return normalizedRole === 'super_admin';
+  }, [currentUser?.role]);
+
+  const canSubmitForm =
+    isSuperAdmin ||
+    (isEdit
+      ? hasPermission('teachers', 'update')
+      : hasPermission('teachers', 'create'));
 
   const activeSchoolId = useMemo(
     () =>
@@ -876,6 +887,7 @@ export function TeacherFormPage() {
       if (id) {
         queryClient.invalidateQueries({ queryKey: ['teacher', id] });
         queryClient.invalidateQueries({ queryKey: ['teacher-photo-history', id] });
+        queryClient.invalidateQueries({ queryKey: ['teacher-security-audit-single', id] });
       }
       toast.success(isEdit ? dict.toastUpdateSuccess : dict.toastCreateSuccess);
       if (result.photoUploadWarning) {
