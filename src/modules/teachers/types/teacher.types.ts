@@ -1,5 +1,6 @@
 // src/modules/teachers/types/teacher.types.ts
 import type { Gender } from '@/types/common.types';
+import type { TeacherRegisteredDeviceItem } from '@/services/securityAudit.service';
 
 /**
  * Status kepegawaian guru & tenaga kependidikan (`public.teachers.status`).
@@ -25,6 +26,21 @@ export type TeacherSortField =
   | 'createdAt';
 
 /**
+ * Ringkasan aktivitas login & perangkat terdaftar per guru (sinkron dengan SecurityAuditPanel).
+ */
+export interface TeacherDeviceAndLoginSummary {
+  userId: string | null;
+  teacherId: string | null;
+  lastLogin: string | null;
+  lastLoginIp: string | null;
+  lastLoginUserAgent: string | null;
+  activeDeviceCount: number;
+  pendingDeviceCount: number;
+  primaryDeviceName: string | null;
+  registeredDevices: TeacherRegisteredDeviceItem[];
+}
+
+/**
  * 1. DATA RINGKAS UNTUK TABEL & DAFTAR GURU
  */
 export interface TeacherListItem {
@@ -48,6 +64,15 @@ export interface TeacherListItem {
   isActive: boolean;
   allowDesktopAttendance?: boolean;
   photoUrl?: string | null;
+
+  // Data Audit Login & Perangkat Terdaftar (v23.2.0)
+  lastLogin?: string | null;
+  lastLoginIp?: string | null;
+  lastLoginUserAgent?: string | null;
+  activeDeviceCount?: number;
+  pendingDeviceCount?: number;
+  primaryDeviceName?: string | null;
+  registeredDevices?: TeacherRegisteredDeviceItem[];
 
   createdAt?: string;
   updatedAt?: string;
@@ -209,6 +234,7 @@ export interface TeacherListParams {
   isActive?: boolean;
   sortBy?: TeacherSortField | string;
   sortOrder?: 'asc' | 'desc';
+  includeSecurityAudit?: boolean;
 }
 
 /**
@@ -290,6 +316,10 @@ export interface TeacherSecurityAuditItem {
   passwordChangedAt?: string | null;
   passwordChangedIp?: string | null;
   passwordChangeCount: number;
+  activeDeviceCount?: number;
+  pendingDeviceCount?: number;
+  primaryDeviceName?: string | null;
+  registeredDevices?: TeacherRegisteredDeviceItem[];
 }
 
 export interface SecurityAuditLogEntry {
@@ -306,6 +336,8 @@ export interface SecurityAuditLogEntry {
   accountCategory?: SecurityAuditAccountCategory | null;
   ipAddress?: string | null;
   userAgent?: string | null;
+  deviceName?: string | null;
+  deviceFingerprint?: string | null;
   details?: Record<string, unknown> | null;
   createdAt: string;
 }
