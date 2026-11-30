@@ -99,7 +99,10 @@ const extractFriendlyErrorMessage = (
     if (typeof apiMessage === 'string' && apiMessage.trim() !== '') {
       return apiMessage;
     }
-    if (typeof errObj.response?.data?.error === 'string' && errObj.response.data.error.trim() !== '') {
+    if (
+      typeof errObj.response?.data?.error === 'string' &&
+      errObj.response.data.error.trim() !== ''
+    ) {
       return errObj.response.data.error;
     }
 
@@ -113,7 +116,11 @@ const extractFriendlyErrorMessage = (
           : 'Connection to server failed. Check your internet connection and try again.';
       }
 
-      if (lowerMsg.includes('duplicate key') || lowerMsg.includes('unique constraint') || errObj.code === '23505') {
+      if (
+        lowerMsg.includes('duplicate key') ||
+        lowerMsg.includes('unique constraint') ||
+        errObj.code === '23505'
+      ) {
         if (lowerMsg.includes('nip')) {
           return isId
             ? 'NIP tersebut sudah terdaftar pada guru lain di sekolah ini.'
@@ -140,7 +147,10 @@ const extractFriendlyErrorMessage = (
           : 'Invalid teacher ID format.';
       }
 
-      if (lowerMsg.includes('invalid input syntax') || lowerMsg.includes('date/time field value out of range')) {
+      if (
+        lowerMsg.includes('invalid input syntax') ||
+        lowerMsg.includes('date/time field value out of range')
+      ) {
         return isId
           ? 'Format tanggal atau angka tidak valid. Periksa kembali isian formulir Anda.'
           : 'Invalid date or number format. Please check your form inputs.';
@@ -178,7 +188,12 @@ const teacherSchema = z.object({
   religion: z.string().optional(),
   telepon: z.string().optional(),
   phone: z.string().optional(),
-  email: z.string().email('Email tidak valid').optional().or(z.literal('')),
+  email: z
+    .string()
+    .trim()
+    .email('Email tidak valid')
+    .optional()
+    .or(z.literal('')),
   address: z.string().optional(),
   dusun: z.string().optional(),
   rt: z.string().optional(),
@@ -236,18 +251,22 @@ const teacherSchema = z.object({
   baseSalary: z
     .string()
     .optional()
-    .refine(
-      (val) => !val || (!Number.isNaN(Number(val)) && Number(val) >= 0),
-      'Gaji pokok tidak boleh negatif'
-    ),
+    .refine((val) => {
+      const trimmed = val?.trim();
+      if (!trimmed) return true;
+      const num = Number(trimmed);
+      return Number.isFinite(num) && num >= 0;
+    }, 'Gaji pokok tidak boleh negatif'),
   subjects: z.string().optional(),
   maxHoursPerWeek: z
     .string()
     .optional()
-    .refine(
-      (val) => !val || (!Number.isNaN(Number(val)) && Number(val) > 0),
-      'Maksimal jam per minggu harus lebih dari 0'
-    ),
+    .refine((val) => {
+      const trimmed = val?.trim();
+      if (!trimmed) return true;
+      const num = Number(trimmed);
+      return Number.isFinite(num) && num > 0;
+    }, 'Maksimal jam per minggu harus lebih dari 0'),
 });
 
 type TeacherFormValues = z.infer<typeof teacherSchema>;
@@ -792,8 +811,10 @@ export function TeacherFormPage() {
   const mutation = useMutation<SaveTeacherMutationResult, unknown, TeacherFormValues>({
     mutationFn: async (values: TeacherFormValues) => {
       setFormError(null);
-      const targetSchoolId =
-        activeSchoolId ?? normalizeTeacherSchoolId(response?.data?.schoolId);
+      const recordSchoolId = normalizeTeacherSchoolId(response?.data?.schoolId);
+      const targetSchoolId = isEdit
+        ? (recordSchoolId ?? activeSchoolId)
+        : (activeSchoolId ?? recordSchoolId);
 
       if (!targetSchoolId) {
         throw new Error(
@@ -806,19 +827,23 @@ export function TeacherFormPage() {
       const resolvedSchoolName =
         school?.id === targetSchoolId ? school.name : undefined;
 
+      const trimmedSalary = values.baseSalary?.trim() ?? '';
       const parsedSalary =
-        values.baseSalary && !Number.isNaN(Number(values.baseSalary))
-          ? Number(values.baseSalary)
+        trimmedSalary !== '' && Number.isFinite(Number(trimmedSalary))
+          ? Number(trimmedSalary)
           : null;
+
+      const trimmedHours = values.maxHoursPerWeek?.trim() ?? '';
       const parsedHours =
-        values.maxHoursPerWeek && Number(values.maxHoursPerWeek) > 0
-          ? Math.trunc(Number(values.maxHoursPerWeek))
+        trimmedHours !== '' && Number(trimmedHours) > 0
+          ? Math.trunc(Number(trimmedHours))
           : 24;
 
       const payload: CreateTeacherPayload = {
         ...values,
         schoolId: targetSchoolId,
         gender: values.gender,
+        email: values.email?.trim() || '',
         photoUrl: values.photoUrl || null,
         isActive: values.isActive ?? true,
         allowDesktopAttendance: values.allowDesktopAttendance ?? false,

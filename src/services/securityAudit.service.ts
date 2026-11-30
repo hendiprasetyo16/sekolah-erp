@@ -158,9 +158,16 @@ export async function recordCurrentUserLoginActivity(options?: {
             collectClientDeviceTelemetry(),
         ]);
 
+        // Prioritaskan telemetry.userAgent karena sudah memuat model HP asli
+        // dari User-Agent Client Hints (mengatasi reduksi "Android 10; K")
+        const resolvedUserAgent =
+            telemetry.userAgent && telemetry.userAgent !== 'Unknown'
+                ? telemetry.userAgent
+                : meta.userAgent;
+
         const { error } = await supabase.rpc('record_user_login_activity', {
             p_ip_address: meta.ipAddress,
-            p_user_agent: meta.userAgent ?? telemetry.userAgent,
+            p_user_agent: resolvedUserAgent,
             p_device_fingerprint: telemetry.deviceFingerprint,
             p_device_name: telemetry.deviceName,
         });
@@ -200,11 +207,16 @@ export async function recordPasswordChangeActivity(params?: {
             collectClientDeviceTelemetry(),
         ]);
 
+        const resolvedUserAgent =
+            telemetry.userAgent && telemetry.userAgent !== 'Unknown'
+                ? telemetry.userAgent
+                : meta.userAgent;
+
         await supabase.rpc('record_password_change_activity', {
             p_target_user_id: params?.targetUserId ?? null,
             p_method: params?.method ?? 'SELF_CHANGE',
             p_ip_address: meta.ipAddress,
-            p_user_agent: meta.userAgent ?? telemetry.userAgent,
+            p_user_agent: resolvedUserAgent,
         });
     } catch {
         // Fallback tetap terlindungi oleh trigger database pada auth.users

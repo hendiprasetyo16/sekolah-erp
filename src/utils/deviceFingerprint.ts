@@ -18,6 +18,20 @@ export interface ClientMetaResponse {
     userAgent: string | null;
 }
 
+interface HighEntropyValues {
+    model?: string;
+    platform?: string;
+    platformVersion?: string;
+}
+
+interface NavigatorWithClientHints extends Navigator {
+    userAgentData?: {
+        mobile?: boolean;
+        platform?: string;
+        getHighEntropyValues?: (hints: string[]) => Promise<HighEntropyValues>;
+    };
+}
+
 function generateUuidV4(): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
         return crypto.randomUUID();
@@ -112,7 +126,52 @@ export function detectCapacitorNative(): boolean {
     return Boolean(win.Capacitor?.isNativePlatform?.());
 }
 
-export function parseUserAgentSummary(userAgent: string): {
+/**
+ * Mengambil tipe/model perangkat & versi OS asli melalui User-Agent Client Hints
+ * untuk mengatasi User-Agent Reduction ("Android 10; K") di Chrome/Edge Android.
+ * Hanya bekerja pada konteks aman (HTTPS / localhost).
+ */
+async function resolveClientHintsMeta(): Promise<{
+    model: string;
+    platformVersion: string;
+}> {
+    if (typeof navigator === 'undefined') {
+        return { model: '', platformVersion: '' };
+    }
+
+    const nav = navigator as NavigatorWithClientHints;
+    if (!nav.userAgentData?.getHighEntropyValues) {
+        return { model: '', platformVersion: '' };
+    }
+
+    try {
+        const hints = await nav.userAgentData.getHighEntropyValues([
+            'model',
+            'platform',
+            'platformVersion',
+        ]);
+        const model =
+            typeof hints.model === 'string' &&
+            hints.model.trim() !== '' &&
+            hints.model.trim().toLowerCase() !== 'k'
+                ? hints.model.trim()
+                : '';
+
+        const platformVersion =
+            typeof hints.platformVersion === 'string' && hints.platformVersion.trim() !== ''
+                ? hints.platformVersion.trim()
+                : '';
+
+        return { model, platformVersion };
+    } catch {
+        return { model: '', platformVersion: '' };
+    }
+}
+
+export function parseUserAgentSummary(
+    userAgent: string,
+    overrideHints?: { model?: string; platformVersion?: string }
+): {
     deviceType: 'DESKTOP' | 'MOBILE';
     os: string;
     browser: string;
@@ -125,8 +184,13 @@ export function parseUserAgentSummary(userAgent: string): {
 
     let os = 'OS Tidak Dikenal';
     if (isAndroid) {
-        const match = ua.match(/Android\s+([0-9.]+)/i);
-        os = match ? `Android ${match[1]}` : 'Android';
+        if (overrideHints?.platformVersion) {
+            const majorVer = overrideHints.platformVersion.split('.')[0];
+            os = majorVer ? `Android ${majorVer}` : 'Android';
+        } else {
+            const match = ua.match(/Android\s+([0-9.]+)/i);
+            os = match ? `Android ${match[1]}` : 'Android';
+        }
     } else if (/iPhone/i.test(ua)) {
         os = 'iOS (iPhone)';
     } else if (/iPad/i.test(ua)) {
@@ -142,7 +206,9 @@ export function parseUserAgentSummary(userAgent: string): {
     let browser = 'Browser';
     if (/wv\)/i.test(ua) && isAndroid) {
         browser = 'APK Android (WebView)';
-    } else if (/Edg\//i.test(ua)) {
+    } else if (/SamsungBrowser\//i.test(ua)) {
+        browser = 'Samsung Internet';
+    } else if (/EdgA?\//i.test(ua)) {
         browser = 'Microsoft Edge';
     } else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) {
         browser = 'Google Chrome';
@@ -152,9 +218,11 @@ export function parseUserAgentSummary(userAgent: string): {
         browser = 'Safari';
     }
 
-    // Ekstrak model HP Android dari string UA jika tersedia (mis. SM-A057F)
+    // Prioritaskan model asli dari Client Hints, fallback ke regex User-Agent
     let hardwareModel = '';
-    if (isAndroid) {
+    if (overrideHints?.model) {
+        hardwareModel = ` (${overrideHints.model})`;
+    } else if (isAndroid) {
         const modelMatch = ua.match(/Android\s+[0-9.]+;\s*([^;)]+?)\s*(?:Build\/|\))/i);
         if (modelMatch && modelMatch[1]) {
             const cleaned = modelMatch[1].trim();
@@ -209,21 +277,38 @@ export async function getPersistentDeviceFingerprint(): Promise<string> {
 }
 
 export async function collectClientDeviceTelemetry(): Promise<ClientDeviceTelemetry> {
-    const userAgent =
+    const rawUserAgent =
         typeof navigator !== 'undefined' ? navigator.userAgent : 'Unknown';
-    const fingerprint = await getPersistentDeviceFingerprint();
-    const parsed = parseUserAgentSummary(userAgent);
+    const [fingerprint, clientHints] = await Promise.all([
+        getPersistentDeviceFingerprint(),
+        resolveClientHintsMeta(),
+    ]);
+    const parsed = parseUserAgentSummary(rawUserAgent, clientHints);
     const isCapacitorNative = detectCapacitorNative();
+
+    // Sisipkan model HP asli ke string userAgent jika browser menyamarkannya sebagai "Android 10; K"
+    let enrichedUserAgent = rawUserAgent;
+    if (clientHints.model && /Android\s+10;\s*K\b/i.test(rawUserAgent)) {
+        const androidVer = clientHints.platformVersion
+            ? clientHints.platformVersion.split('.')[0]
+            : '10';
+        enrichedUserAgent = rawUserAgent.replace(
+            /Android\s+10;\s*K\b/i,
+            `Android ${androidVer}; ${clientHints.model}`
+        );
+    }
+
+    const deviceName = isCapacitorNative
+        ? `${parsed.os}${clientHints.model ? ` (${clientHints.model})` : ''} · APK Sekolah ERP`
+        : parsed.deviceName;
 
     return {
         deviceFingerprint: fingerprint,
-        deviceName: isCapacitorNative
-            ? `${parsed.os} · APK Sekolah ERP`
-            : parsed.deviceName,
+        deviceName,
         deviceType: parsed.deviceType,
         os: parsed.os,
         browser: parsed.browser,
-        userAgent,
+        userAgent: enrichedUserAgent,
         isCapacitorNative,
     };
 }

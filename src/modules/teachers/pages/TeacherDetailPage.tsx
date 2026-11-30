@@ -70,6 +70,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useTeacherScope } from '@/hooks/useTeacherScope';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { formatDate, formatCurrency } from '@/utils/format';
+import { parseUserAgentSummary } from '@/utils/deviceFingerprint';
 import { cn } from '@/utils/cn';
 
 type DeletePhotoDialogState =
@@ -81,6 +82,19 @@ type DeletePhotoDialogState =
 const isHomeroomTeacherPosition = (position?: string | null): boolean => {
   if (!position) return false;
   return position.toLowerCase().includes('guru kelas');
+};
+
+/**
+ * Meringkas string User-Agent mentah menjadi label perangkat / model HP yang mudah dibaca,
+ * selaras dengan TeacherListPage dan SecurityAuditPanel.
+ */
+const resolveAuditDeviceLabel = (userAgent?: string | null): string => {
+  if (!userAgent || !userAgent.trim()) return '-';
+  const deviceName = parseUserAgentSummary(userAgent)?.deviceName?.trim() ?? '';
+  if (deviceName !== '' && deviceName.toLowerCase() !== 'unknown') {
+    return deviceName;
+  }
+  return userAgent.trim();
 };
 
 async function deleteAssignmentsInBatches(ids: string[], schoolId: string) {
@@ -1135,6 +1149,10 @@ export function TeacherDetailPage() {
   const isWorkloadOver = totalAssignedHours > maxWeeklyHours;
   const isWorkloadNearLimit = !isWorkloadOver && workloadRatio >= 0.85;
   const workloadBarWidth = Math.min(100, Math.round(workloadRatio * 100));
+
+  const resolvedAuditDeviceLabel = resolveAuditDeviceLabel(
+    teacherSecurityAudit?.lastLoginUserAgent
+  );
 
   // Warna lencana status kepegawaian
   const statusColorMap: Record<string, string> = {
@@ -2280,15 +2298,15 @@ export function TeacherDetailPage() {
                         {teacherSecurityAudit?.lastLoginIp || '-'}
                       </p>
                       {teacherSecurityAudit?.lastLoginUserAgent && (
-                        <p
-                          className="flex items-center gap-1 truncate pl-5 text-[10px] text-muted-foreground"
+                        <div
+                          className="flex items-start gap-1.5 pl-5 pt-0.5 text-[11px] text-muted-foreground"
                           title={teacherSecurityAudit.lastLoginUserAgent}
                         >
-                          <MonitorSmartphone className="h-3 w-3 shrink-0" />
-                          <span className="truncate">
-                            {teacherSecurityAudit.lastLoginUserAgent}
+                          <MonitorSmartphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
+                          <span className="line-clamp-2 wrap-break-word font-medium text-foreground/85">
+                            {resolvedAuditDeviceLabel}
                           </span>
-                        </p>
+                        </div>
                       )}
                     </div>
 
@@ -2656,7 +2674,20 @@ export function TeacherDetailPage() {
                       ? 'Izinkan Presensi via Komputer/Laptop'
                       : 'Allow Desktop Attendance'
                   }
-                  value={teacher.allowDesktopAttendance ? dict.yes : dict.no}
+                  value={
+                    teacher.allowDesktopAttendance ? (
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                      >
+                        {isId ? 'Diizinkan (Komputer/Laptop)' : 'Allowed (Desktop)'}
+                      </Badge>
+                    ) : (
+                      <Badge variant="secondary" className="text-muted-foreground">
+                        {isId ? 'Hanya Perangkat HP' : 'Mobile Only'}
+                      </Badge>
+                    )
+                  }
                 />
               </CardContent>
             </Card>
@@ -3108,6 +3139,7 @@ export function TeacherDetailPage() {
                                             type="button"
                                             variant="ghost"
                                             size="sm"
+                                            disabled={isAssignmentMutationPending}
                                             onClick={() => openEditAssignmentModal(item)}
                                             className="h-8 px-2 text-xs"
                                           >
@@ -3120,6 +3152,7 @@ export function TeacherDetailPage() {
                                             type="button"
                                             variant="ghost"
                                             size="sm"
+                                            disabled={isAssignmentMutationPending}
                                             onClick={() => setDeletingAssignment(item)}
                                             className="h-8 px-2 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
                                           >

@@ -34,6 +34,7 @@ import {
     type TeacherRegisteredDeviceItem,
     type ManageDeviceAction,
 } from '@/services/securityAudit.service';
+import { parseUserAgentSummary } from '@/utils/deviceFingerprint';
 
 // ============================================================================
 // PARAMETER KONFIGURASI TAMPILAN, BADGE & PAGINATION
@@ -55,6 +56,13 @@ const HIGHLIGHT_DUTY_KEYWORDS = [
     'kepala lab',
     'kepala perpustakaan',
 ] as const;
+
+const GENERIC_DEVICE_LABELS = new Set([
+    'unknown',
+    'perangkat tidak dikenal',
+    'android device',
+    'mobile device',
+]);
 
 // ============================================================================
 // TIPE DATA STRICT (TANPA `any`)
@@ -241,6 +249,28 @@ function formatShortDateTime(iso: string | null): string {
     });
 }
 
+function resolveDeviceDisplayName(
+    device: Pick<TeacherRegisteredDeviceItem, 'deviceName' | 'lastUserAgent'>
+): string {
+    const storedName = (device.deviceName ?? '').trim();
+    const parsedName = device.lastUserAgent
+        ? parseUserAgentSummary(device.lastUserAgent).deviceName.trim()
+        : '';
+
+    const isStoredGeneric =
+        !storedName || GENERIC_DEVICE_LABELS.has(storedName.toLowerCase());
+    const isParsedGeneric =
+        !parsedName || GENERIC_DEVICE_LABELS.has(parsedName.toLowerCase());
+
+    if (!isStoredGeneric) {
+        return storedName;
+    }
+    if (!isParsedGeneric) {
+        return parsedName;
+    }
+    return storedName || parsedName || 'Perangkat Mobile';
+}
+
 /**
  * Kartu Pengaturan Perangkat Presensi PTK:
  * 1. Kebijakan Pengikatan Perangkat Mobile (Device Binding: OFF / WARN_ONLY / STRICT)
@@ -388,7 +418,8 @@ export function TeacherDesktopAccessCard({
                     teacherDeviceLockMode:
                         schoolRow.teacherDeviceLockMode ?? 'WARN_ONLY',
                     maxTeacherDevices:
-                        typeof schoolRow.maxTeacherDevices === 'number'
+                        typeof schoolRow.maxTeacherDevices === 'number' &&
+                            schoolRow.maxTeacherDevices >= 1
                             ? schoolRow.maxTeacherDevices
                             : 1,
                     allowOneDeviceMultiTeacher: Boolean(
@@ -497,6 +528,17 @@ export function TeacherDesktopAccessCard({
         action: ManageDeviceAction
     ) => {
         if (managingDeviceId) return;
+
+        const resolvedName = resolveDeviceDisplayName(device);
+        if (action === 'DELETE') {
+            const confirmed = window.confirm(
+                isEnglish
+                    ? `Reset and delete "${resolvedName}" from this teacher's device quota?`
+                    : `Hapus & reset perangkat "${resolvedName}" agar kuota HP guru kembali kosong?`
+            );
+            if (!confirmed) return;
+        }
+
         setManagingDeviceId(device.id);
         setFeedback(null);
 
@@ -518,8 +560,8 @@ export function TeacherDesktopAccessCard({
             setFeedback({
                 status: 'success',
                 text: isEnglish
-                    ? `Device "${device.deviceName}" updated (${action}).`
-                    : `Status perangkat "${device.deviceName}" berhasil diperbarui.`,
+                    ? `Device "${resolvedName}" updated (${action}).`
+                    : `Status perangkat "${resolvedName}" berhasil diperbarui.`,
             });
         } catch (err: unknown) {
             setFeedback({
@@ -704,7 +746,7 @@ export function TeacherDesktopAccessCard({
                 .toLowerCase()
                 .includes(keyword);
             const matchDevice = teacherDevices.some((d) =>
-                d.deviceName.toLowerCase().includes(keyword)
+                resolveDeviceDisplayName(d).toLowerCase().includes(keyword)
             );
 
             return (
@@ -738,6 +780,13 @@ export function TeacherDesktopAccessCard({
         if (!selectedTeacherForDevices) return [];
         return devicesByTeacherId.get(selectedTeacherForDevices.id) ?? [];
     }, [selectedTeacherForDevices, devicesByTeacherId]);
+
+    const activeModalActiveDeviceCount = useMemo(
+        () => activeModalDevices.filter((d) => d.status === 'ACTIVE').length,
+        [activeModalDevices]
+    );
+
+    const isLockEnabled = devicePolicy.teacherDeviceLockMode !== 'OFF';
 
     if (!schoolId) return null;
 
@@ -936,7 +985,7 @@ export function TeacherDesktopAccessCard({
                 </div>
 
                 {/* Parameter Tambahan Kebijakan HP */}
-                {devicePolicy.teacherDeviceLockMode !== 'OFF' && (
+                {isLockEnabled && (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
                         <div className="p-3 rounded-xl border border-border bg-card flex items-center justify-between gap-3">
                             <div>
@@ -1217,6 +1266,23 @@ export function TeacherDesktopAccessCard({
                             >
                                 {isEnglish ? 'Has Phone' : 'Punya HP'}
                             </button>
+                            {totalPendingDevicesCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setFilterMode('PENDING_DEVICE');
+                                        setCurrentPage(1);
+                                    }}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'PENDING_DEVICE'
+                                            ? 'bg-card text-amber-700 dark:text-amber-300 shadow-2xs'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                        }`}
+                                >
+                                    {isEnglish
+                                        ? `Pending (${totalPendingDevicesCount})`
+                                        : `Menunggu ACC (${totalPendingDevicesCount})`}
+                                </button>
+                            )}
                         </div>
                     </div>
 
@@ -1251,12 +1317,26 @@ export function TeacherDesktopAccessCard({
 
                                     const teacherDevices =
                                         devicesByTeacherId.get(teacher.id) ?? [];
-                                    const activeDevCount = teacherDevices.filter(
+                                    const activeDevices = teacherDevices.filter(
                                         (d) => d.status === 'ACTIVE'
-                                    ).length;
+                                    );
+                                    const activeDevCount = activeDevices.length;
                                     const pendingDevCount = teacherDevices.filter(
                                         (d) => d.status === 'PENDING'
                                     ).length;
+
+                                    const primaryOrFirstDevice =
+                                        activeDevices.find((d) => d.isPrimary) ??
+                                        activeDevices[0] ??
+                                        teacherDevices[0] ??
+                                        null;
+                                    const primaryDeviceLabel = primaryOrFirstDevice
+                                        ? resolveDeviceDisplayName(primaryOrFirstDevice)
+                                        : null;
+
+                                    const isQuotaFull =
+                                        isLockEnabled &&
+                                        activeDevCount >= devicePolicy.maxTeacherDevices;
 
                                     return (
                                         <div
@@ -1299,6 +1379,13 @@ export function TeacherDesktopAccessCard({
                                                                 ? `NIP: ${teacher.nip}`
                                                                 : t('attendanceSettings.noNip')}
                                                         </span>
+
+                                                        {primaryDeviceLabel && (
+                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                                                                <Smartphone size={10} />
+                                                                {primaryDeviceLabel}
+                                                            </span>
+                                                        )}
 
                                                         {teacher.additionalDuties.map(
                                                             (duty) => {
@@ -1343,16 +1430,25 @@ export function TeacherDesktopAccessCard({
                                                     title={
                                                         isEnglish
                                                             ? 'Manage registered phones for this teacher'
-                                                            : 'Kelola HP terdaftar milik guru ini'
+                                                            : 'Kelola HP terdaftar & kuota perangkat guru ini'
                                                     }
                                                 >
                                                     <Smartphone size={12} />
                                                     <span>
-                                                        {activeDevCount} HP
+                                                        {isLockEnabled
+                                                            ? `${activeDevCount}/${devicePolicy.maxTeacherDevices} HP`
+                                                            : `${activeDevCount} HP`}
                                                         {pendingDevCount > 0
                                                             ? ` (+${pendingDevCount})`
                                                             : ''}
                                                     </span>
+                                                    {isQuotaFull && pendingDevCount === 0 && (
+                                                        <span className="sr-only">
+                                                            {isEnglish
+                                                                ? 'Quota full'
+                                                                : 'Kuota penuh'}
+                                                        </span>
+                                                    )}
                                                 </button>
 
                                                 <span
@@ -1504,8 +1600,8 @@ export function TeacherDesktopAccessCard({
                     aria-modal="true"
                 >
                     <div className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-xl overflow-hidden">
-                        <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
-                            <div>
+                        <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-3">
+                            <div className="space-y-1">
                                 <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                                     <Smartphone
                                         size={16}
@@ -1515,16 +1611,26 @@ export function TeacherDesktopAccessCard({
                                         ? `Registered Devices: ${selectedTeacherForDevices.fullName}`
                                         : `Perangkat Terdaftar: ${selectedTeacherForDevices.fullName}`}
                                 </h3>
-                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                <p className="text-[11px] text-muted-foreground">
                                     {isEnglish
                                         ? 'Approve new devices, revoke compromised phones, or reset quota when a teacher replaces their smartphone.'
                                         : 'Setujui HP baru, blokir perangkat, atau hapus perangkat lama jika guru berganti ponsel.'}
                                 </p>
+                                <div className="pt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-500/25">
+                                        {isEnglish
+                                            ? `Active Quota: ${activeModalActiveDeviceCount} / ${devicePolicy.maxTeacherDevices} device(s)`
+                                            : `Kuota HP Aktif: ${activeModalActiveDeviceCount} / ${devicePolicy.maxTeacherDevices} perangkat`}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-medium border border-border">
+                                        Mode: {devicePolicy.teacherDeviceLockMode}
+                                    </span>
+                                </div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setSelectedTeacherForDevices(null)}
-                                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground cursor-pointer"
+                                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground cursor-pointer shrink-0"
                             >
                                 <X size={16} />
                             </button>
@@ -1540,6 +1646,9 @@ export function TeacherDesktopAccessCard({
                             ) : (
                                 activeModalDevices.map((dev) => {
                                     const isBusy = managingDeviceId === dev.id;
+                                    const resolvedName =
+                                        resolveDeviceDisplayName(dev);
+
                                     return (
                                         <div
                                             key={dev.id}
@@ -1547,8 +1656,14 @@ export function TeacherDesktopAccessCard({
                                         >
                                             <div className="space-y-1 min-w-0">
                                                 <div className="flex flex-wrap items-center gap-1.5">
-                                                    <span className="font-bold text-foreground">
-                                                        {dev.deviceName}
+                                                    <span
+                                                        className="font-bold text-foreground"
+                                                        title={
+                                                            dev.lastUserAgent ||
+                                                            undefined
+                                                        }
+                                                    >
+                                                        {resolvedName}
                                                     </span>
                                                     {dev.isPrimary && (
                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300">
@@ -1566,10 +1681,10 @@ export function TeacherDesktopAccessCard({
                                                         {dev.status}
                                                     </span>
                                                 </div>
-                                                <p className="text-[11px] font-mono text-muted-foreground truncate">
+                                                <p className="text-[11px] font-mono text-muted-foreground break-all">
                                                     ID: {dev.deviceFingerprint}
                                                 </p>
-                                                <p className="text-[11px] text-muted-foreground">
+                                                <p className="text-[11px] text-muted-foreground break-all">
                                                     IP Terakhir:{' '}
                                                     <span className="font-mono">
                                                         {dev.lastIpAddress || '-'}

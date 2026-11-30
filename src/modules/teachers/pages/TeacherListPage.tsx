@@ -47,6 +47,7 @@ import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 
 import { cn } from '@/utils/cn';
+import { parseUserAgentSummary } from '@/utils/deviceFingerprint';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePermission } from '@/hooks/usePermission';
 import {
@@ -77,6 +78,13 @@ type ActiveMainTab = 'directory' | 'subject_assignments' | 'security_audit';
 const PAGE_SIZE = 10;
 const AUDIT_PAGE_SIZE_OPTIONS = [5, 10, 20, 50, 100] as const;
 const FALLBACK_HEADER_ROW = 4;
+
+const GENERIC_AUDIT_DEVICE_LABELS = new Set([
+  'unknown',
+  'perangkat tidak dikenal',
+  'android device',
+  'mobile device',
+]);
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   PNS: {
@@ -350,23 +358,40 @@ const formatAuditDateTime = (
   return { date, time };
 };
 
-const summarizeUserAgent = (ua?: string | null, locale = 'id'): string => {
-  if (!ua) return '-';
-  const lower = ua.toLowerCase();
-  let os = locale === 'id' ? 'Perangkat Lain' : 'Other Device';
-  if (lower.includes('android')) os = 'Android';
-  else if (lower.includes('iphone') || lower.includes('ipad')) os = 'iOS';
-  else if (lower.includes('windows')) os = 'Windows';
-  else if (lower.includes('mac os') || lower.includes('macintosh')) os = 'macOS';
-  else if (lower.includes('linux')) os = 'Linux';
+const resolveAuditDeviceLabel = (
+  storedDeviceName?: string | null,
+  ua?: string | null,
+  locale = 'id'
+): string => {
+  const cleanStored = (storedDeviceName ?? '').trim();
+  const parsed = ua ? parseUserAgentSummary(ua) : null;
+  const parsedDevice = parsed?.deviceName.trim() ?? '';
+  const parsedBrowser = parsed?.browser.trim() ?? '';
 
-  let browser = '';
-  if (lower.includes('edg/')) browser = 'Edge';
-  else if (lower.includes('chrome/') && !lower.includes('edg/')) browser = 'Chrome';
-  else if (lower.includes('firefox/')) browser = 'Firefox';
-  else if (lower.includes('safari/') && !lower.includes('chrome/')) browser = 'Safari';
+  const isStoredGeneric =
+    !cleanStored || GENERIC_AUDIT_DEVICE_LABELS.has(cleanStored.toLowerCase());
+  const isParsedGeneric =
+    !parsedDevice || GENERIC_AUDIT_DEVICE_LABELS.has(parsedDevice.toLowerCase());
 
-  return browser ? `${os} • ${browser}` : os;
+  const resolvedModel = !isStoredGeneric
+    ? cleanStored
+    : !isParsedGeneric
+      ? parsedDevice
+      : cleanStored || parsedDevice;
+
+  if (!resolvedModel) {
+    return locale === 'id' ? 'Perangkat tidak terdeteksi' : 'Device not detected';
+  }
+
+  if (
+    parsedBrowser &&
+    parsedBrowser !== 'Browser' &&
+    !resolvedModel.toLowerCase().includes(parsedBrowser.toLowerCase())
+  ) {
+    return `${resolvedModel} • ${parsedBrowser}`;
+  }
+
+  return resolvedModel;
 };
 
 const isSchoolAdminAuditAccount = (
@@ -2485,9 +2510,18 @@ export function TeacherListPage() {
                       const rowKey =
                         item.userId ?? item.teacherId ?? `${item.schoolId}-${item.fullName}`;
                       const avatarId = item.teacherId ?? item.userId ?? item.fullName;
-                      const deviceLabel =
+                      const deviceLabel = resolveAuditDeviceLabel(
+                        item.primaryDeviceName,
+                        item.lastLoginUserAgent,
+                        locale
+                      );
+                      const hasNetworkOrDeviceInfo = Boolean(
+                        item.lastLoginIp ||
                         item.primaryDeviceName ||
-                        summarizeUserAgent(item.lastLoginUserAgent, locale);
+                        item.lastLoginUserAgent ||
+                        (item.activeDeviceCount ?? 0) > 0 ||
+                        (item.pendingDeviceCount ?? 0) > 0
+                      );
 
                       return (
                         <tr key={rowKey} className="hover:bg-muted/40 transition-colors">
@@ -2580,14 +2614,14 @@ export function TeacherListPage() {
                             )}
                           </td>
 
-                          <td className="px-4 py-3.5">
-                            {item.lastLoginIp || item.primaryDeviceName ? (
+                          <td className="px-4 py-3.5 max-w-60">
+                            {hasNetworkOrDeviceInfo ? (
                               <div className="space-y-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   {item.lastLoginIp && (
-                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-border font-mono text-xs font-semibold text-foreground">
-                                      <Globe className="h-3 w-3 text-blue-600 shrink-0" />
-                                      <span>{item.lastLoginIp}</span>
+                                    <span className="inline-flex items-start gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-border font-mono text-xs font-semibold text-foreground max-w-56">
+                                      <Globe className="h-3 w-3 text-blue-600 shrink-0 mt-0.5" />
+                                      <span className="break-all">{item.lastLoginIp}</span>
                                     </span>
                                   )}
                                   {(item.activeDeviceCount ?? 0) > 0 && (
@@ -2601,7 +2635,10 @@ export function TeacherListPage() {
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                <div
+                                  className="flex items-center gap-1 text-[11px] text-muted-foreground"
+                                  title={item.lastLoginUserAgent || undefined}
+                                >
                                   <MonitorSmartphone className="h-3 w-3 shrink-0" />
                                   <span>{deviceLabel}</span>
                                 </div>
@@ -2611,13 +2648,13 @@ export function TeacherListPage() {
                             )}
                           </td>
 
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-3.5 max-w-60">
                             {!item.userId ? (
                               <span className="text-xs text-muted-foreground">-</span>
                             ) : hasChangedPassword ? (
                               <div className="space-y-1">
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 text-xs font-semibold">
-                                  <KeyRound className="h-3 w-3" />
+                                  <KeyRound className="h-3 w-3 shrink-0" />
                                   <span>
                                     {tr(
                                       `Sudah Ganti (${Math.max(1, item.passwordChangeCount)}x)`,
@@ -2626,11 +2663,16 @@ export function TeacherListPage() {
                                   </span>
                                 </span>
                                 {pwdChangedFmt && (
-                                  <div className="text-[11px] text-muted-foreground">
+                                  <div className="text-[11px] text-muted-foreground break-all">
                                     {pwdChangedFmt.date}, {pwdChangedFmt.time}
-                                    {item.passwordChangedIp
-                                      ? ` • IP: ${item.passwordChangedIp}`
-                                      : ''}
+                                    {item.passwordChangedIp ? (
+                                      <>
+                                        {' • IP: '}
+                                        <span className="font-mono">
+                                          {item.passwordChangedIp}
+                                        </span>
+                                      </>
+                                    ) : null}
                                   </div>
                                 )}
                               </div>
@@ -3391,19 +3433,22 @@ export function TeacherListPage() {
                       log.action === 'CHANGE_PASSWORD' || log.action === 'RESET_PASSWORD';
                     const resolvedSchoolName =
                       log.schoolName || selectedAuditTeacher.schoolName;
-                    const resolvedDevice =
-                      log.deviceName || summarizeUserAgent(log.userAgent, locale);
+                    const resolvedDevice = resolveAuditDeviceLabel(
+                      log.deviceName,
+                      log.userAgent,
+                      locale
+                    );
                     return (
                       <div
                         key={log.id}
                         className={cn(
-                          'p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5',
+                          'p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-start justify-between gap-2.5',
                           isPwdEvent
                             ? 'bg-blue-500/5 border-blue-500/25'
                             : 'bg-muted/30 border-border'
                         )}
                       >
-                        <div className="space-y-1">
+                        <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
                               className={cn(
@@ -3444,15 +3489,20 @@ export function TeacherListPage() {
                             <strong className="text-foreground">{log.actorName}</strong> (
                             {log.actorEmail})
                           </div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div
+                            className="text-[11px] text-muted-foreground"
+                            title={log.userAgent || undefined}
+                          >
                             {tr('Perangkat:', 'Device:')} {resolvedDevice}
                           </div>
                         </div>
 
-                        <div className="shrink-0">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-background border border-border font-mono text-xs font-semibold">
-                            <Globe className="h-3.5 w-3.5 text-blue-600" />
-                            <span>{log.ipAddress || tr('Tidak terdeteksi', 'Not detected')}</span>
+                        <div className="shrink-0 max-w-full sm:max-w-56">
+                          <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-lg bg-background border border-border font-mono text-xs font-semibold max-w-full">
+                            <Globe className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
+                            <span className="break-all">
+                              {log.ipAddress || tr('Tidak terdeteksi', 'Not detected')}
+                            </span>
                           </span>
                         </div>
                       </div>
