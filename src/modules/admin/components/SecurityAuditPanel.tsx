@@ -430,12 +430,12 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                 </button>
             </div>
 
-            {/* SUB-TAB NETRAL (DISAMARKAN) */}
-            <div className="w-full overflow-x-auto pb-0.5">
+            {/* SUB-TAB GARIS BAWAH NETRAL (DISAMARKAN) */}
+            <div className="w-full overflow-x-auto border-b border-border">
                 <div
                     role="tablist"
                     aria-label="Kategori Laporan Audit"
-                    className="inline-flex w-max items-center gap-1 rounded-lg border border-border bg-muted/45 p-1"
+                    className="flex w-max items-center gap-5"
                 >
                     {tabItems.map((tab) => {
                         const Icon = tab.icon;
@@ -448,10 +448,10 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                                 aria-selected={isSelected}
                                 onClick={() => handleSelectTab(tab.key)}
                                 className={cn(
-                                    'inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                    '-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-2.5 pt-1 text-xs transition-colors',
                                     isSelected
-                                        ? 'bg-background font-semibold text-foreground shadow-2xs ring-1 ring-border'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'border-foreground font-semibold text-foreground'
+                                        : 'border-transparent font-medium text-muted-foreground hover:border-border hover:text-foreground'
                                 )}
                             >
                                 <Icon size={13} />
