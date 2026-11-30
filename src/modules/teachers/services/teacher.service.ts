@@ -1,6 +1,11 @@
 // src/modules/teachers/services/teacher.service.ts
 import { supabase } from '@/services/supabase.client';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
+import {
+  securityAuditService,
+  type StaffSecuritySummaryItem,
+  type TeacherRegisteredDeviceItem,
+} from '@/services/securityAudit.service';
 import type { PostgrestError } from '@supabase/supabase-js';
 import type {
   ApiResponse,
@@ -10,6 +15,7 @@ import type {
   TeacherListItem,
   TeacherDetail,
   TeacherListParams,
+  TeacherDeviceAndLoginSummary,
   CreateTeacherPayload,
   UpdateTeacherPayload,
   TeacherBulkImportItem,
@@ -76,6 +82,69 @@ const assertValidWeeklyHours = (rawHours: unknown): number => {
     throw new Error('Jam pelajaran per minggu harus antara 1 hingga 40 JP.');
   }
   return parsed;
+};
+
+// ============================================================================
+// HELPER RESOLUSI NAMA PERANGKAT & RINGKASAN AUDIT LOGIN GURU (v23.2.0)
+// ============================================================================
+const formatUserAgentFallbackName = (ua?: string | null): string | null => {
+  if (!ua || typeof ua !== 'string') return null;
+  const trimmed = ua.trim();
+  if (!trimmed) return null;
+
+  let osLabel = '';
+  if (/android/i.test(trimmed)) {
+    const androidModel = trimmed.match(/Android\s[\d.]+;\s*([^;)]+)/i);
+    osLabel = androidModel?.[1]?.trim()
+      ? androidModel[1].trim()
+      : 'Android';
+  } else if (/iphone/i.test(trimmed)) {
+    osLabel = 'iPhone';
+  } else if (/ipad/i.test(trimmed)) {
+    osLabel = 'iPad';
+  } else if (/windows/i.test(trimmed)) {
+    osLabel = 'Windows PC';
+  } else if (/macintosh|mac os x/i.test(trimmed)) {
+    osLabel = 'Mac';
+  } else if (/linux/i.test(trimmed)) {
+    osLabel = 'Linux';
+  }
+
+  let clientLabel = '';
+  if (/capacitor|wv\)/i.test(trimmed)) {
+    clientLabel = 'Aplikasi Android';
+  } else if (/edg\//i.test(trimmed)) {
+    clientLabel = 'Edge';
+  } else if (/chrome\//i.test(trimmed) && !/edg\//i.test(trimmed)) {
+    clientLabel = 'Chrome';
+  } else if (/safari\//i.test(trimmed) && !/chrome\//i.test(trimmed)) {
+    clientLabel = 'Safari';
+  } else if (/firefox\//i.test(trimmed)) {
+    clientLabel = 'Firefox';
+  }
+
+  if (osLabel && clientLabel) return `${osLabel} • ${clientLabel}`;
+  return osLabel || clientLabel || trimmed.slice(0, 48);
+};
+
+const resolvePrimaryDeviceLabel = (
+  devices: TeacherRegisteredDeviceItem[],
+  lastLoginUserAgent?: string | null
+): string | null => {
+  if (devices.length > 0) {
+    const primaryActive = devices.find(
+      (d) => d.isPrimary && d.status === 'ACTIVE'
+    );
+    if (primaryActive) return primaryActive.deviceName;
+
+    const anyActive = devices.find((d) => d.status === 'ACTIVE');
+    if (anyActive) return anyActive.deviceName;
+
+    const pendingDevice = devices.find((d) => d.status === 'PENDING');
+    if (pendingDevice) return `${pendingDevice.deviceName} (Menunggu)`;
+  }
+
+  return formatUserAgentFallbackName(lastLoginUserAgent);
 };
 
 // ============================================================================
@@ -297,6 +366,13 @@ const normalizeTeacherFields = <T extends Record<string, unknown>>(
   delete data.userId;
   delete data.createdAt;
   delete data.updatedAt;
+  delete data.lastLogin;
+  delete data.lastLoginIp;
+  delete data.lastLoginUserAgent;
+  delete data.activeDeviceCount;
+  delete data.pendingDeviceCount;
+  delete data.primaryDeviceName;
+  delete data.registeredDevices;
 
   if ('fullName' in data && typeof data.fullName === 'string') {
     data.fullName = data.fullName.replace(/\s+/g, ' ').trim();
@@ -481,6 +557,109 @@ const handleDbError = (error: unknown): Error => {
 // SERVICE UTAMA MODUL GURU & PEGAWAI
 // ============================================================================
 export const teacherService = {
+  /**
+   * Mengambil peta ringkasan login terakhir & perangkat terdaftar per guru
+   * dari sumber RPC v23.2.0 yang sama dengan SecurityAuditPanel.
+   * Best-effort: mengembalikan Map kosong jika pengguna tidak punya akses RPC audit.
+   */
+  async getTeacherDeviceAndLoginMap(schoolId: string): Promise<{
+    byTeacherId: Map<string, TeacherDeviceAndLoginSummary>;
+    byUserId: Map<string, TeacherDeviceAndLoginSummary>;
+  }> {
+    const byTeacherId = new Map<string, TeacherDeviceAndLoginSummary>();
+    const byUserId = new Map<string, TeacherDeviceAndLoginSummary>();
+
+    const validSchoolId = normalizeTeacherSchoolId(schoolId);
+    if (!validSchoolId) {
+      return { byTeacherId, byUserId };
+    }
+
+    const [summaryRes, devicesRes] = await Promise.allSettled([
+      securityAuditService.getStaffSecuritySummary({
+        schoolId: validSchoolId,
+        category: 'ALL',
+      }),
+      securityAuditService.getTeacherRegisteredDevices({
+        schoolId: validSchoolId,
+        status: 'ALL',
+      }),
+    ]);
+
+    const summaries: StaffSecuritySummaryItem[] =
+      summaryRes.status === 'fulfilled' ? summaryRes.value : [];
+    const allDevices: TeacherRegisteredDeviceItem[] =
+      devicesRes.status === 'fulfilled' ? devicesRes.value : [];
+
+    const devicesByTeacherId = new Map<string, TeacherRegisteredDeviceItem[]>();
+    for (const dev of allDevices) {
+      if (!dev.teacherId) continue;
+      const list = devicesByTeacherId.get(dev.teacherId) ?? [];
+      list.push(dev);
+      devicesByTeacherId.set(dev.teacherId, list);
+    }
+
+    for (const item of summaries) {
+      const devices = item.teacherId
+        ? (devicesByTeacherId.get(item.teacherId) ?? [])
+        : [];
+      const activeCount =
+        devices.length > 0
+          ? devices.filter((d) => d.status === 'ACTIVE').length
+          : (item.activeDeviceCount ?? 0);
+      const pendingCount =
+        devices.length > 0
+          ? devices.filter((d) => d.status === 'PENDING').length
+          : (item.pendingDeviceCount ?? 0);
+
+      const entry: TeacherDeviceAndLoginSummary = {
+        userId: item.userId ?? null,
+        teacherId: item.teacherId ?? null,
+        lastLogin: item.lastLogin ?? null,
+        lastLoginIp: item.lastLoginIp ?? null,
+        lastLoginUserAgent: item.lastLoginUserAgent ?? null,
+        activeDeviceCount: activeCount,
+        pendingDeviceCount: pendingCount,
+        primaryDeviceName: resolvePrimaryDeviceLabel(
+          devices,
+          item.lastLoginUserAgent
+        ),
+        registeredDevices: devices,
+      };
+
+      if (entry.teacherId) {
+        byTeacherId.set(entry.teacherId, entry);
+      }
+      if (entry.userId) {
+        byUserId.set(entry.userId, entry);
+      }
+    }
+
+    // Pastikan guru yang sudah memiliki perangkat terdaftar tetap terpetakan meski belum masuk summary
+    for (const [tId, devices] of devicesByTeacherId.entries()) {
+      if (byTeacherId.has(tId)) continue;
+      const activeCount = devices.filter((d) => d.status === 'ACTIVE').length;
+      const pendingCount = devices.filter((d) => d.status === 'PENDING').length;
+      const latestDev = devices[0];
+
+      byTeacherId.set(tId, {
+        userId: null,
+        teacherId: tId,
+        lastLogin: latestDev?.lastUsedAt ?? null,
+        lastLoginIp: latestDev?.lastIpAddress ?? null,
+        lastLoginUserAgent: latestDev?.lastUserAgent ?? null,
+        activeDeviceCount: activeCount,
+        pendingDeviceCount: pendingCount,
+        primaryDeviceName: resolvePrimaryDeviceLabel(
+          devices,
+          latestDev?.lastUserAgent
+        ),
+        registeredDevices: devices,
+      });
+    }
+
+    return { byTeacherId, byUserId };
+  },
+
   async list(params: TeacherListParams): Promise<ApiResponsePaginated<TeacherListItem>> {
     const {
       schoolId,
@@ -493,6 +672,7 @@ export const teacherService = {
       isActive,
       sortBy = 'fullName',
       sortOrder = 'asc',
+      includeSecurityAudit = true,
     } = params;
 
     const validSchoolId = normalizeTeacherSchoolId(schoolId);
@@ -547,30 +727,50 @@ export const teacherService = {
     const from = (safePage - 1) * safeLimit;
     const to = from + safeLimit - 1;
 
-    const { data, count, error } = await query.range(from, to);
+    const [teachersRes, auditMaps] = await Promise.all([
+      query.range(from, to),
+      includeSecurityAudit && validSchoolId
+        ? this.getTeacherDeviceAndLoginMap(validSchoolId)
+        : Promise.resolve(null),
+    ]);
+
+    const { data, count, error } = teachersRes;
     if (error) throw handleDbError(error);
 
-    const mappedData = ((data || []) as TeacherDetail[]).map((item) => ({
-      id: item.id,
-      schoolId: item.schoolId,
-      userId: item.userId ?? null,
-      fullName: item.fullName,
-      nip: item.nip ?? null,
-      nuptk: item.nuptk ?? null,
-      nik: item.nik ?? null,
-      gender: item.gender,
-      phone: item.phone ?? null,
-      email: item.email ?? null,
-      status: item.status ?? null,
-      position: item.position ?? null,
-      tugasTambahan: item.tugasTambahan ?? null,
-      isCertified: Boolean(item.isCertified),
-      isActive: item.isActive ?? true,
-      allowDesktopAttendance: Boolean(item.allowDesktopAttendance),
-      photoUrl: item.photoUrl ?? null,
-      createdAt: item.createdAt,
-      updatedAt: item.updatedAt,
-    }));
+    const mappedData = ((data || []) as TeacherDetail[]).map((item) => {
+      const audit =
+        auditMaps?.byTeacherId.get(item.id) ??
+        (item.userId ? auditMaps?.byUserId.get(item.userId) : undefined);
+
+      return {
+        id: item.id,
+        schoolId: item.schoolId,
+        userId: item.userId ?? audit?.userId ?? null,
+        fullName: item.fullName,
+        nip: item.nip ?? null,
+        nuptk: item.nuptk ?? null,
+        nik: item.nik ?? null,
+        gender: item.gender,
+        phone: item.phone ?? null,
+        email: item.email ?? null,
+        status: item.status ?? null,
+        position: item.position ?? null,
+        tugasTambahan: item.tugasTambahan ?? null,
+        isCertified: Boolean(item.isCertified),
+        isActive: item.isActive ?? true,
+        allowDesktopAttendance: Boolean(item.allowDesktopAttendance),
+        photoUrl: item.photoUrl ?? null,
+        lastLogin: audit?.lastLogin ?? null,
+        lastLoginIp: audit?.lastLoginIp ?? null,
+        lastLoginUserAgent: audit?.lastLoginUserAgent ?? null,
+        activeDeviceCount: audit?.activeDeviceCount ?? 0,
+        pendingDeviceCount: audit?.pendingDeviceCount ?? 0,
+        primaryDeviceName: audit?.primaryDeviceName ?? null,
+        registeredDevices: audit?.registeredDevices ?? [],
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      };
+    });
 
     const total = count || 0;
     const totalPages = Math.ceil(total / safeLimit);
@@ -1568,7 +1768,7 @@ export const teacherService = {
   },
 
   // ==========================================================================
-  // AUDIT KEAMANAN LOGIN & GANTI PASSWORD GURU & ADMIN (KHUSUS SUPER_ADMIN)
+  // AUDIT KEAMANAN LOGIN & GANTI PASSWORD GURU & ADMIN (TERINTEGRASI v23.2.0)
   // ==========================================================================
   async getTeacherSecurityAuditList(params?: {
     schoolId?: string | null;
@@ -1577,37 +1777,126 @@ export const teacherService = {
     const validSchoolId = normalizeTeacherSchoolId(params?.schoolId);
     const cleanSearch = params?.search?.trim() || null;
 
-    const { data, error } = await supabase.rpc('get_teacher_security_audit_list', {
-      p_school_id: validSchoolId,
-      p_search: cleanSearch,
-    });
+    try {
+      const [summaries, devices] = await Promise.all([
+        securityAuditService.getStaffSecuritySummary({
+          schoolId: validSchoolId,
+          category: 'ALL',
+          search: cleanSearch ?? undefined,
+        }),
+        validSchoolId
+          ? securityAuditService
+              .getTeacherRegisteredDevices({
+                schoolId: validSchoolId,
+                status: 'ALL',
+              })
+              .catch(() => [] as TeacherRegisteredDeviceItem[])
+          : Promise.resolve([] as TeacherRegisteredDeviceItem[]),
+      ]);
 
-    if (error) {
-      throw handleDbError(error);
-    }
+      const devicesByTeacherId = new Map<string, TeacherRegisteredDeviceItem[]>();
+      for (const dev of devices) {
+        if (!dev.teacherId) continue;
+        const list = devicesByTeacherId.get(dev.teacherId) ?? [];
+        list.push(dev);
+        devicesByTeacherId.set(dev.teacherId, list);
+      }
 
-    const items = ((data || []) as TeacherSecurityAuditItem[]).map((item) => {
-      const additionalRoles = Array.isArray(item.additionalRoles)
-        ? item.additionalRoles
-        : [];
-      const isAdmin =
-        item.accountCategory === 'ADMIN' ||
-        item.role === 'ADMIN' ||
-        additionalRoles.includes('ADMIN');
+      const items: TeacherSecurityAuditItem[] = summaries.map((item) => {
+        const additionalRoles = Array.isArray(item.additionalRoles)
+          ? item.additionalRoles
+          : [];
+        const isAdmin =
+          item.accountCategory === 'ADMIN_SEKOLAH' ||
+          item.accountCategory === 'SUPER_ADMIN' ||
+          item.role === 'ADMIN' ||
+          item.role === 'SUPER_ADMIN' ||
+          additionalRoles.includes('ADMIN');
+
+        const teacherDevices = item.teacherId
+          ? (devicesByTeacherId.get(item.teacherId) ?? [])
+          : [];
+
+        return {
+          teacherId: item.teacherId ?? null,
+          schoolId: item.schoolId ?? validSchoolId ?? '',
+          schoolName: item.schoolName ?? '-',
+          fullName: item.fullName,
+          nip: item.nip ?? null,
+          nuptk: item.nuptk ?? null,
+          position: item.position ?? null,
+          employmentStatus: null,
+          photoUrl: null,
+          userId: item.userId ?? null,
+          email: item.email ?? null,
+          role: item.role ?? null,
+          additionalRoles,
+          accountCategory: isAdmin ? ('ADMIN' as const) : ('TEACHER' as const),
+          isAccountActive: item.isActive,
+          isFirstLogin: item.isFirstLogin,
+          lastLogin: item.lastLogin ?? null,
+          lastLoginIp: item.lastLoginIp ?? null,
+          lastLoginUserAgent: item.lastLoginUserAgent ?? null,
+          passwordChangedAt: item.passwordChangedAt ?? null,
+          passwordChangedIp: item.passwordChangedIp ?? null,
+          passwordChangeCount: item.passwordChangeCount ?? 0,
+          activeDeviceCount:
+            teacherDevices.length > 0
+              ? teacherDevices.filter((d) => d.status === 'ACTIVE').length
+              : (item.activeDeviceCount ?? 0),
+          pendingDeviceCount:
+            teacherDevices.length > 0
+              ? teacherDevices.filter((d) => d.status === 'PENDING').length
+              : (item.pendingDeviceCount ?? 0),
+          primaryDeviceName: resolvePrimaryDeviceLabel(
+            teacherDevices,
+            item.lastLoginUserAgent
+          ),
+          registeredDevices: teacherDevices,
+        };
+      });
 
       return {
-        ...item,
-        teacherId: item.teacherId ?? null,
-        additionalRoles,
-        accountCategory: isAdmin ? ('ADMIN' as const) : ('TEACHER' as const),
+        success: true,
+        data: items,
+        message: 'Berhasil mengambil audit keamanan akun guru & admin',
       };
-    });
+    } catch {
+      const { data, error } = await supabase.rpc('get_teacher_security_audit_list', {
+        p_school_id: validSchoolId,
+        p_search: cleanSearch,
+      });
 
-    return {
-      success: true,
-      data: items,
-      message: 'Berhasil mengambil audit keamanan akun guru & admin',
-    };
+      if (error) {
+        throw handleDbError(error);
+      }
+
+      const items = ((data || []) as TeacherSecurityAuditItem[]).map((item) => {
+        const additionalRoles = Array.isArray(item.additionalRoles)
+          ? item.additionalRoles
+          : [];
+        const isAdmin =
+          item.accountCategory === 'ADMIN' ||
+          item.role === 'ADMIN' ||
+          additionalRoles.includes('ADMIN');
+
+        return {
+          ...item,
+          teacherId: item.teacherId ?? null,
+          additionalRoles,
+          accountCategory: isAdmin ? ('ADMIN' as const) : ('TEACHER' as const),
+          primaryDeviceName:
+            item.primaryDeviceName ??
+            formatUserAgentFallbackName(item.lastLoginUserAgent),
+        };
+      });
+
+      return {
+        success: true,
+        data: items,
+        message: 'Berhasil mengambil audit keamanan akun guru & admin',
+      };
+    }
   },
 
   async getUserSecurityAuditLogs(params?: {
@@ -1617,29 +1906,106 @@ export const teacherService = {
   }): Promise<ApiResponse<SecurityAuditLogEntry[]>> {
     const validUserId = normalizeTeacherSchoolId(params?.targetUserId);
     const validSchoolId = normalizeTeacherSchoolId(params?.schoolId);
+    const safeLimit = params?.limit ?? 100;
 
-    const { data, error } = await supabase.rpc('get_user_security_audit_logs', {
-      p_target_user_id: validUserId,
-      p_school_id: validSchoolId,
-      p_limit: params?.limit ?? 100,
-    });
+    try {
+      const [loginLogs, passwordLogs] = await Promise.all([
+        securityAuditService.getLoginAuditLogs({
+          schoolId: validSchoolId,
+          userId: validUserId,
+          limit: safeLimit,
+        }),
+        securityAuditService.getPasswordAuditLogs({
+          schoolId: validSchoolId,
+          userId: validUserId,
+          limit: safeLimit,
+        }),
+      ]);
 
-    if (error) {
-      throw handleDbError(error);
+      const merged: SecurityAuditLogEntry[] = [
+        ...loginLogs.map((log) => ({
+          id: log.id,
+          userId: log.userId ?? null,
+          schoolId: log.schoolId ?? null,
+          schoolName: log.schoolName ?? null,
+          action: log.action || 'LOGIN',
+          actorName: log.actorName,
+          actorEmail: log.actorEmail,
+          targetName: log.actorName,
+          targetEmail: log.actorEmail,
+          role: log.actorRole ?? null,
+          accountCategory:
+            log.actorRole === 'ADMIN' || log.accountCategory === 'ADMIN_SEKOLAH'
+              ? ('ADMIN' as const)
+              : ('TEACHER' as const),
+          ipAddress: log.ipAddress ?? null,
+          userAgent: log.userAgent ?? null,
+          deviceName:
+            log.deviceName ?? formatUserAgentFallbackName(log.userAgent),
+          deviceFingerprint: log.deviceFingerprint ?? null,
+          details: null,
+          createdAt: log.createdAt,
+        })),
+        ...passwordLogs.map((log) => ({
+          id: log.id,
+          userId: log.targetUserId ?? log.actorUserId ?? null,
+          schoolId: log.schoolId ?? null,
+          schoolName: log.schoolName ?? null,
+          action: log.action || 'CHANGE_PASSWORD',
+          actorName: log.actorName,
+          actorEmail: log.targetEmail,
+          targetName: log.targetName,
+          targetEmail: log.targetEmail,
+          role: log.targetRole ?? null,
+          accountCategory:
+            log.targetRole === 'ADMIN' || log.targetCategory === 'ADMIN_SEKOLAH'
+              ? ('ADMIN' as const)
+              : ('TEACHER' as const),
+          ipAddress: log.ipAddress ?? null,
+          userAgent: log.userAgent ?? null,
+          deviceName: formatUserAgentFallbackName(log.userAgent),
+          deviceFingerprint: null,
+          details: { method: log.method },
+          createdAt: log.createdAt,
+        })),
+      ]
+        .sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )
+        .slice(0, safeLimit);
+
+      return {
+        success: true,
+        data: merged,
+        message: 'Berhasil mengambil log aktivitas login dan password',
+      };
+    } catch {
+      const { data, error } = await supabase.rpc('get_user_security_audit_logs', {
+        p_target_user_id: validUserId,
+        p_school_id: validSchoolId,
+        p_limit: safeLimit,
+      });
+
+      if (error) {
+        throw handleDbError(error);
+      }
+
+      const logs = ((data || []) as SecurityAuditLogEntry[]).map((log) => ({
+        ...log,
+        schoolName: log.schoolName ?? null,
+        role: log.role ?? null,
+        accountCategory:
+          log.accountCategory ?? (log.role === 'ADMIN' ? 'ADMIN' : null),
+        deviceName:
+          log.deviceName ?? formatUserAgentFallbackName(log.userAgent),
+      }));
+
+      return {
+        success: true,
+        data: logs,
+        message: 'Berhasil mengambil log aktivitas login dan password',
+      };
     }
-
-    const logs = ((data || []) as SecurityAuditLogEntry[]).map((log) => ({
-      ...log,
-      schoolName: log.schoolName ?? null,
-      role: log.role ?? null,
-      accountCategory:
-        log.accountCategory ?? (log.role === 'ADMIN' ? 'ADMIN' : null),
-    }));
-
-    return {
-      success: true,
-      data: logs,
-      message: 'Berhasil mengambil log aktivitas login dan password',
-    };
   },
 };
