@@ -641,13 +641,54 @@ export function UserManagementPage() {
                         ? 'Sortir'
                         : 'Sort';
 
-    const TAB_ITEMS: { value: UserTabKey; label: string; icon: typeof Users }[] = [
-        { value: 'semua', label: tUM('tabAll'), icon: Users },
-        { value: 'manajemen', label: tUM('tabManagement'), icon: ShieldCheck },
-        { value: 'staff', label: tUM('tabStaff'), icon: UserCog },
-        { value: 'siswa', label: tUM('tabStudent'), icon: GraduationCap },
-        { value: 'orangtua', label: tUM('tabParent'), icon: Users2 },
-    ];
+    const TAB_ITEMS: {
+        value: UserTabKey;
+        label: string;
+        icon: typeof Users;
+        activeClass: string;
+        inactiveIconClass: string;
+    }[] = [
+            {
+                value: 'semua',
+                label: tUM('tabAll'),
+                icon: Users,
+                activeClass:
+                    'data-[state=active]:bg-slate-800 dark:data-[state=active]:bg-slate-700 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:text-white',
+                inactiveIconClass: 'text-slate-600 dark:text-slate-400',
+            },
+            {
+                value: 'manajemen',
+                label: tUM('tabManagement'),
+                icon: ShieldCheck,
+                activeClass:
+                    'data-[state=active]:bg-amber-600 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:text-white',
+                inactiveIconClass: 'text-amber-600 dark:text-amber-400',
+            },
+            {
+                value: 'staff',
+                label: tUM('tabStaff'),
+                icon: UserCog,
+                activeClass:
+                    'data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:text-white',
+                inactiveIconClass: 'text-emerald-600 dark:text-emerald-400',
+            },
+            {
+                value: 'siswa',
+                label: tUM('tabStudent'),
+                icon: GraduationCap,
+                activeClass:
+                    'data-[state=active]:bg-sky-600 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:text-white',
+                inactiveIconClass: 'text-sky-600 dark:text-sky-400',
+            },
+            {
+                value: 'orangtua',
+                label: tUM('tabParent'),
+                icon: Users2,
+                activeClass:
+                    'data-[state=active]:bg-violet-600 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:text-white',
+                inactiveIconClass: 'text-violet-600 dark:text-violet-400',
+            },
+        ];
 
     return (
         <div className="relative space-y-6">
@@ -810,7 +851,7 @@ export function UserManagementPage() {
             <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
                 <div>
                     <h1 className="flex items-center gap-2 text-2xl font-bold">
-                        <Users className="h-6 w-6 text-primary" /> {tUM('pageTitle')}
+                        <Users className="h-6 w-6 text-emerald-600 dark:text-emerald-400" /> {tUM('pageTitle')}
                     </h1>
                     <p className="mt-1 text-sm text-muted-foreground">{tUM('pageSubtitle')}</p>
                 </div>
@@ -842,7 +883,7 @@ export function UserManagementPage() {
                 </div>
             )}
 
-            {/* ================= SWITCHER UTAMA (AKUN PENGGUNA vs AUDIT KEAMANAN) ================= */}
+            {/* ================= SWITCHER UTAMA (AKUN PENGGUNA: HIJAU vs AUDIT KEAMANAN: ORANYE) ================= */}
             {canManageUsers && (
                 <div
                     role="tablist"
@@ -858,9 +899,9 @@ export function UserManagementPage() {
                         role="tab"
                         aria-selected={activeView === 'users'}
                         onClick={() => setActiveView('users')}
-                        className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${activeView === 'users'
+                        className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${activeView === 'users'
                                 ? 'bg-emerald-600 text-white shadow-sm'
-                                : 'text-muted-foreground hover:text-foreground'
+                                : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
                             }`}
                     >
                         <Users className="h-4 w-4 shrink-0" />
@@ -874,9 +915,9 @@ export function UserManagementPage() {
                         role="tab"
                         aria-selected={activeView === 'security_audit'}
                         onClick={() => setActiveView('security_audit')}
-                        className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${activeView === 'security_audit'
-                                ? 'bg-blue-600 text-white shadow-sm'
-                                : 'text-muted-foreground hover:text-foreground'
+                        className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all sm:text-sm ${activeView === 'security_audit'
+                                ? 'bg-orange-600 text-white shadow-sm'
+                                : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
                             }`}
                     >
                         <ShieldCheck className="h-4 w-4 shrink-0" />
@@ -893,22 +934,22 @@ export function UserManagementPage() {
                 <SecurityAuditPanel schoolId={activeSchoolId} />
             ) : (
                 <div className="space-y-4 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm">
-                    {/* ================= TAB FILTER ================= */}
+                    {/* ================= TAB FILTER (WARNA BERBEDA PER KATEGORI PERAN) ================= */}
                     <div className="w-full overflow-x-auto pb-1">
                         <Tabs value={activeTab} onValueChange={handleTabChange} className="w-max">
                             <TabsList className="h-auto gap-1 bg-muted/50 p-1">
-                                {TAB_ITEMS.map(({ value, label, icon: Icon }) => {
+                                {TAB_ITEMS.map(({ value, label, icon: Icon, activeClass, inactiveIconClass }) => {
                                     const isActive = activeTab === value;
                                     return (
                                         <TabsTrigger
                                             key={value}
                                             value={value}
-                                            className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-muted-foreground transition-all hover:text-foreground data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:text-white"
+                                            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-muted-foreground transition-all hover:text-foreground ${activeClass}`}
                                         >
-                                            <Icon size={14} />
+                                            <Icon size={14} className={isActive ? 'text-white' : inactiveIconClass} />
                                             {label}
                                             <span
-                                                className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${isActive
+                                                className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums ${isActive
                                                         ? 'bg-white/20 text-white'
                                                         : 'bg-muted text-muted-foreground'
                                                     }`}
@@ -926,7 +967,7 @@ export function UserManagementPage() {
                     <div className="border-b border-border pb-4">
                         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                             {/* SEARCH */}
-                            <div className="relative w-full min-w-0 lg:max-w-md lg:flex-1">
+                            <div className="relative w-full min-w-0 lg:max-w-sm lg:flex-1">
                                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                                 <Input
                                     placeholder={tUM('searchPlaceholder')}
@@ -949,9 +990,9 @@ export function UserManagementPage() {
                                             {sortConfig.key === 'none' ? (
                                                 <ArrowUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
                                             ) : sortConfig.direction === 'asc' ? (
-                                                <ArrowDown className="h-4 w-4 shrink-0 text-primary" />
+                                                <ArrowDown className="h-4 w-4 shrink-0 text-emerald-600" />
                                             ) : (
-                                                <ArrowUp className="h-4 w-4 shrink-0 text-primary" />
+                                                <ArrowUp className="h-4 w-4 shrink-0 text-emerald-600" />
                                             )}
                                             <span className="font-normal">{sortLabel}</span>
                                             <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
@@ -1003,7 +1044,7 @@ export function UserManagementPage() {
                                                 handleSortChange({ key: 'none', direction: 'asc' })
                                             }
                                             className={`cursor-pointer ${sortConfig.key === 'none'
-                                                    ? 'bg-primary/10 text-primary'
+                                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                                                     : ''
                                                 }`}
                                         >
@@ -1020,7 +1061,7 @@ export function UserManagementPage() {
                                             <Button
                                                 type="button"
                                                 disabled={!activeSchoolId}
-                                                className="h-10 grow justify-center gap-2 whitespace-nowrap bg-blue-600 px-3 text-white hover:bg-blue-700 sm:grow-0 sm:px-4"
+                                                className="h-10 grow justify-center gap-2 whitespace-nowrap bg-emerald-600 px-3 text-white hover:bg-emerald-700 sm:grow-0 sm:px-4"
                                             >
                                                 <DatabaseZap className="h-4 w-4 shrink-0" />
                                                 <span>{tUM('generateData')}</span>
@@ -1030,7 +1071,7 @@ export function UserManagementPage() {
 
                                         <DropdownMenuContent align="end" className="w-64">
                                             <DropdownMenuItem
-                                                className="cursor-pointer font-medium text-blue-600 focus:bg-blue-50 focus:text-blue-700 dark:text-blue-400 dark:focus:bg-blue-500/10"
+                                                className="cursor-pointer font-medium text-emerald-700 focus:bg-emerald-50 focus:text-emerald-800 dark:text-emerald-400 dark:focus:bg-emerald-500/10"
                                                 onClick={() => setIsGenerateAllModalOpen(true)}
                                             >
                                                 <DatabaseZap className="mr-2 h-4 w-4 shrink-0" />
