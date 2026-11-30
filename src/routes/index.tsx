@@ -22,6 +22,7 @@ import ScheduleDashboardPage from '@/modules/schedules/pages/ScheduleDashboardPa
 import ReportsDashboardPage from '@/modules/reports/pages/ReportsDashboardPage';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { getEffectiveRoles } from '@/modules/admin/types/user-management.types';
+import { resolvePostLoginRedirectPath } from '@/utils/devicePlatform';
 
 // Attendance & Teacher Leave module
 import { StudentKioskPage } from '@/modules/attendance/pages/StudentKioskPage';
@@ -81,8 +82,22 @@ const ATTENDANCE_GPS_ROLES = [
   'BENDAHARA',
 ] as const;
 
+function resolveAuthenticatedLandingPath(
+  userRole: string | undefined,
+  combinedRoles: readonly string[]
+): string {
+  const targetPath = resolvePostLoginRedirectPath(userRole);
+  if (targetPath === '/attendance/teacher') {
+    const canAccessTeacherAttendance = combinedRoles.some((role) =>
+      (ATTENDANCE_GPS_ROLES as readonly string[]).includes(role)
+    );
+    return canAccessTeacherAttendance ? targetPath : '/dashboard';
+  }
+  return targetPath || '/dashboard';
+}
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user, getEffectiveRoles: storeGetEffectiveRoles } = useAuthStore();
   const location = useLocation();
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
@@ -92,7 +107,11 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!user?.isFirstLogin && location.pathname === '/force-change-password') {
-    return <Navigate to="/dashboard" replace />;
+    const combinedRoles = Array.from(
+      new Set<string>([...getEffectiveRoles(user), ...storeGetEffectiveRoles()])
+    );
+    const targetPath = resolveAuthenticatedLandingPath(user?.role, combinedRoles);
+    return <Navigate to={targetPath} replace />;
   }
 
   return <>{children}</>;
@@ -129,9 +148,38 @@ function DashboardGate() {
 }
 
 function PublicRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuthStore();
-  if (isAuthenticated) return <Navigate to="/dashboard" replace />;
+  const { isAuthenticated, user, getEffectiveRoles: storeGetEffectiveRoles } = useAuthStore();
+
+  if (isAuthenticated) {
+    if (user?.isFirstLogin) {
+      return <Navigate to="/force-change-password" replace />;
+    }
+    const combinedRoles = Array.from(
+      new Set<string>([...getEffectiveRoles(user), ...storeGetEffectiveRoles()])
+    );
+    const targetPath = resolveAuthenticatedLandingPath(user?.role, combinedRoles);
+    return <Navigate to={targetPath} replace />;
+  }
+
   return <>{children}</>;
+}
+
+function RootRedirect() {
+  const { isAuthenticated, user, getEffectiveRoles: storeGetEffectiveRoles } = useAuthStore();
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (user?.isFirstLogin) {
+    return <Navigate to="/force-change-password" replace />;
+  }
+
+  const combinedRoles = Array.from(
+    new Set<string>([...getEffectiveRoles(user), ...storeGetEffectiveRoles()])
+  );
+  const targetPath = resolveAuthenticatedLandingPath(user?.role, combinedRoles);
+  return <Navigate to={targetPath} replace />;
 }
 
 export function AppRouter() {
@@ -478,7 +526,7 @@ export function AppRouter() {
         <Route path="/kiosk" element={<StudentKioskPage />} />
 
         {/* Redirect */}
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/" element={<RootRedirect />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </BrowserRouter>

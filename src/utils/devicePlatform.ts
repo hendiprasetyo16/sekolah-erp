@@ -7,6 +7,13 @@ export interface DevicePlatformInfo {
   deviceLabel: 'APK_ANDROID' | 'MOBILE_WEB' | 'DESKTOP';
 }
 
+interface NavigatorWithUAData extends Navigator {
+  userAgentData?: {
+    mobile?: boolean;
+    platform?: string;
+  };
+}
+
 export function detectDevicePlatform(): DevicePlatformInfo {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     return {
@@ -17,6 +24,7 @@ export function detectDevicePlatform(): DevicePlatformInfo {
     };
   }
 
+  const nav = navigator as NavigatorWithUAData;
   const ua = navigator.userAgent || '';
   const platform = navigator.platform || '';
   const maxTouchPoints = navigator.maxTouchPoints ?? 0;
@@ -35,11 +43,25 @@ export function detectDevicePlatform(): DevicePlatformInfo {
 
   const isAndroidApk = isCapacitorNative || isTwaReferrer || isAndroidWebView;
 
-  // 3. Deteksi HP secara umum (Android / iPhone) yang memiliki layar sentuh asli
-  const hasMobileUa = /Android|iPhone|iPod/i.test(ua);
+  // 3. Deteksi HP secara umum (termasuk jika mode "Desktop site" di Chrome HP aktif)
+  const hasMobileUa = /Android|iPhone|iPod|Mobile/i.test(ua);
+  const hasUaDataMobile = nav.userAgentData?.mobile === true;
   const isDesktopOs = /Win32|Win64|MacIntel|Linux x86_64|Linux i686/i.test(platform);
+
+  // Layar fisik sisi terpendek <= 600px dengan input sentuh menandakan smartphone
+  // meskipun user mencentang opsi "Situs desktop" di browser HP
+  const shortestPhysicalSide = Math.min(
+    window.screen?.width || window.innerWidth,
+    window.screen?.height || window.innerHeight
+  );
+  const isTouchSmartphoneScreen =
+    maxTouchPoints > 0 && shortestPhysicalSide > 0 && shortestPhysicalSide <= 600;
+
   const isMobilePhone =
-    isAndroidApk || (hasMobileUa && maxTouchPoints > 0 && !isDesktopOs);
+    isAndroidApk ||
+    hasUaDataMobile ||
+    (hasMobileUa && maxTouchPoints > 0 && !isDesktopOs) ||
+    isTouchSmartphoneScreen;
 
   const isDesktop = !isMobilePhone;
 
@@ -53,4 +75,32 @@ export function detectDevicePlatform(): DevicePlatformInfo {
         ? 'MOBILE_WEB'
         : 'DESKTOP',
   };
+}
+
+/**
+ * Menentukan rute tujuan utama berdasarkan role dan jenis perangkat:
+ * - SUPER_ADMIN, ADMIN, SISWA, ORANG_TUA, WALI_MURID -> selalu '/dashboard'
+ * - Guru / PTK (GURU, WALI_KELAS, KEPALA_SEKOLAH, OPERATOR, STAFF_*, dll.):
+ *     * Login via HP -> '/attendance/teacher'
+ *     * Login via Komputer/Laptop -> '/dashboard'
+ */
+export function resolvePostLoginRedirectPath(role?: string | null): string {
+  const normalizedRole = String(role ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
+
+  if (
+    !normalizedRole ||
+    normalizedRole === 'SUPER_ADMIN' ||
+    normalizedRole === 'ADMIN' ||
+    normalizedRole === 'SISWA' ||
+    normalizedRole === 'ORANG_TUA' ||
+    normalizedRole === 'WALI_MURID'
+  ) {
+    return '/dashboard';
+  }
+
+  const { isMobilePhone } = detectDevicePlatform();
+  return isMobilePhone ? '/attendance/teacher' : '/dashboard';
 }
