@@ -120,7 +120,7 @@ const AutoScrollingText = memo(function AutoScrollingText({
 
             {isOverflowing ? (
                 <div
-                    className="inline-flex w-max animate-attendance-marquee hover:[animation-play-state:paused]"
+                    className="inline-flex w-max animate-attendance-marquee motion-reduce:animate-none hover:[animation-play-state:paused]"
                     style={{ animationDuration: `${durationSec}s` }}
                 >
                     <span className="pr-8">{text}</span>
@@ -725,8 +725,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                 type="button"
                                 onClick={handleHolidayButtonClick}
                                 className={`inline-flex items-center justify-center gap-1.5 p-2.5 sm:px-2.5 sm:py-2 rounded-xl border text-[11px] font-semibold backdrop-blur-xs transition active:scale-95 shrink-0 sm:order-1 ${isHolidayLocked
-                                        ? 'bg-rose-500/25 hover:bg-rose-500/35 border-rose-300/40 text-rose-100'
-                                        : 'bg-emerald-500/30 hover:bg-emerald-500/40 border-emerald-300/50 text-emerald-100'
+                                    ? 'bg-rose-500/25 hover:bg-rose-500/35 border-rose-300/40 text-rose-100'
+                                    : 'bg-emerald-500/30 hover:bg-emerald-500/40 border-emerald-300/50 text-emerald-100'
                                     }`}
                                 title={
                                     isHolidayLocked
@@ -794,8 +794,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                         </div>
                                         <span
                                             className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center shadow border border-white transition-transform group-hover:scale-110 ${isTeacherAccountLinked
-                                                    ? 'bg-emerald-500 text-white'
-                                                    : 'bg-amber-400 text-slate-900'
+                                                ? 'bg-emerald-500 text-white'
+                                                : 'bg-amber-400 text-slate-900'
                                                 }`}
                                         >
                                             <ShieldCheck size={12} />
@@ -816,8 +816,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                                 <div className="flex items-start gap-2">
                                                     <span
                                                         className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${isTeacherAccountLinked
-                                                                ? 'bg-emerald-500/20 text-emerald-300'
-                                                                : 'bg-amber-400/20 text-amber-300'
+                                                            ? 'bg-emerald-500/20 text-emerald-300'
+                                                            : 'bg-amber-400/20 text-amber-300'
                                                             }`}
                                                     >
                                                         <ShieldCheck size={12} />
@@ -825,8 +825,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                                     <div className="min-w-0 flex-1">
                                                         <p
                                                             className={`text-[11px] font-bold leading-tight ${isTeacherAccountLinked
-                                                                    ? 'text-emerald-300'
-                                                                    : 'text-amber-300'
+                                                                ? 'text-emerald-300'
+                                                                : 'text-amber-300'
                                                                 }`}
                                                         >
                                                             {accountStatusHint.title}
@@ -956,8 +956,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                     disabled={isCheckInLocked}
                     onClick={handleCheckInCardClick}
                     className={`text-left rounded-[26px] p-4 shadow-lg transition bg-linear-to-br from-[#475E78] via-[#3A4F68] to-[#2B3D52] text-white border border-white/15 flex flex-col justify-between min-h-43.75 ${isCheckInLocked
-                            ? 'opacity-65 cursor-not-allowed saturate-75'
-                            : 'hover:scale-[1.01] active:scale-[0.99] ring-2 ring-emerald-400/70'
+                        ? 'opacity-65 cursor-not-allowed saturate-75'
+                        : 'hover:scale-[1.01] active:scale-[0.99] ring-2 ring-emerald-400/70'
                         }`}
                 >
                     <div className="flex items-center justify-between gap-1">
@@ -1023,8 +1023,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                     disabled={!canCheckOut}
                     onClick={handleCheckOutCardClick}
                     className={`text-left rounded-[26px] p-4 shadow-lg transition bg-linear-to-br from-[#D6B16B] via-[#C59D52] to-[#AD8438] text-white border border-white/20 flex flex-col justify-between min-h-43.75 ${!canCheckOut
-                            ? 'opacity-65 cursor-not-allowed saturate-75'
-                            : 'hover:scale-[1.01] active:scale-[0.99] ring-2 ring-red-400/70'
+                        ? 'opacity-65 cursor-not-allowed saturate-75'
+                        : 'hover:scale-[1.01] active:scale-[0.99] ring-2 ring-red-400/70'
                         }`}
                 >
                     <div className="flex items-center justify-between gap-1">

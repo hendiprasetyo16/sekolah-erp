@@ -28,6 +28,7 @@ import {
 
 import { cn } from '@/utils/cn';
 import { supabase } from '@/services/supabase.client';
+import { recordPasswordChangeActivity } from '@/services/securityAudit.service';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ROLE_LABELS } from '@/constants/app.constants';
@@ -494,6 +495,9 @@ export function ProfilePage() {
             if (error) {
                 throw new Error(formatProfileError(error, isId));
             }
+
+            // Catat jejak perubahan password mandiri (waktu, IP publik, perangkat & audit log)
+            await recordPasswordChangeActivity({ method: 'SELF_CHANGE' });
         },
         onSuccess: () => {
             toast.success(

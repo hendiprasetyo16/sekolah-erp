@@ -70,6 +70,11 @@ const ATTENDANCE_PAGE_INLINE_STYLES = `
   .animate-attendance-marquee {
     animation: attendance-marquee linear infinite;
   }
+  @media (prefers-reduced-motion: reduce) {
+    .animate-attendance-marquee {
+      animation: none !important;
+    }
+  }
 `;
 
 export function TeacherAttendancePage() {
@@ -399,8 +404,8 @@ export function TeacherAttendancePage() {
                     >
                         <div
                             className={`max-w-lg mx-auto pointer-events-auto p-3.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2.5 shadow-2xl ${toast.type === 'success'
-                                    ? 'bg-emerald-600 text-white border-emerald-400'
-                                    : 'bg-red-600 text-white border-red-400'
+                                ? 'bg-emerald-600 text-white border-emerald-400'
+                                : 'bg-red-600 text-white border-red-400'
                                 }`}
                         >
                             <div className="flex items-center gap-2.5">
@@ -707,6 +712,7 @@ export function TeacherAttendancePage() {
                 onConfirmProceedCheckout={gpsAndCamera.handleConfirmProceedCheckout}
                 cameraModal={gpsAndCamera.cameraModal}
                 videoRef={gpsAndCamera.videoRef}
+                isCapturingSnapshot={gpsAndCamera.isCapturingSnapshot}
                 capturedBlob={gpsAndCamera.capturedBlob}
                 capturedPreview={gpsAndCamera.capturedPreview}
                 cameraError={gpsAndCamera.cameraError}

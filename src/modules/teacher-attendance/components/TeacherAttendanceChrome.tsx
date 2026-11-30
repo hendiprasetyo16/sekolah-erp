@@ -89,8 +89,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                     aria-current={activeView === 'beranda' ? 'page' : undefined}
                     onClick={() => onSelectView('beranda')}
                     className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-semibold transition ${activeView === 'beranda'
-                            ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     <Home size={17} />
@@ -103,8 +103,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                     aria-current={activeView === 'laporan' ? 'page' : undefined}
                     onClick={() => onSelectView('laporan')}
                     className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-semibold transition ${activeView === 'laporan'
-                            ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     <FileBarChart2 size={17} />
@@ -131,8 +131,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                         <Fingerprint
                             size={28}
                             className={`transition-transform duration-150 ${isFingerprintGlowing
-                                    ? 'scale-110 drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]'
-                                    : ''
+                                ? 'scale-110 drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]'
+                                : ''
                                 }`}
                         />
                     </motion.button>
@@ -144,8 +144,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                     aria-current={activeView === 'izin' ? 'page' : undefined}
                     onClick={() => onSelectView('izin')}
                     className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-semibold transition ${activeView === 'izin'
-                            ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     <FileCheck2 size={17} />
@@ -158,8 +158,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                     aria-current={activeView === 'log' ? 'page' : undefined}
                     onClick={() => onSelectView('log')}
                     className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-semibold transition ${activeView === 'log'
-                            ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     <History size={17} />
@@ -205,6 +205,7 @@ interface TeacherAttendanceModalsProps {
         mode: 'CHECK_IN' | 'CHECK_OUT';
     };
     videoRef: RefObject<HTMLVideoElement | null>;
+    isCapturingSnapshot: boolean;
     capturedBlob: Blob | null;
     capturedPreview: string | null;
     cameraError: string | null;
@@ -240,6 +241,7 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
     onConfirmProceedCheckout,
     cameraModal,
     videoRef,
+    isCapturingSnapshot,
     capturedBlob,
     capturedPreview,
     cameraError,
@@ -251,24 +253,12 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
 }: TeacherAttendanceModalsProps) {
     const { t } = useTranslation();
 
-    const isAnyModalOpen =
-        (isHolidayModalOpen && isAdminOrSuperAdmin) ||
-        checkoutConfirmModal.open ||
-        cameraModal.open;
-
-    // Dukungan tombol ESC untuk menutup modal yang sedang terbuka
+    // Dukungan tombol ESC khusus modal Libur Khusus (modal kamera & pulang awal ditangani di hook GPS/Kamera)
     useEffect(() => {
-        if (!isAnyModalOpen) return;
+        if (!isHolidayModalOpen || !isAdminOrSuperAdmin) return;
 
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape') return;
-            if (isTogglingHolidayLock || isSubmittingAttendance) return;
-
-            if (cameraModal.open) {
-                onCloseCameraModal();
-            } else if (checkoutConfirmModal.open) {
-                onCloseCheckoutConfirmModal();
-            } else if (isHolidayModalOpen && isAdminOrSuperAdmin) {
+            if (event.key === 'Escape' && !isTogglingHolidayLock) {
                 setIsHolidayModalOpen(false);
             }
         };
@@ -276,15 +266,9 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [
-        isAnyModalOpen,
-        isTogglingHolidayLock,
-        isSubmittingAttendance,
-        cameraModal.open,
-        checkoutConfirmModal.open,
         isHolidayModalOpen,
         isAdminOrSuperAdmin,
-        onCloseCameraModal,
-        onCloseCheckoutConfirmModal,
+        isTogglingHolidayLock,
         setIsHolidayModalOpen,
     ]);
 
@@ -318,8 +302,8 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                                 <div className="flex items-center gap-2.5">
                                     <div
                                         className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${isHolidayLocked
-                                                ? 'bg-rose-500/15 text-rose-500'
-                                                : 'bg-emerald-500/15 text-emerald-500'
+                                            ? 'bg-rose-500/15 text-rose-500'
+                                            : 'bg-emerald-500/15 text-emerald-500'
                                             }`}
                                     >
                                         {isHolidayLocked ? (
@@ -629,12 +613,17 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                                 <button
                                     type="button"
                                     onClick={onTakeSnapshot}
-                                    className={`w-full py-3.5 px-5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2.5 shadow-lg transition-all duration-200 active:scale-[0.98] ${cameraModal.mode === 'CHECK_OUT'
-                                            ? 'bg-linear-to-r from-rose-500 via-red-600 to-rose-700 hover:from-rose-600 hover:to-red-800 shadow-red-600/25 ring-2 ring-red-400/40'
-                                            : 'bg-linear-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-600/25 ring-2 ring-emerald-400/40'
+                                    disabled={isCapturingSnapshot}
+                                    className={`w-full py-3.5 px-5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2.5 shadow-lg transition-all duration-200 active:scale-[0.98] disabled:opacity-60 disabled:cursor-wait ${cameraModal.mode === 'CHECK_OUT'
+                                        ? 'bg-linear-to-r from-rose-500 via-red-600 to-rose-700 hover:from-rose-600 hover:to-red-800 shadow-red-600/25 ring-2 ring-red-400/40'
+                                        : 'bg-linear-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-600/25 ring-2 ring-emerald-400/40'
                                         }`}
                                 >
-                                    <Camera size={18} className="shrink-0" />
+                                    {isCapturingSnapshot ? (
+                                        <Loader2 size={18} className="animate-spin shrink-0" />
+                                    ) : (
+                                        <Camera size={18} className="shrink-0" />
+                                    )}
                                     <span>{t('teacherAttendance.btnTakeSelfie')}</span>
                                 </button>
                             ) : (
@@ -656,8 +645,8 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                                         }
                                         disabled={isSubmittingAttendance || !capturedBlob}
                                         className={`col-span-7 py-3 px-4 rounded-2xl font-bold text-xs text-white flex items-center justify-center gap-2 shadow-lg transition-all duration-200 active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed ${cameraModal.mode === 'CHECK_OUT'
-                                                ? 'bg-linear-to-r from-rose-500 via-red-600 to-rose-700 hover:from-rose-600 hover:to-red-800 shadow-red-600/25 ring-2 ring-red-400/40'
-                                                : 'bg-linear-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-600/25 ring-2 ring-emerald-400/40'
+                                            ? 'bg-linear-to-r from-rose-500 via-red-600 to-rose-700 hover:from-rose-600 hover:to-red-800 shadow-red-600/25 ring-2 ring-red-400/40'
+                                            : 'bg-linear-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-600/25 ring-2 ring-emerald-400/40'
                                             }`}
                                     >
                                         {isSubmittingAttendance ? (

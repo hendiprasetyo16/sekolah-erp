@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import L from 'leaflet';
 import { supabase } from '@/services/supabase.client';
 import { useTranslation } from '@/hooks/useTranslation';
+import { collectClientDeviceTelemetry } from '@/utils/deviceFingerprint';
 import {
   inspectDeviceEnvironment,
   validateCameraStream,
@@ -205,10 +206,16 @@ export function useTeacherGpsAndCamera({
         window.location.hostname === 'localhost' ||
         window.location.hostname === '127.0.0.1';
 
-      const verifiedGps = await acquireVerifiedGpsPosition(isDev);
+      const [verifiedGps, canonicalDevice] = await Promise.all([
+        acquireVerifiedGpsPosition(isDev),
+        collectClientDeviceTelemetry().catch(() => null),
+      ]);
       if (reqId !== gpsRequestIdRef.current) return;
 
-      const apkTelemetry = collectAttendanceTelemetry(verifiedGps.accuracy);
+      const apkTelemetry = collectAttendanceTelemetry(
+        verifiedGps.accuracy,
+        canonicalDevice?.deviceFingerprint
+      );
 
       setUserCoords({
         lat: verifiedGps.latitude,
@@ -231,6 +238,9 @@ export function useTeacherGpsAndCamera({
         telemetry: {
           ...envAudit.telemetry,
           ...apkTelemetry.deviceTelemetry,
+          ...(canonicalDevice?.deviceName
+            ? { deviceName: canonicalDevice.deviceName }
+            : {}),
           gpsAccuracyMeters: Math.round(verifiedGps.accuracy),
           javaneseDate: todayJavaneseFullDate,
         },
@@ -382,13 +392,13 @@ export function useTeacherGpsAndCamera({
     setEarlyReasonError(null);
   }, []);
 
-  // Tutup modal kamera / konfirmasi pulang awal dengan tombol Escape
+  // Tutup modal kamera / konfirmasi pulang awal dengan tombol Escape (sumber tunggal)
   useEffect(() => {
     if (!cameraModal.open && !checkoutConfirmModal.open) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (cameraModal.open && !isSubmittingAttendance) {
+      if (e.key !== 'Escape' || isSubmittingAttendance) return;
+      if (cameraModal.open) {
         closeCameraModal();
       } else if (checkoutConfirmModal.open) {
         closeCheckoutConfirmModal();
@@ -463,8 +473,14 @@ export function useTeacherGpsAndCamera({
           setUploadedSelfiePath(fileName);
         }
 
-        // 2. Kumpulkan telemetri perangkat terbaru + perhitungan keterlambatan otomatis
-        const freshTelemetry = collectAttendanceTelemetry(userCoords.accuracy);
+        // 2. Kumpulkan telemetri perangkat terbaru (sinkron dengan SecurityAuditPanel)
+        const canonicalDevice = await collectClientDeviceTelemetry().catch(
+          () => null
+        );
+        const freshTelemetry = collectAttendanceTelemetry(
+          userCoords.accuracy,
+          canonicalDevice?.deviceFingerprint
+        );
         const lateMinutesAtSubmit =
           mode === 'CHECK_IN'
             ? calculateLateMinutes(
@@ -478,6 +494,9 @@ export function useTeacherGpsAndCamera({
         const combinedTelemetry: Record<string, unknown> = {
           ...securityState.telemetry,
           ...freshTelemetry.deviceTelemetry,
+          ...(canonicalDevice?.deviceName
+            ? { deviceName: canonicalDevice.deviceName }
+            : {}),
           gpsAccuracyMeters: Math.round(userCoords.accuracy),
           distanceMeters: Math.round(distanceMeters),
           javaneseDate: todayJavaneseFullDate,

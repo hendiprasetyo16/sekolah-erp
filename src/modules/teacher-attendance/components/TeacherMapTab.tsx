@@ -27,6 +27,7 @@ import {
     Lock,
     XCircle,
     Fingerprint,
+    Loader2,
 } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { DEFAULT_RADIUS_METERS } from '../constants/teacherAttendance.constants';
@@ -190,8 +191,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             <span
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase ${attendancePhase === 'CHECK_OUT'
-                                        ? 'bg-red-500/85 text-white'
-                                        : 'bg-emerald-500/85 text-white'
+                                    ? 'bg-red-500/85 text-white'
+                                    : 'bg-emerald-500/85 text-white'
                                     }`}
                             >
                                 {attendancePhase === 'CHECK_OUT'
@@ -225,20 +226,20 @@ export const TeacherMapTab = memo(function TeacherMapTab({
             ================================================================== */}
             <div
                 className={`rounded-2xl p-3 border flex items-center justify-between gap-2.5 text-xs shadow-sm ${isLocating || distanceMeters === null
-                        ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-200'
-                        : isWithinRadius
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-200'
-                            : 'bg-red-500/15 border-red-500/40 text-red-700 dark:text-red-200'
+                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-200'
+                    : isWithinRadius
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-200'
+                        : 'bg-red-500/15 border-red-500/40 text-red-700 dark:text-red-200'
                     }`}
             >
                 <div className="flex items-center gap-2.5 min-w-0">
                     <Radio
                         size={18}
                         className={`shrink-0 ${isLocating || distanceMeters === null
-                                ? 'animate-pulse text-blue-500'
-                                : isWithinRadius
-                                    ? 'text-emerald-500'
-                                    : 'text-red-500'
+                            ? 'animate-pulse text-blue-500'
+                            : isWithinRadius
+                                ? 'text-emerald-500'
+                                : 'text-red-500'
                             }`}
                     />
                     <div className="min-w-0">
@@ -354,11 +355,11 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                                 <button
                                     type="button"
                                     onClick={onNextQuote}
-                                    className="p-1 rounded-full bg-white/15 hover:bg-white/25 transition"
+                                    className="p-2 rounded-full bg-white/15 hover:bg-white/25 transition"
                                     title={t('teacherAttendance.titleNextQuote')}
                                     aria-label={t('teacherAttendance.titleNextQuote')}
                                 >
-                                    <RefreshCw size={10} />
+                                    <RefreshCw size={11} />
                                 </button>
                             )}
                             {isAdminOrSuperAdmin && (
@@ -424,6 +425,20 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                         })}
                     </span>
                 </div>
+            ) : isLocating || distanceMeters === null ? (
+                <button
+                    type="button"
+                    disabled
+                    className="w-full py-3 px-4 rounded-2xl bg-blue-600/15 border border-blue-500/35 text-blue-700 dark:text-blue-200 font-semibold text-xs flex flex-col items-center justify-center gap-0.5 cursor-wait"
+                >
+                    <div className="flex items-center gap-1.5">
+                        <Loader2 size={16} className="animate-spin shrink-0" />
+                        <span>{t('teacherAttendance.gpsLocking')}</span>
+                    </div>
+                    <span className="text-[10px] font-normal opacity-80">
+                        {t('teacherAttendance.gpsEnsureActive')}
+                    </span>
+                </button>
             ) : !isWithinRadius ? (
                 <button
                     type="button"
@@ -448,8 +463,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                     onClick={onFingerprintAction}
                     disabled={isSubmittingAttendance}
                     className={`w-full py-3 px-4 rounded-2xl font-bold text-white shadow-lg flex flex-col items-center justify-center transition ${isCheckOutPhase
-                            ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
-                            : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
+                        ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
+                        : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
                         }`}
                 >
                     <span className="text-sm flex items-center gap-1.5">
