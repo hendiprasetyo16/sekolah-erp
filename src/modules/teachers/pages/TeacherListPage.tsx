@@ -1,15 +1,47 @@
 // src/modules/teachers/pages/TeacherListPage.tsx
-import { useState, useRef, useEffect, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Plus, Upload, Download, Search, Eye, Edit, Trash2, Loader2,
-  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
-  X, AlertTriangle, AlertCircle, ArrowUpDown, ArrowUp, ArrowDown,
-  FileSpreadsheet, CheckCircle2, RefreshCw, Sparkles, Filter, ZoomIn,
-  ShieldCheck, KeyRound, Globe, MonitorSmartphone, Clock, Users, History,
-  BookOpen
+  Plus,
+  Upload,
+  Download,
+  Search,
+  Eye,
+  Edit,
+  Trash2,
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  X,
+  AlertTriangle,
+  AlertCircle,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  FileSpreadsheet,
+  CheckCircle2,
+  RefreshCw,
+  Sparkles,
+  Filter,
+  ZoomIn,
+  ShieldCheck,
+  KeyRound,
+  Globe,
+  MonitorSmartphone,
+  Clock,
+  Users,
+  History,
+  BookOpen,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
@@ -244,7 +276,10 @@ const extractFriendlyErrorMessage = (
     if (typeof apiMessage === 'string' && apiMessage.trim() !== '') {
       return apiMessage;
     }
-    if (typeof errObj.response?.data?.error === 'string' && errObj.response.data.error.trim() !== '') {
+    if (
+      typeof errObj.response?.data?.error === 'string' &&
+      errObj.response.data.error.trim() !== ''
+    ) {
       return errObj.response.data.error;
     }
 
@@ -282,7 +317,7 @@ const extractFriendlyErrorMessage = (
 };
 
 // ==========================================
-// HELPERS FORMAT TANGGAL & DEVICE AUDIT
+// HELPERS FORMAT TANGGAL, DEVICE AUDIT & SANITASI EXCEL
 // ==========================================
 const formatAuditDateTime = (
   iso?: string | null,
@@ -291,20 +326,28 @@ const formatAuditDateTime = (
   if (!iso) return null;
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return null;
+
+  const userTimeZone =
+    Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
   const dateLocale = locale === 'id' ? 'id-ID' : 'en-GB';
+
   const date = dt.toLocaleDateString(dateLocale, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
-    timeZone: 'Asia/Jakarta',
+    timeZone: userTimeZone,
   });
-  const time = dt.toLocaleTimeString('id-ID', {
+
+  const time = dt.toLocaleTimeString(dateLocale, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    timeZone: 'Asia/Jakarta',
+    hour12: false,
+    timeZone: userTimeZone,
+    timeZoneName: 'short',
   });
-  return { date, time: `${time} WIB` };
+
+  return { date, time };
 };
 
 const summarizeUserAgent = (ua?: string | null, locale = 'id'): string => {
@@ -335,6 +378,14 @@ const isSchoolAdminAuditAccount = (
     return true;
   }
   return false;
+};
+
+const sanitizeExcelCell = (val: string | number | null | undefined): string | number => {
+  if (val === null || val === undefined) return '-';
+  if (typeof val === 'number') return val;
+  const str = String(val);
+  if (str.trim() === '') return '-';
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
 };
 
 // ==========================================
@@ -406,7 +457,9 @@ const detectTeacherExcelSource = (
     ) || topText.includes('daftar peserta didik');
 
   const hasTeacherBanner =
-    normSheets.some((s) => s === 'daftar guru' || s === 'template_guru_ptk' || s === 'data guru') ||
+    normSheets.some(
+      (s) => s === 'daftar guru' || s === 'template_guru_ptk' || s === 'data guru'
+    ) ||
     topText.includes('daftar guru') ||
     topText.includes('daftar ptk');
 
@@ -451,6 +504,26 @@ const getVal = (row: ExcelRow, keys: string[]): string | null => {
   return null;
 };
 
+const getRawVal = (row: ExcelRow, keys: string[]): unknown => {
+  for (const key of keys) {
+    const v = row[normKey(key)];
+    if (v !== undefined && v !== null && v !== '') {
+      return v;
+    }
+  }
+  return null;
+};
+
+const parseGenderDapodik = (val: string | null): 'L' | 'P' | null => {
+  if (!val) return null;
+  const u = val.trim().toUpperCase();
+  if (['P', 'PEREMPUAN', 'W', 'WANITA', 'F', 'FEMALE', '2'].includes(u)) return 'P';
+  if (['L', 'LAKI-LAKI', 'LAKI LAKI', 'LAKILAKI', 'PRIA', 'M', 'MALE', '1'].includes(u)) {
+    return 'L';
+  }
+  return null;
+};
+
 const parseBoolDapodik = (val: string | null): boolean => {
   if (!val) return false;
   const v = val.trim().toLowerCase();
@@ -486,9 +559,20 @@ const mapStatusKepegawaian = (status: string | null): string => {
   return 'HONORER';
 };
 
+const isValidCalendarDate = (year: number, month: number, day: number): boolean => {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+};
+
 const serialToIso = (serial: number): string | null => {
   if (!Number.isFinite(serial) || serial < 1 || serial > 2958465) return null;
-  const dt = new Date(Math.round((serial - 25569) * 86400 * 1000));
+  const wholeDays = Math.floor(serial);
+  const dt = new Date(Date.UTC(1899, 11, 30 + wholeDays));
   if (Number.isNaN(dt.getTime())) return null;
   return dt.toISOString().split('T')[0];
 };
@@ -500,32 +584,45 @@ const parseExcelDate = (value: unknown): string | null => {
   const str = String(value).replace(/^'+/, '').trim();
   if (!str) return null;
   if (/^\d{5}(\.\d+)?$/.test(str)) return serialToIso(Number(str));
-  if (str.includes('T')) return str.split('T')[0];
+  if (str.includes('T')) {
+    const isoPart = str.split('T')[0];
+    const isoParts = isoPart.split('-');
+    if (isoParts.length === 3 && isoParts.every((p) => /^\d+$/.test(p))) {
+      const y = parseInt(isoParts[0], 10);
+      const m = parseInt(isoParts[1], 10);
+      const d = parseInt(isoParts[2], 10);
+      return isValidCalendarDate(y, m, d) ? isoPart : null;
+    }
+    return null;
+  }
 
   const parts = str.split(/[-/.]/);
   if (parts.length !== 3 || !parts.every((p) => /^\d+$/.test(p))) return null;
 
-  let y: string;
-  let m: string;
-  let d: string;
+  let y: number;
+  let m: number;
+  let d: number;
 
   if (parts[0].length === 4) {
-    [y, m, d] = parts;
+    y = parseInt(parts[0], 10);
+    m = parseInt(parts[1], 10);
+    d = parseInt(parts[2], 10);
   } else if (parts[2].length === 4) {
-    [d, m, y] = parts;
+    d = parseInt(parts[0], 10);
+    m = parseInt(parts[1], 10);
+    y = parseInt(parts[2], 10);
   } else if (parts[2].length === 2) {
     const yy = parseInt(parts[2], 10);
     const currentYY = new Date().getFullYear() % 100;
-    y = String(yy <= currentYY ? 2000 + yy : 1900 + yy);
-    [d, m] = parts;
+    y = yy <= currentYY ? 2000 + yy : 1900 + yy;
+    d = parseInt(parts[0], 10);
+    m = parseInt(parts[1], 10);
   } else {
     return null;
   }
 
-  const mi = parseInt(m, 10);
-  const di = parseInt(d, 10);
-  if (mi < 1 || mi > 12 || di < 1 || di > 31) return null;
-  return `${y}-${String(mi).padStart(2, '0')}-${String(di).padStart(2, '0')}`;
+  if (!isValidCalendarDate(y, m, d)) return null;
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 };
 
 const parseTeacherExcel = (jsonData: ExcelRow[], schoolId: string) => {
@@ -546,22 +643,19 @@ const parseTeacherExcel = (jsonData: ExcelRow[], schoolId: string) => {
     const rawCountry = getVal(row, ['Kewarganegaraan']);
     const kewarganegaraan =
       !rawCountry || rawCountry.toUpperCase() === 'ID' ? 'Indonesia' : rawCountry;
-    const tmtPengangkatan = parseExcelDate(getVal(row, ['TMT Pengangkatan']));
+    const tmtPengangkatan = parseExcelDate(getRawVal(row, ['TMT Pengangkatan']));
+    const parsedGender = parseGenderDapodik(getVal(row, ['JK', 'Jenis Kelamin', 'L/P']));
 
     payloads.push({
       schoolId,
       fullName,
-      gender: (getVal(row, ['JK', 'Jenis Kelamin', 'L/P']) || '')
-        .toUpperCase()
-        .startsWith('P')
-        ? 'P'
-        : 'L',
+      gender: parsedGender as TeacherBulkImportItem['gender'],
       nip: getVal(row, ['NIP']),
       nuptk: getVal(row, ['NUPTK']),
       nik: getVal(row, ['NIK', 'No NIK', 'Nomor Induk Kependudukan']),
       noKk: getVal(row, ['No KK', 'Nomor KK', 'KK']),
       birthPlace: getVal(row, ['Tempat Lahir']),
-      birthDate: parseExcelDate(getVal(row, ['Tanggal Lahir'])),
+      birthDate: parseExcelDate(getRawVal(row, ['Tanggal Lahir'])),
       religion: normalizeReligionDapodik(getVal(row, ['Agama', 'Agama / Kepercayaan'])),
       address: getVal(row, ['Alamat Jalan', 'Alamat']),
       dusun: getVal(row, ['Nama Dusun', 'Dusun']),
@@ -577,10 +671,12 @@ const parseTeacherExcel = (jsonData: ExcelRow[], schoolId: string) => {
       email: getVal(row, ['Email', 'E-mail']),
       status: mapStatusKepegawaian(getVal(row, ['Status Kepegawaian'])),
       position: getVal(row, ['Jenis PTK', 'Jabatan']) || 'Guru',
-      joinDate: parseExcelDate(getVal(row, ['TMT Kerja', 'Tanggal Bergabung'])) || tmtPengangkatan,
+      joinDate:
+        parseExcelDate(getRawVal(row, ['TMT Kerja', 'Tanggal Bergabung'])) ||
+        tmtPengangkatan,
       tugasTambahan: getVal(row, ['Tugas Tambahan']),
       skCpns: getVal(row, ['SK CPNS']),
-      tanggalCpns: parseExcelDate(getVal(row, ['Tanggal CPNS'])),
+      tanggalCpns: parseExcelDate(getRawVal(row, ['Tanggal CPNS'])),
       skPengangkatan: getVal(row, ['SK Pengangkatan']),
       tmtPengangkatan,
       lembagaPengangkatan: getVal(row, ['Lembaga Pengangkatan']),
@@ -591,7 +687,7 @@ const parseTeacherExcel = (jsonData: ExcelRow[], schoolId: string) => {
       namaSuamiIstri: getVal(row, ['Nama Suami/Istri', 'Nama Suami / Istri', 'Nama Suami/ Istri']),
       nipSuamiIstri: getVal(row, ['NIP Suami/Istri', 'NIP Suami / Istri']),
       pekerjaanSuamiIstri: getVal(row, ['Pekerjaan Suami/Istri', 'Pekerjaan Suami / Istri']),
-      tmtPns: parseExcelDate(getVal(row, ['TMT PNS'])),
+      tmtPns: parseExcelDate(getRawVal(row, ['TMT PNS'])),
       npwp: getVal(row, ['NPWP']),
       namaWajibPajak: getVal(row, ['Nama Wajib Pajak']),
       kewarganegaraan,
@@ -760,6 +856,7 @@ const computeSmartDiff = (
     if (!matched) {
       rows.push({
         ...item,
+        gender: (item.gender ?? 'L') as TeacherBulkImportItem['gender'],
         diffAction: 'new' as TeacherDiffAction,
         diffFields: [],
       });
@@ -771,7 +868,10 @@ const computeSmartDiff = (
       const nextVal = item[key];
       const prevVal = matched[key as keyof TeacherDetail];
 
-      if (key !== 'tugasTambahan' && (nextVal === null || nextVal === undefined || nextVal === '')) {
+      if (
+        key !== 'tugasTambahan' &&
+        (nextVal === null || nextVal === undefined || nextVal === '')
+      ) {
         continue;
       }
 
@@ -795,6 +895,7 @@ const computeSmartDiff = (
     rows.push({
       ...item,
       id: matched.id,
+      gender: (item.gender ?? matched.gender ?? 'L') as TeacherBulkImportItem['gender'],
       diffAction: (changedLabels.length > 0 ? 'updated' : 'unchanged') as TeacherDiffAction,
       diffFields: changedLabels,
     });
@@ -806,7 +907,9 @@ const computeSmartDiff = (
 const generatePagination = (current: number, total: number): (number | string)[] => {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
   if (current <= 4) return [1, 2, 3, 4, 5, '...', total];
-  if (current >= total - 3) return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  if (current >= total - 3) {
+    return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  }
   return [1, '...', current - 1, current, current + 1, '...', total];
 };
 
@@ -881,7 +984,13 @@ interface SortableHeaderProps {
   className?: string;
 }
 
-function SortableHeader({ columnKey, label, sortConfig, onSort, className }: SortableHeaderProps) {
+function SortableHeader({
+  columnKey,
+  label,
+  sortConfig,
+  onSort,
+  className,
+}: SortableHeaderProps) {
   const direction = sortConfig?.key === columnKey ? sortConfig.direction : null;
   const ariaSort =
     direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none';
@@ -941,7 +1050,9 @@ export function TeacherListPage() {
 
   const isSuperAdmin = hasRole('SUPER_ADMIN');
   const activeSchoolId = useMemo(
-    () => normalizeTeacherSchoolId(schoolInfo?.id) ?? normalizeTeacherSchoolId(currentUser?.schoolId),
+    () =>
+      normalizeTeacherSchoolId(schoolInfo?.id) ??
+      normalizeTeacherSchoolId(currentUser?.schoolId),
     [schoolInfo?.id, currentUser?.schoolId]
   );
 
@@ -1034,20 +1145,27 @@ export function TeacherListPage() {
   }, [isSuperAdmin, canViewAssignmentsTab, activeMainTab]);
 
   useEffect(() => {
+    if (searchInput === searchQuery) return;
     const timer = setTimeout(() => {
       setSearchQuery(searchInput);
       setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, searchQuery]);
 
   useEffect(() => {
+    if (auditSearchInput === auditSearchQuery) return;
     const timer = setTimeout(() => {
       setAuditSearchQuery(auditSearchInput);
       setAuditPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [auditSearchInput]);
+  }, [auditSearchInput, auditSearchQuery]);
+
+  // Reset seleksi baris setiap kali halaman, pencarian, filter, atau pengurutan berubah
+  useEffect(() => {
+    setSelectedRows([]);
+  }, [currentPage, searchQuery, statusFilter, certifiedFilter, sortConfig]);
 
   useEffect(() => {
     setPageInputValue(currentPage.toString());
@@ -1070,6 +1188,7 @@ export function TeacherListPage() {
   const {
     data: teachersResponse,
     isLoading: isTeachersQueryLoading,
+    isFetching: isTeachersQueryFetching,
     isError,
     error: teachersQueryError,
     refetch: refetchTeachers,
@@ -1118,6 +1237,7 @@ export function TeacherListPage() {
         sortOrder: sortConfig?.direction,
       });
     },
+    placeholderData: (previousData) => previousData,
     enabled: !teacherScope.isLoading && (isSuperAdmin || Boolean(activeSchoolId)),
   });
 
@@ -1207,9 +1327,11 @@ export function TeacherListPage() {
       });
       if (nameCmp !== 0) return nameCmp * factor;
 
-      return (a.schoolName || '').localeCompare(b.schoolName || '', 'id', {
-        sensitivity: 'base',
-      }) * factor;
+      return (
+        (a.schoolName || '').localeCompare(b.schoolName || '', 'id', {
+          sensitivity: 'base',
+        }) * factor
+      );
     });
   }, [securityAuditItems, auditRoleFilter, auditFilterMode, auditSortDirection]);
 
@@ -1220,10 +1342,11 @@ export function TeacherListPage() {
   const auditPageStartIndex = (safeAuditPage - 1) * auditPageSize;
 
   useEffect(() => {
+    if (isSecurityAuditLoading) return;
     if (auditPage > auditTotalPages) {
       setAuditPage(auditTotalPages);
     }
-  }, [auditPage, auditTotalPages]);
+  }, [isSecurityAuditLoading, auditPage, auditTotalPages]);
 
   const paginatedSecurityAuditItems = useMemo(
     () =>
@@ -1251,16 +1374,23 @@ export function TeacherListPage() {
 
   const teachers = teachersResponse?.data?.data || [];
   const meta = teachersResponse?.data?.meta;
-  const totalPages = meta?.totalPages || 1;
+  const totalPages = Math.max(1, meta?.totalPages ?? 1);
   const totalData = meta?.total || 0;
 
   const showClearAllButton = canClearAllTeachers && totalData > 0;
   const isExportDisabled =
     isExporting || isLoading || totalData === 0 || teachers.length === 0;
 
+  // Hanya sesuaikan currentPage setelah metadata halaman selesai dimuat dari server
   useEffect(() => {
-    if (currentPage > totalPages && totalPages > 0) setCurrentPage(totalPages);
-  }, [currentPage, totalPages]);
+    if (isLoading || isTeachersQueryFetching || typeof meta?.totalPages !== 'number') {
+      return;
+    }
+    const resolvedTotalPages = Math.max(1, meta.totalPages);
+    if (currentPage > resolvedTotalPages) {
+      setCurrentPage(resolvedTotalPages);
+    }
+  }, [isLoading, isTeachersQueryFetching, meta?.totalPages, currentPage]);
 
   const invalidateTeacherRelatedCaches = () => {
     queryClient.invalidateQueries({ queryKey: ['teachers'] });
@@ -1340,8 +1470,7 @@ export function TeacherListPage() {
   });
 
   const bulkImportMutation = useMutation({
-    mutationFn: (payloads: TeacherBulkImportItem[]) =>
-      teacherService.bulkImport(payloads),
+    mutationFn: (payloads: TeacherBulkImportItem[]) => teacherService.bulkImport(payloads),
     onSuccess: (res) => {
       invalidateTeacherRelatedCaches();
       toast.success(res.message);
@@ -1513,7 +1642,8 @@ export function TeacherListPage() {
     for (const c of textColIndices) {
       const cellRef = XLSX.utils.encode_cell({ r: 1, c });
       const cell = ws[cellRef];
-      if (cell) {
+      if (cell && cell.v !== undefined && cell.v !== null) {
+        cell.v = String(cell.v);
         cell.t = 's';
         cell.z = '@';
       }
@@ -1608,7 +1738,7 @@ export function TeacherListPage() {
 
     try {
       const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { raw: false });
+      const workbook = XLSX.read(buffer, { raw: true, cellDates: false });
 
       if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
         throw new Error(
@@ -1631,7 +1761,7 @@ export function TeacherListPage() {
 
       const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
         header: 1,
-        raw: false,
+        raw: true,
         defval: '',
       });
 
@@ -1671,7 +1801,7 @@ export function TeacherListPage() {
 
       const jsonData = XLSX.utils.sheet_to_json<ExcelRow>(worksheet, {
         range: headerRow,
-        raw: false,
+        raw: true,
         defval: '',
       });
 
@@ -1747,10 +1877,16 @@ export function TeacherListPage() {
   );
 
   const handleConfirmSmartImport = () => {
-    if (!canImportTeacher) return;
-    const rowsToSend =
-      actionableImportRows.length > 0 ? actionableImportRows : importPreviewRows;
-    bulkImportMutation.mutate(rowsToSend);
+    if (!canImportTeacher || actionableImportRows.length === 0) return;
+
+    const sanitizedPayloads = actionableImportRows.map(
+      ({ diffAction: _diffAction, diffFields: _diffFields, ...cleanItem }) => {
+        void [_diffAction, _diffFields];
+        return cleanItem;
+      }
+    );
+
+    bulkImportMutation.mutate(sanitizedPayloads);
   };
 
   // --- EXPORT EXCEL ---
@@ -1780,25 +1916,27 @@ export function TeacherListPage() {
 
       const exportData = dataToExport.map((t, index) => ({
         No: index + 1,
-        'Nama Lengkap': t.fullName,
-        JK: t.gender,
-        NIP: t.nip || '-',
-        NUPTK: t.nuptk || '-',
-        NIK: t.nik || '-',
-        'Tempat Lahir': t.birthPlace || '-',
-        'Tanggal Lahir': t.birthDate ? String(t.birthDate).split('T')[0] : '-',
-        Agama: t.religion || '-',
-        'Status Kepegawaian': t.status || '-',
-        'Jenis PTK (Jabatan)': t.position || '-',
-        'Tugas Tambahan': t.tugasTambahan || '-',
-        'Pangkat/Golongan': t.pangkatGolongan || '-',
+        'Nama Lengkap': sanitizeExcelCell(t.fullName),
+        JK: sanitizeExcelCell(t.gender),
+        NIP: sanitizeExcelCell(t.nip),
+        NUPTK: sanitizeExcelCell(t.nuptk),
+        NIK: sanitizeExcelCell(t.nik),
+        'Tempat Lahir': sanitizeExcelCell(t.birthPlace),
+        'Tanggal Lahir': sanitizeExcelCell(
+          t.birthDate ? String(t.birthDate).split('T')[0] : null
+        ),
+        Agama: sanitizeExcelCell(t.religion),
+        'Status Kepegawaian': sanitizeExcelCell(t.status),
+        'Jenis PTK (Jabatan)': sanitizeExcelCell(t.position),
+        'Tugas Tambahan': sanitizeExcelCell(t.tugasTambahan),
+        'Pangkat/Golongan': sanitizeExcelCell(t.pangkatGolongan),
         Sertifikasi: t.isCertified ? 'Sudah' : 'Belum',
         'Foto Profil': t.photoUrl ? 'Ada' : 'Belum',
-        Alamat: t.address || '-',
-        'Desa/Kelurahan': t.kelurahan || '-',
-        Kecamatan: t.kecamatan || '-',
-        'No HP': t.phone || '-',
-        Email: t.email || '-',
+        Alamat: sanitizeExcelCell(t.address),
+        'Desa/Kelurahan': sanitizeExcelCell(t.kelurahan),
+        Kecamatan: sanitizeExcelCell(t.kecamatan),
+        'No HP': sanitizeExcelCell(t.phone),
+        Email: sanitizeExcelCell(t.email),
       }));
 
       const ws = XLSX.utils.json_to_sheet(exportData);
@@ -1810,7 +1948,8 @@ export function TeacherListPage() {
         for (const c of textColIndices) {
           const cellRef = XLSX.utils.encode_cell({ r, c });
           const cell = ws[cellRef];
-          if (cell) {
+          if (cell && cell.v !== undefined && cell.v !== null) {
+            cell.v = String(cell.v);
             cell.t = 's';
             cell.z = '@';
           }
@@ -1885,6 +2024,8 @@ export function TeacherListPage() {
           'Data guru ini akan dihapus dari sistem secara permanen. Anda tidak dapat mengurungkan aksi ini.',
           'This teacher record will be permanently deleted from the system. You cannot undo this action.'
         );
+
+  const directoryColSpan = canDeleteTeacher ? 8 : 7;
 
   return (
     <div className="space-y-6 relative">
@@ -2015,7 +2156,11 @@ export function TeacherListPage() {
                   }
                   className="flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-background text-sm font-medium hover:bg-muted transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-muted/50 disabled:text-muted-foreground disabled:hover:bg-muted/50"
                 >
-                  {isExporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                  {isExporting ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Download size={16} />
+                  )}
                   <span className="hidden sm:inline">
                     {canDeleteTeacher && selectedRows.length > 0
                       ? tr(`Ekspor (${selectedRows.length})`, `Export (${selectedRows.length})`)
@@ -2340,6 +2485,9 @@ export function TeacherListPage() {
                       const rowKey =
                         item.userId ?? item.teacherId ?? `${item.schoolId}-${item.fullName}`;
                       const avatarId = item.teacherId ?? item.userId ?? item.fullName;
+                      const deviceLabel =
+                        item.primaryDeviceName ||
+                        summarizeUserAgent(item.lastLoginUserAgent, locale);
 
                       return (
                         <tr key={rowKey} className="hover:bg-muted/40 transition-colors">
@@ -2433,15 +2581,29 @@ export function TeacherListPage() {
                           </td>
 
                           <td className="px-4 py-3.5">
-                            {item.lastLoginIp ? (
+                            {item.lastLoginIp || item.primaryDeviceName ? (
                               <div className="space-y-1">
-                                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-border font-mono text-xs font-semibold text-foreground">
-                                  <Globe className="h-3 w-3 text-blue-600 shrink-0" />
-                                  <span>{item.lastLoginIp}</span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {item.lastLoginIp && (
+                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-border font-mono text-xs font-semibold text-foreground">
+                                      <Globe className="h-3 w-3 text-blue-600 shrink-0" />
+                                      <span>{item.lastLoginIp}</span>
+                                    </span>
+                                  )}
+                                  {(item.activeDeviceCount ?? 0) > 0 && (
+                                    <span className="inline-flex px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold">
+                                      {item.activeDeviceCount} {tr('Aktif', 'Active')}
+                                    </span>
+                                  )}
+                                  {(item.pendingDeviceCount ?? 0) > 0 && (
+                                    <span className="inline-flex px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                      {item.pendingDeviceCount} {tr('Menunggu', 'Pending')}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
                                   <MonitorSmartphone className="h-3 w-3 shrink-0" />
-                                  <span>{summarizeUserAgent(item.lastLoginUserAgent, locale)}</span>
+                                  <span>{deviceLabel}</span>
                                 </div>
                               </div>
                             ) : (
@@ -2784,14 +2946,20 @@ export function TeacherListPage() {
                       <th scope="col" className="p-4 w-12 text-center">
                         <input
                           type="checkbox"
-                          aria-label={tr('Pilih semua guru di halaman ini', 'Select all teachers on this page')}
+                          aria-label={tr(
+                            'Pilih semua guru di halaman ini',
+                            'Select all teachers on this page'
+                          )}
                           checked={selectedRows.length === teachers.length && teachers.length > 0}
                           onChange={toggleAll}
                           className="w-4 h-4 rounded border-border bg-muted accent-emerald-600 cursor-pointer"
                         />
                       </th>
                     )}
-                    <th scope="col" className="px-4 py-3 text-sm font-semibold text-muted-foreground w-12 text-center">
+                    <th
+                      scope="col"
+                      className="px-4 py-3 text-sm font-semibold text-muted-foreground w-12 text-center"
+                    >
                       No
                     </th>
                     <SortableHeader
@@ -2822,7 +2990,10 @@ export function TeacherListPage() {
                     <th scope="col" className="px-4 py-3 text-sm font-semibold text-muted-foreground">
                       {tr('Sertifikasi', 'Certification')}
                     </th>
-                    <th scope="col" className="px-4 py-3 text-right text-sm font-semibold text-muted-foreground">
+                    <th
+                      scope="col"
+                      className="px-4 py-3 text-right text-sm font-semibold text-muted-foreground"
+                    >
                       {tr('Aksi', 'Action')}
                     </th>
                   </tr>
@@ -2831,7 +3002,7 @@ export function TeacherListPage() {
                   {isLoading ? (
                     <tr>
                       <td
-                        colSpan={canDeleteTeacher ? 8 : 7}
+                        colSpan={directoryColSpan}
                         className="px-6 py-12 text-center text-muted-foreground"
                       >
                         <Loader2 className="h-8 w-8 animate-spin text-emerald-600 mx-auto mb-2" />
@@ -2840,10 +3011,7 @@ export function TeacherListPage() {
                     </tr>
                   ) : isError ? (
                     <tr>
-                      <td
-                        colSpan={canDeleteTeacher ? 8 : 7}
-                        className="px-6 py-12 text-center"
-                      >
+                      <td colSpan={directoryColSpan} className="px-6 py-12 text-center">
                         <div className="flex flex-col items-center justify-center gap-2 text-red-600 dark:text-red-400">
                           <AlertCircle className="h-8 w-8" />
                           <p className="font-semibold">
@@ -2871,7 +3039,7 @@ export function TeacherListPage() {
                   ) : teachers.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={canDeleteTeacher ? 8 : 7}
+                        colSpan={directoryColSpan}
                         className="px-6 py-12 text-center text-muted-foreground"
                       >
                         {tr('Tidak ada data guru.', 'No teacher data found.')}
@@ -2880,6 +3048,7 @@ export function TeacherListPage() {
                   ) : (
                     teachers.map((teacher, idx) => {
                       const statusConf = STATUS_CONFIG[(teacher.status || 'HONORER').toUpperCase()];
+
                       return (
                         <motion.tr
                           key={teacher.id}
@@ -2890,13 +3059,20 @@ export function TeacherListPage() {
                             canDeleteTeacher && 'cursor-pointer',
                             selectedRows.includes(teacher.id) && 'bg-emerald-500/5'
                           )}
-                          onClick={() => canDeleteTeacher && toggleRow(teacher.id)}
+                          onClick={() => {
+                            if (!canDeleteTeacher) return;
+                            if (window.getSelection()?.toString()) return;
+                            toggleRow(teacher.id);
+                          }}
                         >
                           {canDeleteTeacher && (
                             <td className="p-4 text-center" onClick={(e) => e.stopPropagation()}>
                               <input
                                 type="checkbox"
-                                aria-label={tr(`Pilih ${teacher.fullName}`, `Select ${teacher.fullName}`)}
+                                aria-label={tr(
+                                  `Pilih ${teacher.fullName}`,
+                                  `Select ${teacher.fullName}`
+                                )}
                                 checked={selectedRows.includes(teacher.id)}
                                 onChange={() => toggleRow(teacher.id)}
                                 className="w-4 h-4 rounded border-border bg-muted accent-emerald-600 cursor-pointer"
@@ -2985,7 +3161,10 @@ export function TeacherListPage() {
                                 to={`/teachers/${teacher.id}`}
                                 className="p-1.5 text-muted-foreground hover:text-blue-600 hover:bg-blue-500/10 rounded-lg transition-colors"
                                 title={tr('Lihat Detail', 'View Detail')}
-                                aria-label={tr(`Lihat detail ${teacher.fullName}`, `View details for ${teacher.fullName}`)}
+                                aria-label={tr(
+                                  `Lihat detail ${teacher.fullName}`,
+                                  `View details for ${teacher.fullName}`
+                                )}
                               >
                                 <Eye size={16} />
                               </Link>
@@ -2994,7 +3173,10 @@ export function TeacherListPage() {
                                   to={`/teachers/${teacher.id}/edit`}
                                   className="p-1.5 text-muted-foreground hover:text-emerald-600 hover:bg-emerald-500/10 rounded-lg transition-colors"
                                   title={tr('Edit Data', 'Edit Data')}
-                                  aria-label={tr(`Edit data ${teacher.fullName}`, `Edit ${teacher.fullName}`)}
+                                  aria-label={tr(
+                                    `Edit data ${teacher.fullName}`,
+                                    `Edit ${teacher.fullName}`
+                                  )}
                                 >
                                   <Edit size={16} />
                                 </Link>
@@ -3011,7 +3193,10 @@ export function TeacherListPage() {
                                   }
                                   className="p-1.5 text-muted-foreground hover:text-red-600 hover:bg-red-500/10 rounded-lg transition-colors"
                                   title={tr('Hapus Data', 'Delete Data')}
-                                  aria-label={tr(`Hapus data ${teacher.fullName}`, `Delete ${teacher.fullName}`)}
+                                  aria-label={tr(
+                                    `Hapus data ${teacher.fullName}`,
+                                    `Delete ${teacher.fullName}`
+                                  )}
                                 >
                                   <Trash2 size={16} />
                                 </button>
@@ -3206,6 +3391,8 @@ export function TeacherListPage() {
                       log.action === 'CHANGE_PASSWORD' || log.action === 'RESET_PASSWORD';
                     const resolvedSchoolName =
                       log.schoolName || selectedAuditTeacher.schoolName;
+                    const resolvedDevice =
+                      log.deviceName || summarizeUserAgent(log.userAgent, locale);
                     return (
                       <div
                         key={log.id}
@@ -3258,8 +3445,7 @@ export function TeacherListPage() {
                             {log.actorEmail})
                           </div>
                           <div className="text-[11px] text-muted-foreground">
-                            {tr('Perangkat:', 'Device:')}{' '}
-                            {summarizeUserAgent(log.userAgent, locale)}
+                            {tr('Perangkat:', 'Device:')} {resolvedDevice}
                           </div>
                         </div>
 
@@ -3397,22 +3583,40 @@ export function TeacherListPage() {
                 <table className="w-full text-left border-collapse text-sm">
                   <thead className="bg-muted/50 sticky top-0 z-10 border-b border-border">
                     <tr>
-                      <th scope="col" className="px-4 py-2.5 text-xs font-semibold text-muted-foreground w-12">
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-xs font-semibold text-muted-foreground w-12"
+                      >
                         No
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-xs font-semibold text-muted-foreground"
+                      >
                         {tr('Status Diff', 'Diff Status')}
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-xs font-semibold text-muted-foreground"
+                      >
                         {tr('Nama Lengkap', 'Full Name')}
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-xs font-semibold text-muted-foreground"
+                      >
                         NIP / NUPTK
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-xs font-semibold text-muted-foreground"
+                      >
                         {tr('Status / Jabatan', 'Status / Position')}
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-xs font-semibold text-muted-foreground"
+                      >
                         {tr('Rincian Perubahan', 'Changed Fields')}
                       </th>
                     </tr>
@@ -3467,8 +3671,8 @@ export function TeacherListPage() {
                       `${actionableImportRows.length} records will be synced (${diffStats.newCount} new, ${diffStats.updatedCount} updated).`
                     )
                     : tr(
-                      'Seluruh data di file Excel sudah sama persis dengan database.',
-                      'All rows in the Excel file already match the database.'
+                      'Seluruh data di file Excel sudah sama persis dengan database. Tidak ada data yang perlu disinkronkan.',
+                      'All rows in the Excel file already match the database. No records need syncing.'
                     )}
                 </div>
 
@@ -3479,13 +3683,13 @@ export function TeacherListPage() {
                     onClick={() => setImportModalOpen(false)}
                     className="px-4 py-2 rounded-lg border border-border bg-background hover:bg-muted text-sm font-medium transition-colors disabled:opacity-50"
                   >
-                    {tr('Batal', 'Cancel')}
+                    {tr('Tutup', 'Close')}
                   </button>
                   <button
                     type="button"
-                    disabled={bulkImportMutation.isPending}
+                    disabled={bulkImportMutation.isPending || actionableImportRows.length === 0}
                     onClick={handleConfirmSmartImport}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors shadow-sm disabled:opacity-50"
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {bulkImportMutation.isPending && <Loader2 size={16} className="animate-spin" />}
                     <span>
@@ -3494,7 +3698,7 @@ export function TeacherListPage() {
                           `Sinkronkan ${actionableImportRows.length} Data`,
                           `Sync ${actionableImportRows.length} Records`
                         )
-                        : tr('Tetap Sinkronkan Semua', 'Sync All Anyway')}
+                        : tr('Sudah Sinkron', 'Already Synced')}
                     </span>
                   </button>
                 </div>

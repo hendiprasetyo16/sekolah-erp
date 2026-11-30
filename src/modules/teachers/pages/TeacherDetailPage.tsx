@@ -109,8 +109,8 @@ async function deleteAssignmentsInBatches(ids: string[], schoolId: string) {
 }
 
 /**
-- Menerjemahkan error teknis (API, Supabase, Jaringan, atau UUID tidak valid)
-- menjadi pesan yang ramah bagi pengguna.
+ * Menerjemahkan error teknis (API, Supabase, Jaringan, atau UUID tidak valid)
+ * menjadi pesan yang ramah bagi pengguna.
  */
 const extractFriendlyErrorMessage = (
   error: unknown,
@@ -553,14 +553,37 @@ export function TeacherDetailPage() {
   const {
     data: teacherSecurityAudit,
     isLoading: isSecurityAuditLoading,
+    isError: isSecurityAuditError,
+    refetch: refetchSecurityAudit,
   } = useQuery({
-    queryKey: ['teacher-security-audit-single', teacher?.id, teacher?.schoolId],
+    queryKey: [
+      'teacher-security-audit-single',
+      teacher?.id,
+      teacher?.schoolId,
+      teacher?.userId,
+    ],
     queryFn: async () => {
-      const res = await teacherService.getTeacherSecurityAuditList({
-        schoolId: teacher?.schoolId ?? activeSchoolId ?? null,
+      const resolvedSchoolId = teacher?.schoolId ?? activeSchoolId ?? null;
+      const primaryRes = await teacherService.getTeacherSecurityAuditList({
+        schoolId: resolvedSchoolId,
         search: teacher?.fullName,
       });
-      return res.data.find((item) => item.teacherId === teacher?.id) ?? null;
+      const matchedPrimary = primaryRes.data.find(
+        (item) => item.teacherId === teacher?.id
+      );
+      if (matchedPrimary) return matchedPrimary;
+
+      // Fallback tanpa filter nama jika nama di tabel users & teachers berbeda (misal gelar akademik)
+      if (teacher?.fullName) {
+        const fallbackRes = await teacherService.getTeacherSecurityAuditList({
+          schoolId: resolvedSchoolId,
+        });
+        return (
+          fallbackRes.data.find((item) => item.teacherId === teacher?.id) ?? null
+        );
+      }
+
+      return null;
     },
     enabled: isSuperAdmin && Boolean(teacher?.id) && Boolean(teacher?.userId),
     retry: false,
@@ -2194,12 +2217,26 @@ export function TeacherDetailPage() {
           {isSuperAdmin && (
             <Card className="border-amber-200/80 bg-amber-50/30 shadow-sm dark:border-amber-500/25 dark:bg-amber-500/5">
               <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-1.5 text-sm font-semibold text-amber-900 dark:text-amber-300">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                  <span>
-                    {isId ? 'Audit Login & Password' : 'Login & Password Audit'}
-                  </span>
-                </CardTitle>
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-1.5 text-sm font-semibold text-amber-900 dark:text-amber-300">
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      {isId ? 'Audit Login & Password' : 'Login & Password Audit'}
+                    </span>
+                  </CardTitle>
+                  {Boolean(teacher.userId) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      onClick={() => refetchSecurityAudit()}
+                      title={isId ? 'Segarkan audit login' : 'Refresh login audit'}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
               <CardContent className="space-y-2.5 text-xs">
                 {!teacher.userId ? (
@@ -2211,6 +2248,12 @@ export function TeacherDetailPage() {
                 ) : isSecurityAuditLoading ? (
                   <div className="flex justify-center py-3">
                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                  </div>
+                ) : isSecurityAuditError ? (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50/80 p-2.5 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                    {isId
+                      ? 'Gagal memuat riwayat login. Klik tombol segarkan di atas.'
+                      : 'Failed to load login audit. Click refresh above.'}
                   </div>
                 ) : (
                   <>
@@ -2233,7 +2276,7 @@ export function TeacherDetailPage() {
                         <Globe className="h-3.5 w-3.5 text-blue-600" />
                         <span>{isId ? 'Alamat IP Login:' : 'Login IP Address:'}</span>
                       </div>
-                      <p className="pl-5 font-mono font-semibold text-foreground">
+                      <p className="break-all pl-5 font-mono font-semibold text-foreground">
                         {teacherSecurityAudit?.lastLoginIp || '-'}
                       </p>
                       {teacherSecurityAudit?.lastLoginUserAgent && (
@@ -2267,7 +2310,7 @@ export function TeacherDetailPage() {
                             {formatJakartaDateTime(teacherSecurityAudit?.passwordChangedAt)}
                           </p>
                           {teacherSecurityAudit?.passwordChangedIp && (
-                            <p className="font-mono text-[10px] text-muted-foreground">
+                            <p className="break-all font-mono text-[10px] text-muted-foreground">
                               IP: {teacherSecurityAudit.passwordChangedIp}
                             </p>
                           )}
