@@ -5,10 +5,10 @@
  * ============================================================================
  * Menampilkan:
  * 1. Header fase aktif (Check-In / Check-Out / Selesai / Sedang Izin) & tombol GPS.
- * 2. Bilah status jarak & radius sekolah secara real-time.
+ * 2. Banner status & tombol eksekusi presensi terpadu (GPS locking, di luar/dalam
+ *    radius, hari libur, sedang izin, atau selesai) tepat di bawah header.
  * 3. Kanvas Peta Leaflet (titik sekolah, lingkaran radius, titik posisi guru),
  *    3 metrik utama (Jarak, Radius, Jam & Batas Waktu), serta Quote Harian.
- * 4. Tombol aksi utama untuk melakukan presensi atau peringatan di luar radius.
  * ============================================================================
  */
 import { useState, useEffect, useCallback, memo, type RefObject } from 'react';
@@ -16,7 +16,6 @@ import { motion } from 'framer-motion';
 import {
     Menu,
     LocateFixed,
-    Radio,
     AlertTriangle,
     MapPin,
     Clock,
@@ -222,59 +221,117 @@ export const TeacherMapTab = memo(function TeacherMapTab({
             </div>
 
             {/* ==================================================================
-                BAGIAN 2: BILAH INDIKATOR RADIUS GPS REAL-TIME
+                BAGIAN 2: BANNER STATUS & TOMBOL EKSEKUSI PRESENSI TERPADU
             ================================================================== */}
-            <div
-                className={`rounded-2xl p-3 border flex items-center justify-between gap-2.5 text-xs shadow-sm ${isLocating || distanceMeters === null
-                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-200'
-                    : isWithinRadius
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-200'
-                        : 'bg-red-500/15 border-red-500/40 text-red-700 dark:text-red-200'
-                    }`}
-            >
-                <div className="flex items-center gap-2.5 min-w-0">
-                    <Radio
-                        size={18}
-                        className={`shrink-0 ${isLocating || distanceMeters === null
-                            ? 'animate-pulse text-blue-500'
-                            : isWithinRadius
-                                ? 'text-emerald-500'
-                                : 'text-red-500'
-                            }`}
-                    />
-                    <div className="min-w-0">
-                        <p className="font-bold truncate">
-                            {isLocating || distanceMeters === null
-                                ? t('teacherAttendance.gpsLocking')
-                                : isWithinRadius
-                                    ? t('teacherAttendance.gpsInsideRadius', {
-                                        distance: formatDistanceLabel(distanceMeters),
-                                    })
-                                    : t('teacherAttendance.gpsOutsideRadius', {
-                                        distance: formatDistanceLabel(distanceMeters),
-                                    })}
-                        </p>
-                        <p className="text-[10px] opacity-80">
-                            {userCoords
-                                ? t('teacherAttendance.gpsAccuracyInfo', {
-                                    accuracy: Math.round(userCoords.accuracy),
-                                    radius: schoolGeo?.radius ?? DEFAULT_RADIUS_METERS,
-                                })
-                                : t('teacherAttendance.gpsEnsureActive')}
-                        </p>
-                    </div>
+            {!teacher ? (
+                <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-200 text-center font-medium">
+                    {t('teacherAttendance.errTeacherUnlinked')}
                 </div>
-
-                {isWithinRadius &&
-                    attendancePhase === 'CHECK_IN' &&
-                    currentLateMinutes > 0 && (
-                        <span className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-bold shrink-0">
-                            {t('teacherAttendance.lateBadgeShort', {
-                                minutes: currentLateMinutes,
+            ) : attendancePhase === 'COMPLETED' ? (
+                <div className="w-full py-3 px-4 rounded-2xl bg-emerald-600/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-semibold text-xs flex items-center justify-center gap-2 text-center shadow-xs">
+                    <CheckCircle2 size={17} className="shrink-0" />
+                    <span>
+                        {t('teacherAttendance.completedSummaryBanner', {
+                            checkIn: formatShortTime(todayRecord?.checkInTime),
+                            checkOut: formatShortTime(todayRecord?.checkOutTime),
+                            note: todayCheckOutTimingInfo.isEarly
+                                ? t('teacherAttendance.completedEarlySuffix')
+                                : todayCheckOutTimingInfo.isOvertime
+                                    ? t('teacherAttendance.completedOvertimeSuffix')
+                                    : '',
+                        })}
+                    </span>
+                </div>
+            ) : attendancePhase === 'ON_LEAVE' ? (
+                <div className="w-full py-3 px-4 rounded-2xl bg-blue-600/15 border border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold text-xs flex items-center justify-center gap-2 shadow-xs">
+                    <FileCheck2 size={17} className="shrink-0" />
+                    <span>
+                        {t('teacherAttendance.onLeaveBanner', {
+                            status: formatStatusLabel(todayRecord?.status),
+                        })}
+                    </span>
+                </div>
+            ) : isHolidayLocked ? (
+                <div className="w-full py-3 px-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-200 font-semibold text-xs flex items-center justify-center gap-2 text-center shadow-xs">
+                    <Lock size={15} className="shrink-0" />
+                    <span>
+                        {t('teacherAttendance.toastHolidayError', {
+                            reason: holidayReason,
+                        })}
+                    </span>
+                </div>
+            ) : isLocating || distanceMeters === null ? (
+                <button
+                    type="button"
+                    disabled
+                    className="w-full py-3 px-4 rounded-2xl bg-blue-600/15 border border-blue-500/35 text-blue-700 dark:text-blue-200 font-semibold text-xs flex flex-col items-center justify-center gap-0.5 cursor-wait shadow-xs"
+                >
+                    <div className="flex items-center gap-1.5">
+                        <Loader2 size={16} className="animate-spin shrink-0" />
+                        <span>{t('teacherAttendance.gpsLocking')}</span>
+                    </div>
+                    <span className="text-[10px] font-normal opacity-80">
+                        {t('teacherAttendance.gpsEnsureActive')}
+                    </span>
+                </button>
+            ) : !isWithinRadius ? (
+                <button
+                    type="button"
+                    onClick={onRefreshGps}
+                    className="w-full py-3 px-4 rounded-2xl bg-[#F06464] hover:bg-[#e25555] active:scale-[0.99] text-white font-bold text-xs shadow-lg flex flex-col items-center justify-center gap-0.5 transition cursor-pointer"
+                >
+                    <div className="flex items-center gap-1.5">
+                        <XCircle size={16} className="shrink-0" />
+                        <span>
+                            {t('teacherAttendance.outsideRadiusBtn', {
+                                distance: formatDistanceLabel(distanceMeters),
                             })}
                         </span>
-                    )}
-            </div>
+                    </div>
+                    <span className="text-[10px] font-normal text-red-100">
+                        {t('teacherAttendance.outsideRadiusHint')}
+                        {userCoords ? ` • ±${Math.round(userCoords.accuracy)}m` : ''}
+                    </span>
+                </button>
+            ) : (
+                <button
+                    type="button"
+                    onClick={onFingerprintAction}
+                    disabled={isSubmittingAttendance}
+                    className={`w-full py-3 px-4 rounded-2xl font-bold text-white shadow-lg flex flex-col items-center justify-center transition active:scale-[0.99] cursor-pointer disabled:opacity-60 ${isCheckOutPhase
+                        ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
+                        : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
+                        }`}
+                >
+                    <span className="text-sm flex items-center gap-1.5">
+                        <Fingerprint size={17} className="shrink-0" />
+                        <span>
+                            {isSubmittingAttendance
+                                ? t('teacherAttendance.savingAttendance')
+                                : isCheckOutPhase
+                                    ? t('teacherAttendance.mapHeaderCheckOut')
+                                    : t('teacherAttendance.mapHeaderCheckIn')}
+                        </span>
+                        {attendancePhase === 'CHECK_IN' && currentLateMinutes > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                                {t('teacherAttendance.lateBadgeShort', {
+                                    minutes: currentLateMinutes,
+                                })}
+                            </span>
+                        )}
+                    </span>
+                    <span className="text-[11px] font-medium text-white/90 mt-0.5">
+                        {isCheckOutPhase
+                            ? isSelfieRequiredForCurrentPhase
+                                ? t('teacherAttendance.hintCheckOutGpsSelfie')
+                                : t('teacherAttendance.hintCheckOutGpsOnly')
+                            : isSelfieRequiredForCurrentPhase
+                                ? t('teacherAttendance.hintCheckInGpsSelfie')
+                                : t('teacherAttendance.hintCheckInGpsOnly')}
+                        {userCoords ? ` • ±${Math.round(userCoords.accuracy)}m` : ''}
+                    </span>
+                </button>
+            )}
 
             {/* ==================================================================
                 BAGIAN 3: KANVAS PETA LEAFLET, METRIK JARAK & QUOTE HARIAN
@@ -384,108 +441,6 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                     </div>
                 </div>
             </div>
-
-            {/* ==================================================================
-                BAGIAN 4: TOMBOL EKSEKUSI PRESENSI / BANNER STATUS TERKUNCI
-            ================================================================== */}
-            {!teacher ? (
-                <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-200 text-center">
-                    {t('teacherAttendance.errTeacherUnlinked')}
-                </div>
-            ) : attendancePhase === 'COMPLETED' ? (
-                <div className="w-full py-3 px-4 rounded-2xl bg-emerald-600/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-semibold text-xs flex items-center justify-center gap-2 text-center">
-                    <CheckCircle2 size={17} className="shrink-0" />
-                    <span>
-                        {t('teacherAttendance.completedSummaryBanner', {
-                            checkIn: formatShortTime(todayRecord?.checkInTime),
-                            checkOut: formatShortTime(todayRecord?.checkOutTime),
-                            note: todayCheckOutTimingInfo.isEarly
-                                ? t('teacherAttendance.completedEarlySuffix')
-                                : todayCheckOutTimingInfo.isOvertime
-                                    ? t('teacherAttendance.completedOvertimeSuffix')
-                                    : '',
-                        })}
-                    </span>
-                </div>
-            ) : attendancePhase === 'ON_LEAVE' ? (
-                <div className="w-full py-3 px-4 rounded-2xl bg-blue-600/15 border border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold text-xs flex items-center justify-center gap-2">
-                    <FileCheck2 size={17} className="shrink-0" />
-                    <span>
-                        {t('teacherAttendance.onLeaveBanner', {
-                            status: formatStatusLabel(todayRecord?.status),
-                        })}
-                    </span>
-                </div>
-            ) : isHolidayLocked ? (
-                <div className="w-full py-3 px-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-200 font-semibold text-xs flex items-center justify-center gap-2 text-center">
-                    <Lock size={15} className="shrink-0" />
-                    <span>
-                        {t('teacherAttendance.toastHolidayError', {
-                            reason: holidayReason,
-                        })}
-                    </span>
-                </div>
-            ) : isLocating || distanceMeters === null ? (
-                <button
-                    type="button"
-                    disabled
-                    className="w-full py-3 px-4 rounded-2xl bg-blue-600/15 border border-blue-500/35 text-blue-700 dark:text-blue-200 font-semibold text-xs flex flex-col items-center justify-center gap-0.5 cursor-wait"
-                >
-                    <div className="flex items-center gap-1.5">
-                        <Loader2 size={16} className="animate-spin shrink-0" />
-                        <span>{t('teacherAttendance.gpsLocking')}</span>
-                    </div>
-                    <span className="text-[10px] font-normal opacity-80">
-                        {t('teacherAttendance.gpsEnsureActive')}
-                    </span>
-                </button>
-            ) : !isWithinRadius ? (
-                <button
-                    type="button"
-                    onClick={onRefreshGps}
-                    className="w-full py-3 px-4 rounded-2xl bg-[#F06464] hover:bg-[#e25555] text-white font-bold text-xs shadow-lg flex flex-col items-center justify-center gap-0.5 transition"
-                >
-                    <div className="flex items-center gap-1.5">
-                        <XCircle size={16} />
-                        <span>
-                            {t('teacherAttendance.outsideRadiusBtn', {
-                                distance: formatDistanceLabel(distanceMeters),
-                            })}
-                        </span>
-                    </div>
-                    <span className="text-[10px] font-normal text-red-100">
-                        {t('teacherAttendance.outsideRadiusHint')}
-                    </span>
-                </button>
-            ) : (
-                <button
-                    type="button"
-                    onClick={onFingerprintAction}
-                    disabled={isSubmittingAttendance}
-                    className={`w-full py-3 px-4 rounded-2xl font-bold text-white shadow-lg flex flex-col items-center justify-center transition ${isCheckOutPhase
-                        ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
-                        : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
-                        }`}
-                >
-                    <span className="text-sm flex items-center gap-1.5">
-                        <Fingerprint size={17} />
-                        {isSubmittingAttendance
-                            ? t('teacherAttendance.savingAttendance')
-                            : isCheckOutPhase
-                                ? t('teacherAttendance.mapHeaderCheckOut')
-                                : t('teacherAttendance.mapHeaderCheckIn')}
-                    </span>
-                    <span className="text-[11px] font-medium text-white/90 mt-0.5">
-                        {isCheckOutPhase
-                            ? isSelfieRequiredForCurrentPhase
-                                ? t('teacherAttendance.hintCheckOutGpsSelfie')
-                                : t('teacherAttendance.hintCheckOutGpsOnly')
-                            : isSelfieRequiredForCurrentPhase
-                                ? t('teacherAttendance.hintCheckInGpsSelfie')
-                                : t('teacherAttendance.hintCheckInGpsOnly')}
-                    </span>
-                </button>
-            )}
         </motion.div>
     );
 });
