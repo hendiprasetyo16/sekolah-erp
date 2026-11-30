@@ -90,8 +90,9 @@ const isHomeroomTeacherPosition = (position?: string | null): boolean => {
  */
 const resolveAuditDeviceLabel = (userAgent?: string | null): string => {
   if (!userAgent || !userAgent.trim()) return '-';
-  const deviceName = parseUserAgentSummary(userAgent)?.deviceName?.trim() ?? '';
-  if (deviceName !== '' && deviceName.toLowerCase() !== 'unknown') {
+  const parsed = parseUserAgentSummary(userAgent);
+  const deviceName = parsed?.deviceName?.trim();
+  if (deviceName && deviceName.toLowerCase() !== 'unknown') {
     return deviceName;
   }
   return userAgent.trim();
