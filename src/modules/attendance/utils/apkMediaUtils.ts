@@ -4,10 +4,64 @@
  * Dioptimalkan untuk Web Browser & Android APK (Capacitor / WebView)
  */
 
+import { getPersistentDeviceFingerprint } from '@/utils/deviceFingerprint';
+import { detectDevicePlatform } from '@/utils/devicePlatform';
+
 export interface AttendanceTelemetryResult {
   isSuspectedMock: boolean;
   securityFlags: string[];
   deviceTelemetry: Record<string, unknown>;
+}
+
+export interface ResolvedRpcDeviceIdentity {
+  deviceFingerprint: string | null;
+  deviceName: string | null;
+}
+
+export const CHANNEL_DISPLAY_LABELS: Record<string, string> = {
+  APK_NATIVE: 'Android APK',
+  APK_ANDROID: 'Android APK',
+  MOBILE_WEB: 'Mobile Browser',
+  DESKTOP_WEB: 'Desktop Browser',
+  DESKTOP: 'Desktop Browser',
+};
+
+/**
+ * Mengekstrak dan menormalisasi deviceFingerprint serta deviceName dari objek
+ * telemetri (dan data perangkat kanonik opsional) untuk parameter RPC v23.2.0.
+ */
+export function resolveDeviceIdentityFromTelemetry(
+  deviceTelemetry?: Record<string, unknown> | null,
+  canonicalDevice?: {
+    deviceFingerprint?: string | null;
+    deviceName?: string | null;
+  } | null
+): ResolvedRpcDeviceIdentity {
+  const pickNonEmpty = (val: unknown): string | null =>
+    typeof val === 'string' && val.trim().length > 0 ? val.trim() : null;
+
+  const pickFromTelemetry = (...keys: string[]): string | null => {
+    if (!deviceTelemetry) return null;
+    for (const key of keys) {
+      const found = pickNonEmpty(deviceTelemetry[key]);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const deviceFingerprint =
+    pickNonEmpty(canonicalDevice?.deviceFingerprint) ??
+    pickFromTelemetry('deviceFingerprint');
+
+  const rawDeviceName =
+    pickNonEmpty(canonicalDevice?.deviceName) ??
+    pickFromTelemetry('deviceName', 'deviceLabel', 'clientChannel');
+
+  const deviceName = rawDeviceName
+    ? (CHANNEL_DISPLAY_LABELS[rawDeviceName] ?? rawDeviceName)
+    : null;
+
+  return { deviceFingerprint, deviceName };
 }
 
 /**
@@ -79,8 +133,8 @@ export async function compressSelfieToJpeg(
     }
 
     const scale = srcWidth > maxWidth ? maxWidth / srcWidth : 1;
-    canvas.width = Math.round(srcWidth * scale);
-    canvas.height = Math.round(srcHeight * scale);
+    canvas.width = Math.max(1, Math.round(srcWidth * scale));
+    canvas.height = Math.max(1, Math.round(srcHeight * scale));
 
     if (options?.mirrorHorizontal) {
       ctx.save();
@@ -140,7 +194,7 @@ export function buildClientDeviceFingerprint(): string {
     nav.language || '',
     String(nav.hardwareConcurrency ?? 0),
     String(nav.deviceMemory ?? 0),
-    `${window.screen.width}x${window.screen.height}x${window.screen.colorDepth ?? 24}`,
+    `${window.screen?.width ?? 0}x${window.screen?.height ?? 0}x${window.screen?.colorDepth ?? 24}`,
     Intl.DateTimeFormat().resolvedOptions().timeZone || '',
   ].join('|');
 
@@ -160,6 +214,22 @@ export function buildClientDeviceFingerprint(): string {
 }
 
 /**
+ * Mengumpulkan telemetri presensi secara asinkron dengan memprioritaskan
+ * fingerprint perangkat persisten sebelum fallback ke hash karakteristik browser.
+ */
+export async function collectAttendanceTelemetryAsync(
+  gpsAccuracy?: number | null,
+  externalDeviceFingerprint?: string | null
+): Promise<AttendanceTelemetryResult> {
+  const persistentFp =
+    externalDeviceFingerprint && externalDeviceFingerprint.trim().length > 0
+      ? externalDeviceFingerprint.trim()
+      : await getPersistentDeviceFingerprint().catch(() => buildClientDeviceFingerprint());
+
+  return collectAttendanceTelemetry(gpsAccuracy, persistentFp);
+}
+
+/**
  * Mendeteksi jenis perangkat (APK/Mobile vs Desktop), fingerprint perangkat,
  * dan indikator anomali untuk dikirimkan ke RPC 'submit_teacher_gps_attendance'.
  */
@@ -167,35 +237,21 @@ export function collectAttendanceTelemetry(
   gpsAccuracy?: number | null,
   externalDeviceFingerprint?: string | null
 ): AttendanceTelemetryResult {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const isCapacitorNative =
-    typeof window !== 'undefined' &&
-    Boolean(
-      (
-        window as unknown as {
-          Capacitor?: { isNativePlatform?: () => boolean };
-        }
-      ).Capacitor?.isNativePlatform?.()
-    );
-
-  const isMobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
-  const isDesktop = !isCapacitorNative && !isMobileUa;
-
+  const platformInfo = detectDevicePlatform();
   const securityFlags: string[] = [];
   let isSuspectedMock = false;
-
-  if (isDesktop) {
-    securityFlags.push('DESKTOP_BROWSER');
-  } else if (isCapacitorNative) {
-    securityFlags.push('ANDROID_APK');
-  }
 
   if (typeof navigator !== 'undefined' && navigator.webdriver) {
     securityFlags.push('AUTOMATED_WEBDRIVER');
     isSuspectedMock = true;
   }
 
-  if (typeof gpsAccuracy === 'number' && gpsAccuracy <= 1.0) {
+  if (
+    typeof gpsAccuracy === 'number' &&
+    Number.isFinite(gpsAccuracy) &&
+    gpsAccuracy > 0 &&
+    gpsAccuracy <= 1.0
+  ) {
     securityFlags.push('UNNATURAL_GPS_ACCURACY');
     isSuspectedMock = true;
   }
@@ -205,16 +261,24 @@ export function collectAttendanceTelemetry(
       ? externalDeviceFingerprint.trim()
       : buildClientDeviceFingerprint();
 
+  const screenWidth =
+    typeof window !== 'undefined' && window.screen?.width ? window.screen.width : 0;
+  const screenHeight =
+    typeof window !== 'undefined' && window.screen?.height ? window.screen.height : 0;
+
   return {
     isSuspectedMock,
     securityFlags,
     deviceTelemetry: {
-      deviceType: isDesktop ? 'DESKTOP' : 'MOBILE',
-      clientChannel: isDesktop ? 'DESKTOP_WEB' : isCapacitorNative ? 'APK_NATIVE' : 'MOBILE_WEB',
+      deviceType: platformInfo.isDesktop ? 'DESKTOP' : 'MOBILE',
+      clientChannel: platformInfo.deviceLabel,
+      isAndroidApk: platformInfo.isAndroidApk,
       deviceFingerprint,
       platform: typeof navigator !== 'undefined' ? navigator.platform : 'unknown',
       screenResolution:
-        typeof window !== 'undefined' ? `${window.screen.width}x${window.screen.height}` : 'unknown',
+        screenWidth > 0 && screenHeight > 0
+          ? `${screenWidth}x${screenHeight}`
+          : 'unknown',
       capturedAtClient: new Date().toISOString(),
     },
   };

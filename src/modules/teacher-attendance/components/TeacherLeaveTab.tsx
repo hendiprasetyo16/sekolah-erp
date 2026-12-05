@@ -80,7 +80,6 @@ export const TeacherLeaveTab = memo(function TeacherLeaveTab({
     const { t } = useTranslation();
     const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-    // Hitung jumlah hari kalender secara presisi menggunakan Date.UTC (bebas pergeseran DST)
     const leaveDurationDays = useMemo(() => {
         if (!leaveStartDate || !leaveEndDate) return 1;
         const [sy, sm, sd] = leaveStartDate.split('-').map(Number);
@@ -93,15 +92,44 @@ export const TeacherLeaveTab = memo(function TeacherLeaveTab({
         return Math.max(1, diff);
     }, [leaveStartDate, leaveEndDate]);
 
+    const handleStartDateChange = useCallback(
+        (e: React.ChangeEvent<HTMLInputElement>) => {
+            if (isSubmittingLeave) return;
+            const val = e.target.value;
+            if (!val) return;
+            setLeaveStartDate(val);
+            if (!leaveEndDate || leaveEndDate < val) {
+                setLeaveEndDate(val);
+            }
+        },
+        [isSubmittingLeave, leaveEndDate, setLeaveStartDate, setLeaveEndDate]
+    );
+
+    const handleEndDateChange = useCallback(
+        (e: React.ChangeEvent<HTMLInputElement>) => {
+            if (isSubmittingLeave) return;
+            const val = e.target.value;
+            if (!val) return;
+            if (leaveStartDate && val < leaveStartDate) {
+                setLeaveEndDate(leaveStartDate);
+                return;
+            }
+            setLeaveEndDate(val);
+        },
+        [isSubmittingLeave, leaveStartDate, setLeaveEndDate]
+    );
+
     const handleClearFile = useCallback(() => {
+        if (isSubmittingLeave) return;
         setLeaveFile(null);
         if (fileInputRef.current) {
             fileInputRef.current.value = '';
         }
-    }, [setLeaveFile]);
+    }, [isSubmittingLeave, setLeaveFile]);
 
     const handleFileChange = useCallback(
         (e: React.ChangeEvent<HTMLInputElement>) => {
+            if (isSubmittingLeave) return;
             const file = e.target.files?.[0] ?? null;
             if (!file) return;
 
@@ -122,7 +150,7 @@ export const TeacherLeaveTab = memo(function TeacherLeaveTab({
             setLeaveFile(file);
             e.target.value = '';
         },
-        [setLeaveFile, showToast, t]
+        [isSubmittingLeave, setLeaveFile, showToast, t]
     );
 
     const removeAttachmentLabel = t('teacherAttendance.btnRemoveAttachment');
@@ -134,8 +162,8 @@ export const TeacherLeaveTab = memo(function TeacherLeaveTab({
             className="data-card space-y-4"
         >
             {/* ==================================================================
-                BAGIAN 1: HEADER FORMULIR IZIN / DINAS LUAR
-            ================================================================== */}
+          BAGIAN 1: HEADER FORMULIR IZIN / DINAS LUAR
+      ================================================================== */}
             <div className="border-b border-border pb-3 flex items-center justify-between">
                 <div>
                     <h2 className="text-base font-bold flex items-center gap-2">
@@ -158,8 +186,8 @@ export const TeacherLeaveTab = memo(function TeacherLeaveTab({
             </div>
 
             {/* ==================================================================
-                BAGIAN 2: KONDISI HARI LIBUR ATAU FORMULIR PENGAJUAN AKTIF
-            ================================================================== */}
+          BAGIAN 2: KONDISI HARI LIBUR ATAU FORMULIR PENGAJUAN AKTIF
+      ================================================================== */}
             {isLeaveFormLocked ? (
                 <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/35 text-amber-800 dark:text-amber-200 text-xs space-y-1.5 leading-relaxed">
                     <div className="flex items-center gap-2 font-bold text-sm">
@@ -226,14 +254,7 @@ export const TeacherLeaveTab = memo(function TeacherLeaveTab({
                                     required
                                     disabled={isSubmittingLeave}
                                     value={leaveStartDate}
-                                    onChange={(e) => {
-                                        const val = e.target.value;
-                                        if (!val) return;
-                                        setLeaveStartDate(val);
-                                        if (leaveEndDate && leaveEndDate < val) {
-                                            setLeaveEndDate(val);
-                                        }
-                                    }}
+                                    onChange={handleStartDateChange}
                                     className="form-input w-full text-xs"
                                 />
                             </div>
@@ -245,13 +266,9 @@ export const TeacherLeaveTab = memo(function TeacherLeaveTab({
                                     type="date"
                                     required
                                     disabled={isSubmittingLeave}
-                                    min={leaveStartDate}
+                                    min={leaveStartDate || undefined}
                                     value={leaveEndDate}
-                                    onChange={(e) => {
-                                        if (e.target.value) {
-                                            setLeaveEndDate(e.target.value);
-                                        }
-                                    }}
+                                    onChange={handleEndDateChange}
                                     className="form-input w-full text-xs"
                                 />
                             </div>
@@ -336,7 +353,10 @@ export const TeacherLeaveTab = memo(function TeacherLeaveTab({
                                     }`}
                             >
                                 {leaveFile ? (
-                                    <CheckCircle2 size={22} className="text-emerald-500 mb-1.5" />
+                                    <CheckCircle2
+                                        size={22}
+                                        className="text-emerald-500 mb-1.5"
+                                    />
                                 ) : (
                                     <Upload size={22} className="text-emerald-500 mb-1.5" />
                                 )}

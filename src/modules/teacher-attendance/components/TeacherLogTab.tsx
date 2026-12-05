@@ -48,7 +48,6 @@ export const TeacherLogTab = memo(function TeacherLogTab({
     const { t } = useTranslation();
     const [activeFilter, setActiveFilter] = useState<LogStatusFilter>('ALL');
 
-    // Hitung jumlah per kategori & saring daftar log sesuai chip filter yang dipilih
     const { counts, filteredRecords } = useMemo(() => {
         const summary = {
             ALL: historyRecords.length,
@@ -112,8 +111,8 @@ export const TeacherLogTab = memo(function TeacherLogTab({
             className="data-card space-y-3"
         >
             {/* ==================================================================
-                BAGIAN 1: HEADER DATA LOG PRESENSI
-            ================================================================== */}
+          BAGIAN 1: HEADER DATA LOG PRESENSI
+      ================================================================== */}
             <div className="flex items-center justify-between border-b border-border pb-3">
                 <div>
                     <h2 className="text-base font-bold flex items-center gap-2">
@@ -136,8 +135,8 @@ export const TeacherLogTab = memo(function TeacherLogTab({
             </div>
 
             {/* ==================================================================
-                BAGIAN 2: CHIP FILTER STATUS KEHADIRAN
-            ================================================================== */}
+          BAGIAN 2: CHIP FILTER STATUS KEHADIRAN
+      ================================================================== */}
             {historyRecords.length > 0 && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                     {filterChips.map((chip) => {
@@ -160,8 +159,8 @@ export const TeacherLogTab = memo(function TeacherLogTab({
             )}
 
             {/* ==================================================================
-                BAGIAN 3: DAFTAR RIWAYAT LOG PRESENSI HARIAN
-            ================================================================== */}
+          BAGIAN 3: DAFTAR RIWAYAT LOG PRESENSI HARIAN
+      ================================================================== */}
             {historyRecords.length === 0 ? (
                 <p className="text-xs opacity-60 text-center py-8">
                     {t('teacherAttendance.logEmpty')}

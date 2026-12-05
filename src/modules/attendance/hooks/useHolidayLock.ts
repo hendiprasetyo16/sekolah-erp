@@ -142,6 +142,7 @@ export function useHolidayLock({
   const [isToggling, setIsToggling] = useState<boolean>(false);
 
   const requestSeqRef = useRef<number>(0);
+  const toggleInFlightRef = useRef<boolean>(false);
 
   const userWithAdditionalRoles = user as
     | (typeof user & { additionalRoles?: string[] })
@@ -163,11 +164,11 @@ export function useHolidayLock({
 
     if (!activeSchoolId || activeDate.length !== 10) {
       const fallbackStatus =
-        activeDate.length === 10 && dbHolidaysMap && providedWorkDaysMode
+        activeDate.length === 10
           ? checkRedDateStatus(
               activeDate,
-              dbHolidaysMap,
-              providedWorkDaysMode,
+              dbHolidaysMap ?? {},
+              providedWorkDaysMode ?? 'SIX_DAYS',
               lang
             )
           : { isRedDate: false, holidayName: '' };
@@ -241,6 +242,7 @@ export function useHolidayLock({
         }
       }
 
+      // checkRedDateStatus tetap membaca kalender nasional/tanggal merah bawaan walau holidayRes.error
       const redStatus = checkRedDateStatus(
         activeDate,
         resolvedHolidaysMap,
@@ -323,6 +325,16 @@ export function useHolidayLock({
         `[useHolidayLock:${target}] Gagal memeriksa status hari libur:`,
         err
       );
+      if (activeDate.length === 10) {
+        const fallbackStatus = checkRedDateStatus(
+          activeDate,
+          dbHolidaysMap ?? {},
+          providedWorkDaysMode ?? 'SIX_DAYS',
+          lang
+        );
+        setIsHoliday(fallbackStatus.isRedDate);
+        setHolidayName(fallbackStatus.holidayName ?? '');
+      }
     } finally {
       if (seq === requestSeqRef.current) {
         setIsLoading(false);
@@ -346,6 +358,8 @@ export function useHolidayLock({
     reason?: string,
     userIdOverride?: string | null
   ) => {
+    if (toggleInFlightRef.current) return;
+
     if (!activeSchoolId) {
       throw new Error(
         lang === 'en'
@@ -371,6 +385,8 @@ export function useHolidayLock({
     const cleanReason = (reason ?? '').trim() || defaultEventReason;
     const actorId =
       userIdOverride !== undefined ? userIdOverride : user?.id ?? null;
+
+    toggleInFlightRef.current = true;
     setIsToggling(true);
 
     try {
@@ -441,7 +457,6 @@ export function useHolidayLock({
         resolvedId = upsertedRow?.id ? String(upsertedRow.id) : null;
       }
 
-      // Batalkan request refresh yang mungkin berjalan sebelum mutasi selesai
       requestSeqRef.current += 1;
 
       try {
@@ -464,11 +479,14 @@ export function useHolidayLock({
       setSpecialEventId(resolvedId);
       setSpecialEventTargetType(resolvedTarget);
     } finally {
+      toggleInFlightRef.current = false;
       setIsToggling(false);
     }
   };
 
   const deactivateSpecialEvent = async () => {
+    if (toggleInFlightRef.current) return;
+
     if (!activeSchoolId) {
       throw new Error(
         lang === 'en'
@@ -486,6 +504,8 @@ export function useHolidayLock({
 
     const siblingTarget: HolidayLockTarget =
       target === 'SISWA' ? 'GURU' : 'SISWA';
+
+    toggleInFlightRef.current = true;
     setIsToggling(true);
 
     try {
@@ -518,7 +538,6 @@ export function useHolidayLock({
           if (error) throw error;
         } else if (rowTarget === 'ALL' && row.isActive) {
           if (!existingSiblingRow) {
-            // Alihkan ALL ke target pasangan agar presensi pihak lain tidak ikut terkunci
             const { error } = await supabase
               .from('school_special_events')
               .update({ targetType: siblingTarget })
@@ -543,7 +562,6 @@ export function useHolidayLock({
         }
       }
 
-      // Batalkan request refresh yang mungkin berjalan sebelum mutasi selesai
       requestSeqRef.current += 1;
 
       try {
@@ -559,6 +577,7 @@ export function useHolidayLock({
       setSpecialEventId(null);
       setSpecialEventTargetType(null);
     } finally {
+      toggleInFlightRef.current = false;
       setIsToggling(false);
     }
   };

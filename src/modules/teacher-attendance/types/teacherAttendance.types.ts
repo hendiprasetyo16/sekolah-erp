@@ -36,6 +36,7 @@ export interface SchoolDbRow {
   workDaysMode?: 'FIVE_DAYS' | 'SIX_DAYS' | string | null;
   requireSelfieCheckIn?: boolean | null;
   requireSelfieCheckOut?: boolean | null;
+  allowDesktopAttendanceGlobal?: boolean | null;
   settings?: {
     timezone?: string;
     [key: string]: unknown;
@@ -55,6 +56,7 @@ export interface SchoolGeoAndSchedule {
   workDaysMode: 'FIVE_DAYS' | 'SIX_DAYS';
   requireSelfieCheckIn: boolean;
   requireSelfieCheckOut: boolean;
+  allowDesktopAttendanceGlobal?: boolean;
   timezone: string;
 }
 

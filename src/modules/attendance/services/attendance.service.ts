@@ -23,6 +23,7 @@ import type {
   WaNotificationStatus,
   WorkDaysMode,
 } from '../types/attendance.types';
+import { resolveDeviceIdentityFromTelemetry } from '../utils/apkMediaUtils';
 import { getSchoolDateString, isAfterDeadline } from './gps.utils';
 import { dispatchStudentAttendanceWhatsApp } from './whatsappService';
 
@@ -120,6 +121,7 @@ interface StudentAttendanceQueryRow {
   endDate?: string | null;
   status: AttendanceStatus;
   leaveType?: string | null;
+  leaveRequestId?: string | null;
   notes?: string | null;
   attachmentUrl?: string | null;
   approvalStatus?: AttendanceApprovalStatus;
@@ -142,6 +144,7 @@ interface StudentAttendanceQueryRow {
   isCheckOutMock?: boolean | null;
   checkOutSelfieUrl?: string | null;
   securityFlags?: string[] | null;
+  deviceFingerprint?: string | null;
   deviceTelemetry?: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
@@ -168,6 +171,7 @@ interface TeacherAttendanceQueryRow {
   endDate?: string | null;
   status: AttendanceStatus;
   leaveType?: string | null;
+  leaveRequestId?: string | null;
   notes?: string | null;
   attachmentUrl?: string | null;
   approvalStatus?: AttendanceApprovalStatus;
@@ -190,6 +194,7 @@ interface TeacherAttendanceQueryRow {
   isCheckOutMock?: boolean | null;
   checkOutSelfieUrl?: string | null;
   securityFlags?: string[] | null;
+  deviceFingerprint?: string | null;
   deviceTelemetry?: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
@@ -203,12 +208,12 @@ interface SummaryAttendanceRow {
 }
 
 const ATTENDANCE_BASE_COLUMNS = `
-  id, schoolId, studentId, teacherId, type, date, endDate, status, leaveType,
+  id, schoolId, studentId, teacherId, type, date, endDate, status, leaveType, leaveRequestId,
   notes, attachmentUrl, approvalStatus, approvedBy, approvedAt, recordedBy,
   checkInTime, time, checkOutTime,
   checkInLat, checkInLng, checkInDistance, checkInAccuracy, isCheckInMock, checkInSelfieUrl,
   checkOutLat, checkOutLng, checkOutDistance, checkOutAccuracy, isCheckOutMock, checkOutSelfieUrl,
-  securityFlags, deviceTelemetry, createdAt, updatedAt
+  securityFlags, deviceFingerprint, deviceTelemetry, createdAt, updatedAt
 `;
 
 const ATTENDANCE_FALLBACK_COLUMNS = `
@@ -251,7 +256,7 @@ function formatTimeInTimezone(date: Date, timeZone: string): string {
 
 export const attendanceService = {
   // ==========================================================================
-  // 1. KONFIGURASI SEKOLAH & PROFIL GURU (SELARAS KOLOM SQL v22.2)
+  // 1. KONFIGURASI SEKOLAH & PROFIL GURU (SELARAS KOLOM SQL v23.2.0)
   // ==========================================================================
 
   async getSchoolCoordinates(schoolId: string): Promise<SchoolCoordinates> {
@@ -531,17 +536,31 @@ export const attendanceService = {
     selfiePath?: string | null;
     selfiePaths?: Array<string | null | undefined>;
   }): Promise<{ success: boolean }> {
-    const pathsToDelete = [
-      params.selfiePath,
-      ...(params.selfiePaths ?? []),
-    ]
-      .map((p) => p?.trim())
-      .filter((p): p is string => Boolean(p && !p.startsWith('http')));
+    const isNonStorageUri = (value: string): boolean =>
+      value.startsWith('http://') ||
+      value.startsWith('https://') ||
+      value.startsWith('blob:') ||
+      value.startsWith('data:');
 
-    if (pathsToDelete.length > 0) {
-      await supabase.storage
+    const uniquePathsToDelete = Array.from(
+      new Set(
+        [params.selfiePath, ...(params.selfiePaths ?? [])]
+          .map((p) => p?.trim())
+          .filter((p): p is string => Boolean(p && !isNonStorageUri(p)))
+      )
+    );
+
+    if (uniquePathsToDelete.length > 0) {
+      const { error: removeError } = await supabase.storage
         .from(SELFIE_BUCKET)
-        .remove(Array.from(new Set(pathsToDelete)));
+        .remove(uniquePathsToDelete);
+
+      if (removeError) {
+        console.warn(
+          '[StorageCleanup] Gagal menghapus file selfie simulasi (lanjut hapus data presensi):',
+          removeError
+        );
+      }
     }
 
     const { error } = await supabase
@@ -975,6 +994,7 @@ export const attendanceService = {
         endDate: row.endDate ?? null,
         status: row.status,
         leaveType: row.leaveType ?? null,
+        leaveRequestId: row.leaveRequestId ?? null,
         notes: row.notes ?? null,
         attachmentUrl: row.attachmentUrl ?? null,
         approvalStatus: row.approvalStatus ?? 'APPROVED',
@@ -997,6 +1017,7 @@ export const attendanceService = {
         isCheckOutMock: row.isCheckOutMock ?? null,
         checkOutSelfieUrl: row.checkOutSelfieUrl ?? null,
         securityFlags: row.securityFlags ?? [],
+        deviceFingerprint: row.deviceFingerprint ?? null,
         deviceTelemetry: row.deviceTelemetry ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -1026,12 +1047,15 @@ export const attendanceService = {
   },
 
   // ==========================================================================
-  // 5. PRESENSI GPS GURU VIA SERVER RPC v22.2 & PENGAJUAN IZIN
+  // 5. PRESENSI GPS GURU VIA SERVER RPC v23.2.0 & PENGAJUAN IZIN
   // ==========================================================================
 
   async submitTeacherGpsAttendance(
     params: SubmitTeacherGpsAttendanceParams
   ): Promise<GpsAttendanceRpcResponse> {
+    const telemetry = params.deviceTelemetry ?? {};
+    const inferredDevice = resolveDeviceIdentityFromTelemetry(telemetry);
+
     const { data, error } = await supabase.rpc(
       'submit_teacher_gps_attendance',
       {
@@ -1043,7 +1067,9 @@ export const attendanceService = {
         p_early_reason: params.earlyReason ?? null,
         p_is_suspected_mock: Boolean(params.isSuspectedMock),
         p_security_flags: params.securityFlags ?? [],
-        p_device_telemetry: params.deviceTelemetry ?? {},
+        p_device_telemetry: telemetry,
+        p_device_fingerprint: inferredDevice.deviceFingerprint,
+        p_device_name: inferredDevice.deviceName,
         p_sim_teacher_id: params.simTeacherId ?? null,
         p_sim_school_id: params.simSchoolId ?? null,
       }
@@ -1303,6 +1329,7 @@ export const attendanceService = {
         endDate: row.endDate ?? null,
         status: row.status,
         leaveType: row.leaveType ?? null,
+        leaveRequestId: row.leaveRequestId ?? null,
         notes: row.notes ?? null,
         attachmentUrl: row.attachmentUrl ?? null,
         approvalStatus: row.approvalStatus ?? 'APPROVED',
@@ -1325,6 +1352,7 @@ export const attendanceService = {
         isCheckOutMock: row.isCheckOutMock ?? null,
         checkOutSelfieUrl: row.checkOutSelfieUrl ?? null,
         securityFlags: row.securityFlags ?? [],
+        deviceFingerprint: row.deviceFingerprint ?? null,
         deviceTelemetry: row.deviceTelemetry ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -1354,7 +1382,7 @@ export const attendanceService = {
       .from('attendances')
       .select(
         `
-        id, status, leaveType, approvalStatus, attachmentUrl,
+        id, status, leaveType, leaveRequestId, approvalStatus, attachmentUrl,
         checkInTime, time, checkOutTime,
         checkInDistance, checkOutDistance,
         checkInSelfieUrl, checkOutSelfieUrl,
@@ -1509,7 +1537,7 @@ export const attendanceService = {
   },
 
   // ==========================================================================
-  // 7. KELOLA HARI LIBUR & KEGIATAN KHUSUS SEKOLAH (SQL v22.2)
+  // 7. KELOLA HARI LIBUR & KEGIATAN KHUSUS SEKOLAH (SQL v23.2.0)
   // ==========================================================================
 
   async getNationalHolidays(
@@ -1697,7 +1725,7 @@ export const attendanceService = {
   },
 
   // ==========================================================================
-  // 8. WHATSAPP GATEWAY LOGS & KONFIGURASI (SKEMA SQL v22.2)
+  // 8. WHATSAPP GATEWAY LOGS & KONFIGURASI (SKEMA SQL v23.2.0)
   // ==========================================================================
 
   async getSchoolWaConfig(schoolId: string): Promise<SchoolWaConfig | null> {
