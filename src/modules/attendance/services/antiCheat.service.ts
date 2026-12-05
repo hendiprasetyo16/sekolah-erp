@@ -1,15 +1,19 @@
 // src/modules/attendance/services/antiCheat.service.ts
-import { calculateDistance } from './gps.utils';
+import {
+  calculateDistance,
+  MAX_GPS_ACCURACY_METERS_V23,
+  MIN_GPS_ACCURACY_METERS_V23,
+} from './gps.utils';
 import { detectDevicePlatform } from '@/utils/devicePlatform';
 
 // ============================================================================
-// PARAMETER KEAMANAN YANG DAPAT DISESUAIKAN (SELARAS RPC SQL v20.2)
+// PARAMETER KEAMANAN (SELARAS SKEMA SQL v23.2.0)
 // ============================================================================
 export const SECURITY_CONFIG = {
   BLOCK_EMULATOR_SIGNATURES: true, // Tolak BlueStacks, Nox, LDPlayer, AVD, dll.
   BLOCK_VIRTUAL_CAMERA: true, // Tolak OBS Virtual Camera, ManyCam, DroidCam (kecuali SUPER_ADMIN)
-  MAX_GPS_ACCURACY_METERS: 80, // Batas maksimal meleset sinyal GPS (RPC server maks 85m)
-  MIN_GPS_ACCURACY_METERS: 1.0, // <= 1.0m = indikasi kuat Fake GPS (sama dengan RPC server)
+  MAX_GPS_ACCURACY_METERS: MAX_GPS_ACCURACY_METERS_V23, // 85m selaras RPC server v23.2.0
+  MIN_GPS_ACCURACY_METERS: MIN_GPS_ACCURACY_METERS_V23, // <= 1.0m = indikasi kuat Fake GPS
   GPS_SAMPLE_COUNT: 3, // Jumlah pengambilan sampel GPS beruntun
   GPS_SAMPLE_TIMEOUT_MS: 12000, // Batas waktu tunggu pengambilan sampel GPS (ms)
   MAX_HUMAN_SPEED_MPS: 35, // Kecepatan perpindahan maks antar sampel (~126 km/jam)
@@ -24,12 +28,52 @@ export interface EnvironmentAuditResult {
   telemetry: Record<string, unknown>;
 }
 
+export interface CameraValidationResult {
+  valid: boolean;
+  reason?: string;
+  cameraLabel: string;
+  cameraMetadata?: {
+    facingMode: string;
+    width: number;
+    height: number;
+    frameRate: number;
+  };
+}
+
 export interface VerifiedGpsResult {
   latitude: number;
   longitude: number;
   accuracy: number;
   isSuspectedMock: boolean;
   flags: string[];
+}
+
+function detectWebglRendererSafe(): string {
+  if (typeof document === 'undefined') return 'ssr';
+  let canvas: HTMLCanvasElement | null = document.createElement('canvas');
+  try {
+    const gl =
+      canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    if (gl && 'getExtension' in gl) {
+      const webgl = gl as WebGLRenderingContext;
+      const debugInfo = webgl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = debugInfo
+        ? String(webgl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '')
+        : 'unknown';
+
+      webgl.getExtension('WEBGL_lose_context')?.loseContext();
+      return renderer || 'unknown';
+    }
+    return 'unsupported';
+  } catch {
+    return 'blocked';
+  } finally {
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+      canvas = null;
+    }
+  }
 }
 
 /**
@@ -42,42 +86,24 @@ export function inspectDeviceEnvironment(
 ): EnvironmentAuditResult {
   const flags: string[] = [];
   const platformInfo = detectDevicePlatform();
-  const ua = navigator.userAgent || '';
-  const platform = navigator.platform || '';
-  const maxTouchPoints = navigator.maxTouchPoints ?? 0;
-  const isWebdriver = Boolean(
-    (navigator as Navigator & { webdriver?: boolean }).webdriver
-  );
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const platform =
+    typeof navigator !== 'undefined' ? navigator.platform || '' : '';
+  const maxTouchPoints =
+    typeof navigator !== 'undefined' ? (navigator.maxTouchPoints ?? 0) : 0;
+  const isWebdriver =
+    typeof navigator !== 'undefined' &&
+    Boolean((navigator as Navigator & { webdriver?: boolean }).webdriver);
 
-  // Deteksi GPU / WebGL Renderer (Emulator PC memakai SwiftShader / llvmpipe / virtual GPU)
-  let webglRenderer = 'unknown';
-  try {
-    const canvas = document.createElement('canvas');
-    const gl =
-      canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-    if (gl && 'getExtension' in gl) {
-      const webgl = gl as WebGLRenderingContext;
-      const debugInfo = webgl.getExtension('WEBGL_debug_renderer_info');
-      if (debugInfo) {
-        webglRenderer = String(
-          webgl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || ''
-        );
-      }
-    }
-  } catch {
-    webglRenderer = 'blocked';
-  }
-
+  const webglRenderer = detectWebglRendererSafe();
   const lowerRenderer = webglRenderer.toLowerCase();
   const lowerUa = ua.toLowerCase();
   const lowerPlatform = platform.toLowerCase();
 
-  // Cek 1: Browser otomasi (Selenium / Puppeteer / Playwright)
   if (isWebdriver) {
     flags.push('AUTOMATED_WEBDRIVER');
   }
 
-  // Cek 2: Ciri khas Emulator Android
   const emulatorKeywords = [
     'bluestacks',
     'nox',
@@ -105,7 +131,6 @@ export function inspectDeviceEnvironment(
     lowerRenderer.includes(kw)
   );
 
-  // Cek 3: UA mengaku HP Android/iPhone, tetapi arsitektur prosesornya PC
   const claimsMobile = /android|iphone|ipad|ipod/i.test(lowerUa);
   const isPcArchitecture = /win32|win64|macintel|linux x86_64|linux i686/i.test(
     lowerPlatform
@@ -117,7 +142,6 @@ export function inspectDeviceEnvironment(
     flags.push('EMULATOR_OR_SPOOFED_DEVICE');
   }
 
-  // Cek 4: Akses dari Android APK (Capacitor) atau Laptop / Komputer Desktop
   const isCapacitorNative =
     typeof window !== 'undefined' &&
     Boolean(
@@ -130,21 +154,17 @@ export function inspectDeviceEnvironment(
 
   const isAndroidApk = isCapacitorNative || platformInfo.isAndroidApk;
 
-  if (isAndroidApk) {
-    flags.push('ANDROID_APK');
-  }
-
-  if (platformInfo.isDesktop) {
-    flags.push('DESKTOP_BROWSER');
-  }
-
   const clientChannel = isAndroidApk
     ? 'APK_NATIVE'
     : platformInfo.isDesktop
       ? 'DESKTOP_WEB'
       : 'MOBILE_WEB';
 
-  // Format telemetri selaras dengan pengecekan p_device_telemetry->>'deviceType' di RPC SQL
+  const screenStr =
+    typeof window !== 'undefined' && window.screen?.width && window.screen?.height
+      ? `${window.screen.width}x${window.screen.height}`
+      : 'unknown';
+
   const telemetry: Record<string, unknown> = {
     deviceType: platformInfo.isDesktop ? 'DESKTOP' : 'MOBILE',
     clientChannel,
@@ -154,14 +174,16 @@ export function inspectDeviceEnvironment(
     platform,
     maxTouchPoints,
     webglRenderer: webglRenderer.slice(0, 100),
-    screen: `${window.screen.width}x${window.screen.height}`,
+    screen: screenStr,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
+
+  const suspected = flags.length > 0;
 
   if (isSuperAdmin) {
     return {
       allowed: true,
-      isSuspectedMock: flags.includes('EMULATOR_OR_SPOOFED_DEVICE'),
+      isSuspectedMock: suspected,
       flags,
       telemetry,
     };
@@ -197,7 +219,7 @@ export function inspectDeviceEnvironment(
       allowed: false,
       blockReason:
         'Presensi via komputer terkunci untuk akun Anda. Silakan gunakan HP / Aplikasi Android, atau hubungi Admin sekolah.',
-      isSuspectedMock: false,
+      isSuspectedMock: suspected,
       flags,
       telemetry,
     };
@@ -205,23 +227,20 @@ export function inspectDeviceEnvironment(
 
   return {
     allowed: true,
-    isSuspectedMock: flags.includes('EMULATOR_OR_SPOOFED_DEVICE'),
+    isSuspectedMock: suspected,
     flags,
     telemetry,
   };
 }
 
 /**
- * 2. Memeriksa apakah kamera berasal dari perangkat fisik asli (bukan OBS / ManyCam / Virtual Cam)
+ * 2. Memeriksa apakah kamera berasal dari perangkat fisik asli dan aktif
+ * (bukan OBS / ManyCam / Virtual Cam / track mati).
  */
 export function validateCameraStream(
   stream: MediaStream,
   isSuperAdmin: boolean = false
-): {
-  valid: boolean;
-  reason?: string;
-  cameraLabel: string;
-} {
+): CameraValidationResult {
   const track = stream.getVideoTracks()[0];
   if (!track) {
     return {
@@ -231,12 +250,31 @@ export function validateCameraStream(
     };
   }
 
-  const label = track.label || '';
+  const label = (track.label || '').trim();
+  const settings =
+    typeof track.getSettings === 'function' ? track.getSettings() : {};
+  const cameraMetadata = {
+    facingMode: settings.facingMode ?? 'unknown',
+    width: settings.width ?? 0,
+    height: settings.height ?? 0,
+    frameRate: settings.frameRate ?? 0,
+  };
+
+  if (track.readyState !== 'live' || track.muted) {
+    return {
+      valid: false,
+      reason:
+        'Aliran video kamera terhenti atau diblokir aplikasi lain. Tutup aplikasi kamera lain lalu coba lagi.',
+      cameraLabel: label || 'inactive-track',
+      cameraMetadata,
+    };
+  }
 
   if (isSuperAdmin) {
     return {
       valid: true,
       cameraLabel: label || 'Kamera Pengujian Super Admin',
+      cameraMetadata,
     };
   }
 
@@ -255,6 +293,9 @@ export function validateCameraStream(
     'epoccam',
     'ndi',
     'cyberlink',
+    'vcam',
+    'chromacam',
+    'mmhmm',
     'fake',
   ];
 
@@ -265,12 +306,14 @@ export function validateCameraStream(
       valid: false,
       reason: `Kamera virtual (${label}) tidak diizinkan. Gunakan kamera asli perangkat Anda.`,
       cameraLabel: label,
+      cameraMetadata,
     };
   }
 
   return {
     valid: true,
-    cameraLabel: label,
+    cameraLabel: label || 'Kamera Perangkat',
+    cameraMetadata,
   };
 }
 
@@ -281,7 +324,7 @@ export function acquireVerifiedGpsPosition(
   isDevelopment: boolean = false
 ): Promise<VerifiedGpsResult> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Perangkat/browser tidak mendukung GPS.'));
       return;
     }
@@ -305,21 +348,6 @@ export function acquireVerifiedGpsPosition(
       }
     };
 
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (samples.length > 0) {
-        evaluateAndResolve();
-      } else {
-        reject(
-          new Error(
-            'Waktu pencarian sinyal GPS habis. Pastikan izin lokasi pada perangkat aktif.'
-          )
-        );
-      }
-    }, SECURITY_CONFIG.GPS_SAMPLE_TIMEOUT_MS);
-
     const evaluateAndResolve = () => {
       const latest = samples[samples.length - 1];
       const flags: string[] = [];
@@ -338,12 +366,26 @@ export function acquireVerifiedGpsPosition(
 
       if (
         !isDevelopment &&
+        Number.isFinite(latest.accuracy) &&
         latest.accuracy > 0 &&
         latest.accuracy <= SECURITY_CONFIG.MIN_GPS_ACCURACY_METERS
       ) {
         reject(
           new Error(
             'Terdeteksi sinyal GPS palsu (akurasi tidak wajar). Matikan aplikasi Fake GPS Anda.'
+          )
+        );
+        return;
+      }
+
+      if (
+        !isDevelopment &&
+        typeof latest.speed === 'number' &&
+        latest.speed < 0
+      ) {
+        reject(
+          new Error(
+            'Terdeteksi anomali sensor kecepatan GPS. Matikan aplikasi Fake GPS Anda.'
           )
         );
         return;
@@ -364,7 +406,6 @@ export function acquireVerifiedGpsPosition(
         const prev = samples[i - 1];
         const curr = samples[i];
 
-        // Abaikan perbandingan kecepatan jika salah satu sampel masih berupa lokasi perkiraan jaringan/Wi-Fi
         if (
           prev.accuracy > SECURITY_CONFIG.COARSE_GPS_ACCURACY_THRESHOLD_METERS ||
           curr.accuracy > SECURITY_CONFIG.COARSE_GPS_ACCURACY_THRESHOLD_METERS
@@ -411,6 +452,21 @@ export function acquireVerifiedGpsPosition(
       });
     };
 
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (samples.length > 0) {
+        evaluateAndResolve();
+      } else {
+        reject(
+          new Error(
+            'Waktu pencarian sinyal GPS habis. Pastikan izin lokasi pada perangkat aktif.'
+          )
+        );
+      }
+    }, SECURITY_CONFIG.GPS_SAMPLE_TIMEOUT_MS);
+
     watchId = navigator.geolocation.watchPosition(
       (pos) => {
         if (settled) return;
@@ -425,7 +481,7 @@ export function acquireVerifiedGpsPosition(
 
         if (samples.length >= SECURITY_CONFIG.GPS_SAMPLE_COUNT) {
           settled = true;
-          clearTimeout(timer);
+          window.clearTimeout(timer);
           cleanup();
           evaluateAndResolve();
         }
@@ -433,7 +489,7 @@ export function acquireVerifiedGpsPosition(
       (err) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        window.clearTimeout(timer);
         cleanup();
         if (err.code === 1) {
           reject(

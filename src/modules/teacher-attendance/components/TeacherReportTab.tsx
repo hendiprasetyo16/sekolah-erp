@@ -100,6 +100,13 @@ export const TeacherReportTab = memo(function TeacherReportTab({
     const { t, locale } = useTranslation();
     const isEnglish = String(locale).startsWith('en');
 
+    const resolvedTodayStr = useMemo(() => {
+        if (todayStr && /^\d{4}-\d{2}-\d{2}$/.test(todayStr)) {
+            return todayStr;
+        }
+        return getSchoolDateString(new Date(), schoolTimezone);
+    }, [todayStr, schoolTimezone]);
+
     const activeMonthIndex = useMemo(() => {
         if (typeof calendarMonth === 'number') return calendarMonth;
         const firstDateCell = calendarDaysGrid.find((c) => Boolean(c.dateStr));
@@ -109,14 +116,13 @@ export const TeacherReportTab = memo(function TeacherReportTab({
                 return monthPart - 1;
             }
         }
-        const zonedToday = getSchoolDateString(new Date(), schoolTimezone);
-        const fallbackMonth = Number(zonedToday.split('-')[1]) - 1;
+        const fallbackMonth = Number(resolvedTodayStr.split('-')[1]) - 1;
         return Number.isFinite(fallbackMonth) &&
             fallbackMonth >= 0 &&
             fallbackMonth <= 11
             ? fallbackMonth
             : new Date().getMonth();
-    }, [calendarMonth, calendarDaysGrid, schoolTimezone]);
+    }, [calendarMonth, calendarDaysGrid, resolvedTodayStr]);
 
     const shortMonthLabels = useMemo(() => {
         const dateLocale = isEnglish ? 'en-US' : 'id-ID';
@@ -129,7 +135,6 @@ export const TeacherReportTab = memo(function TeacherReportTab({
         );
     }, [isEnglish]);
 
-    // Pindah cepat ke hari ini sesuai zona waktu sekolah
     const handleGoToday = useCallback(() => {
         const zonedToday = getSchoolDateString(new Date(), schoolTimezone);
         const [yStr, mStr] = zonedToday.split('-');
@@ -142,28 +147,26 @@ export const TeacherReportTab = memo(function TeacherReportTab({
         setSelectedCalendarDate(zonedToday);
     }, [schoolTimezone, setCalendarYear, setCalendarMonth, setSelectedCalendarDate]);
 
-    // Pindah cepat ke bulan tertentu saat mode Tahunan aktif
     const handleQuickSelectMonth = useCallback(
         (monthIdx: number) => {
             setCalendarMonth(monthIdx);
             const monthPrefix = `${calendarYear}-${String(monthIdx + 1).padStart(2, '0')}`;
-            if (todayStr.startsWith(monthPrefix)) {
-                setSelectedCalendarDate(todayStr);
+            if (resolvedTodayStr.startsWith(monthPrefix)) {
+                setSelectedCalendarDate(resolvedTodayStr);
             } else {
                 setSelectedCalendarDate(`${monthPrefix}-01`);
             }
         },
-        [calendarYear, todayStr, setCalendarMonth, setSelectedCalendarDate]
+        [calendarYear, resolvedTodayStr, setCalendarMonth, setSelectedCalendarDate]
     );
 
-    // Pindah cepat antar-tahun saat mode Tahunan aktif
     const handleChangeYear = useCallback(
         (delta: number) => {
             const nextYear = calendarYear + delta;
             setCalendarYear(nextYear);
             const monthPrefix = `${nextYear}-${String(activeMonthIndex + 1).padStart(2, '0')}`;
-            if (todayStr.startsWith(monthPrefix)) {
-                setSelectedCalendarDate(todayStr);
+            if (resolvedTodayStr.startsWith(monthPrefix)) {
+                setSelectedCalendarDate(resolvedTodayStr);
             } else {
                 setSelectedCalendarDate(`${monthPrefix}-01`);
             }
@@ -171,7 +174,7 @@ export const TeacherReportTab = memo(function TeacherReportTab({
         [
             calendarYear,
             activeMonthIndex,
-            todayStr,
+            resolvedTodayStr,
             setCalendarYear,
             setSelectedCalendarDate,
         ]
@@ -184,8 +187,8 @@ export const TeacherReportTab = memo(function TeacherReportTab({
             className="space-y-4"
         >
             {/* ==================================================================
-                BAGIAN 1: HEADER LAPORAN & TOMBOL PILIHAN BULANAN / TAHUNAN
-            ================================================================== */}
+          BAGIAN 1: HEADER LAPORAN & TOMBOL PILIHAN BULANAN / TAHUNAN
+      ================================================================== */}
             <div className="rounded-3xl bg-linear-to-r from-[#16365C] to-[#275A96] p-5 text-white shadow-lg flex items-center justify-between">
                 <div className="flex items-center gap-3">
                     <button
@@ -237,8 +240,8 @@ export const TeacherReportTab = memo(function TeacherReportTab({
             </div>
 
             {/* ==================================================================
-                BAGIAN 2: KARTU PERSENTASE & RINGKASAN 4 KATEGORI KEHADIRAN
-            ================================================================== */}
+          BAGIAN 2: KARTU PERSENTASE & RINGKASAN 4 KATEGORI KEHADIRAN
+      ================================================================== */}
             <div className="rounded-2xl bg-linear-to-r from-[#1E3B5C] via-[#3A5357] to-[#8C7A3E] p-5 text-white shadow-md flex items-center justify-between">
                 <div>
                     <p className="text-xs text-white/80">
@@ -294,8 +297,8 @@ export const TeacherReportTab = memo(function TeacherReportTab({
             </div>
 
             {/* ==================================================================
-                BAGIAN 3: KALENDER PRESENSI + PASARAN JAWA + DETAIL TANGGAL
-            ================================================================== */}
+          BAGIAN 3: KALENDER PRESENSI + PASARAN JAWA + DETAIL TANGGAL
+      ================================================================== */}
             <div className="data-card p-4 space-y-3.5">
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -340,7 +343,6 @@ export const TeacherReportTab = memo(function TeacherReportTab({
                     </div>
                 </div>
 
-                {/* Navigasi Cepat Tahun & 12-Bulan saat Mode Tahunan Aktif */}
                 {reportScope === 'yearly' && (
                     <div className="space-y-2 p-2 rounded-2xl bg-muted/45 border border-border">
                         <div className="flex items-center justify-between px-1">
@@ -386,7 +388,6 @@ export const TeacherReportTab = memo(function TeacherReportTab({
                     </div>
                 )}
 
-                {/* Nama Hari (Minggu - Sabtu) */}
                 <div className="grid grid-cols-7 gap-1 text-center">
                     {shortDayNames.map((hari, idx) => (
                         <div
@@ -403,14 +404,13 @@ export const TeacherReportTab = memo(function TeacherReportTab({
                     ))}
                 </div>
 
-                {/* Kotak Tanggal Kalender + Pasaran + Indikator Titik Status */}
                 <div className="grid grid-cols-7 gap-1.5">
                     {calendarDaysGrid.map((cell, idx) => {
                         if (!cell.dateStr || !cell.dayNum) {
                             return <div key={`empty-${idx}`} className="h-12" />;
                         }
 
-                        const isToday = cell.dateStr === todayStr;
+                        const isToday = cell.dateStr === resolvedTodayStr;
                         const isSelected = cell.dateStr === selectedCalendarDate;
                         const status = (cell.record?.status ?? '').toUpperCase();
 
@@ -461,7 +461,6 @@ export const TeacherReportTab = memo(function TeacherReportTab({
                     })}
                 </div>
 
-                {/* Panel Detail Tanggal Terpilih */}
                 {selectedDateInfo && (
                     <div
                         className={`p-3 rounded-2xl border text-xs space-y-1 ${selectedDateInfo.isRedDate

@@ -1,5 +1,12 @@
 // src/modules/admin/components/SecurityAuditPanel.tsx
-import { useState, useEffect, useCallback, useMemo, useRef, type FormEvent } from 'react';
+import {
+    useState,
+    useEffect,
+    useCallback,
+    useMemo,
+    useRef,
+    type FormEvent,
+} from 'react';
 import {
     Shield,
     KeyRound,
@@ -96,7 +103,10 @@ function compareNullableIsoDate(
     return direction === 'asc' ? timeA - timeB : timeB - timeA;
 }
 
-function buildPageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+function buildPageNumbers(
+    currentPage: number,
+    totalPages: number
+): Array<number | 'ellipsis'> {
     if (totalPages <= 7) {
         return Array.from({ length: totalPages }, (_, i) => i + 1);
     }
@@ -178,47 +188,82 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
     const [errorText, setErrorText] = useState<string | null>(null);
 
     const cacheRef = useRef<AuditCacheMap | null>(null);
+    const prevSchoolIdRef = useRef<string | null | undefined>(undefined);
     const hasRenderedTableRef = useRef<boolean>(false);
     const requestSeqRef = useRef<number>(0);
 
+    // Reset cache otomatis saat schoolId berubah
     useEffect(() => {
-        const timer = setTimeout(() => {
+        const normalizedSchoolId = schoolId ?? null;
+        if (prevSchoolIdRef.current === undefined) {
+            prevSchoolIdRef.current = normalizedSchoolId;
+            return;
+        }
+        if (prevSchoolIdRef.current !== normalizedSchoolId) {
+            prevSchoolIdRef.current = normalizedSchoolId;
+            cacheRef.current?.clear();
+            hasRenderedTableRef.current = false;
+            setSummaryList([]);
+            setLoginLogs([]);
+            setPasswordLogs([]);
+            setCurrentPage(1);
+            setPageInput('1');
+            setErrorText(null);
+        }
+    }, [schoolId]);
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
             setDebouncedSearch(searchQuery);
         }, 300);
-        return () => clearTimeout(timer);
+        return () => window.clearTimeout(timer);
     }, [searchQuery]);
 
     // Reset halaman ke 1 setiap kali kriteria tampilan berubah
     useEffect(() => {
         setCurrentPage(1);
-    }, [activeTab, categoryFilter, debouncedSearch, sortField, sortDirection, pageSize]);
+    }, [
+        activeTab,
+        categoryFilter,
+        debouncedSearch,
+        sortField,
+        sortDirection,
+        pageSize,
+    ]);
 
-    const handleSelectTab = (tab: ActiveAuditTab) => {
-        if (tab === activeTab) return;
-        setActiveTab(tab);
-        if (tab === 'SUMMARY') {
-            setSortField('name');
-            setSortDirection('asc');
-        } else {
-            setSortField('time');
-            setSortDirection('desc');
-        }
-    };
+    const handleSelectTab = useCallback(
+        (tab: ActiveAuditTab) => {
+            if (tab === activeTab) return;
+            setActiveTab(tab);
+            if (tab === 'SUMMARY') {
+                setSortField('name');
+                setSortDirection('asc');
+            } else {
+                setSortField('time');
+                setSortDirection('desc');
+            }
+        },
+        [activeTab]
+    );
 
-    const handleToggleSort = (field: SortField) => {
-        if (sortField === field) {
-            setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-        } else {
-            setSortField(field);
-            setSortDirection(field === 'name' ? 'asc' : 'desc');
-        }
-    };
+    const handleToggleSort = useCallback(
+        (field: SortField) => {
+            if (sortField === field) {
+                setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+            } else {
+                setSortField(field);
+                setSortDirection(field === 'name' ? 'asc' : 'desc');
+            }
+        },
+        [sortField]
+    );
 
     const loadAuditData = useCallback(
         async (forceRefresh = false) => {
             const requestId = ++requestSeqRef.current;
             const cache: AuditCacheMap =
-                cacheRef.current ?? (cacheRef.current = new Map<string, CachedTabData>());
+                cacheRef.current ??
+                (cacheRef.current = new Map<string, CachedTabData>());
             const cacheKey = `${schoolId ?? 'global'}::${activeTab}::${categoryFilter}::${debouncedSearch}`;
             const cached = cache.get(cacheKey);
 
@@ -300,7 +345,11 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                 const cmp = idCollator.compare(a.fullName || '', b.fullName || '');
                 return sortDirection === 'asc' ? cmp : -cmp;
             }
-            const timeCmp = compareNullableIsoDate(a.lastLogin, b.lastLogin, sortDirection);
+            const timeCmp = compareNullableIsoDate(
+                a.lastLogin,
+                b.lastLogin,
+                sortDirection
+            );
             if (timeCmp !== 0) return timeCmp;
             return idCollator.compare(a.fullName || '', b.fullName || '');
         });
@@ -315,7 +364,11 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                 if (cmp !== 0) return sortDirection === 'asc' ? cmp : -cmp;
                 return compareNullableIsoDate(a.createdAt, b.createdAt, 'desc');
             }
-            const timeCmp = compareNullableIsoDate(a.createdAt, b.createdAt, sortDirection);
+            const timeCmp = compareNullableIsoDate(
+                a.createdAt,
+                b.createdAt,
+                sortDirection
+            );
             if (timeCmp !== 0) return timeCmp;
             return idCollator.compare(a.actorName || '', b.actorName || '');
         });
@@ -330,7 +383,11 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                 if (cmp !== 0) return sortDirection === 'asc' ? cmp : -cmp;
                 return compareNullableIsoDate(a.createdAt, b.createdAt, 'desc');
             }
-            const timeCmp = compareNullableIsoDate(a.createdAt, b.createdAt, sortDirection);
+            const timeCmp = compareNullableIsoDate(
+                a.createdAt,
+                b.createdAt,
+                sortDirection
+            );
             if (timeCmp !== 0) return timeCmp;
             return idCollator.compare(a.targetName || '', b.targetName || '');
         });
@@ -350,8 +407,11 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
     const endIndex = Math.min(startIndex + pageSize, totalItems);
 
     useEffect(() => {
+        if (currentPage !== safeCurrentPage) {
+            setCurrentPage(safeCurrentPage);
+        }
         setPageInput(String(safeCurrentPage));
-    }, [safeCurrentPage]);
+    }, [currentPage, safeCurrentPage]);
 
     const commitManualPage = useCallback(() => {
         const parsed = Number.parseInt(pageInput.trim(), 10);
@@ -364,10 +424,13 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
         setPageInput(String(clamped));
     }, [pageInput, safeCurrentPage, totalPages]);
 
-    const handleManualPageSubmit = (e: FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
-        commitManualPage();
-    };
+    const handleManualPageSubmit = useCallback(
+        (e: FormEvent<HTMLFormElement>) => {
+            e.preventDefault();
+            commitManualPage();
+        },
+        [commitManualPage]
+    );
 
     const paginatedSummaryList = useMemo(
         () => sortedSummaryList.slice(startIndex, endIndex),
@@ -396,7 +459,11 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
     }> = [
             { key: 'SUMMARY', label: 'Ringkasan Status Akun', icon: Shield },
             { key: 'LOGIN_LOGS', label: 'Riwayat Login & IP', icon: LogIn },
-            { key: 'PASSWORD_LOGS', label: 'Riwayat Ubah & Reset Password', icon: KeyRound },
+            {
+                key: 'PASSWORD_LOGS',
+                label: 'Riwayat Ubah & Reset Password',
+                icon: KeyRound,
+            },
         ];
 
     return (
@@ -414,8 +481,8 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                         <span>Audit Keamanan Akun & Aktivitas Perangkat</span>
                     </h2>
                     <p className="mt-1 text-xs text-muted-foreground">
-                        Pemantauan riwayat login, IP publik, perangkat terdaftar, serta perubahan
-                        password Admin/Pejabat Sekolah dan Guru/PTK.
+                        Pemantauan riwayat login, IP publik, perangkat terdaftar, serta
+                        perubahan password Admin/Pejabat Sekolah dan Guru/PTK.
                     </p>
                 </div>
 
@@ -430,7 +497,7 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                 </button>
             </div>
 
-            {/* SUB-TAB GARIS BAWAH NETRAL (DISAMARKAN) */}
+            {/* SUB-TAB GARIS BAWAH NETRAL */}
             <div className="w-full overflow-x-auto border-b border-border">
                 <div
                     role="tablist"
@@ -538,7 +605,6 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
             ) : (
                 <>
                     <div className="relative overflow-x-auto rounded-xl border border-border">
-                        {/* Bar indikator sinkronisasi halus tanpa mengubah tinggi tabel */}
                         <div
                             aria-hidden="true"
                             className={cn(
@@ -616,7 +682,9 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                                     ) : (
                                         paginatedSummaryList.map((row, idx) => {
                                             const rowNumber = startIndex + idx + 1;
-                                            const parsedDevice = resolveDeviceDisplay(row.lastLoginUserAgent);
+                                            const parsedDevice = resolveDeviceDisplay(
+                                                row.lastLoginUserAgent
+                                            );
                                             return (
                                                 <tr key={row.userId} className="hover:bg-muted/30">
                                                     <td className="px-3 py-3 text-center font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
@@ -910,7 +978,7 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                     {totalItems > 0 && (
                         <div className="flex flex-col justify-between gap-3 border-t border-border pt-3 text-xs lg:flex-row lg:items-center">
                             <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
-                                <span>
+                                <span aria-live="polite">
                                     Menampilkan{' '}
                                     <strong className="font-semibold text-foreground tabular-nums">
                                         {startIndex + 1}–{endIndex}
@@ -946,7 +1014,9 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                                 >
                                     <button
                                         type="button"
-                                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                        onClick={() =>
+                                            setCurrentPage((p) => Math.max(1, p - 1))
+                                        }
                                         disabled={safeCurrentPage <= 1}
                                         aria-label="Halaman sebelumnya"
                                         className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45"
@@ -968,7 +1038,9 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                                                 key={item}
                                                 type="button"
                                                 onClick={() => setCurrentPage(item)}
-                                                aria-current={item === safeCurrentPage ? 'page' : undefined}
+                                                aria-current={
+                                                    item === safeCurrentPage ? 'page' : undefined
+                                                }
                                                 className={cn(
                                                     'h-7 min-w-7 cursor-pointer rounded-md border px-2 font-mono text-xs font-medium tabular-nums transition-colors',
                                                     item === safeCurrentPage

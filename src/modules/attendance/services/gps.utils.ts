@@ -1,7 +1,9 @@
 // src/modules/attendance/services/gps.utils.ts
 /**
- * GPS, Timezone & Image Compression Utility (Selaras Skema SQL v22.2)
+ * GPS, Timezone & Image Compression Utility (Selaras Skema SQL v23.2.0)
  */
+
+import { compressSelfieToJpeg } from '../utils/apkMediaUtils';
 
 export interface GpsPosition {
   latitude: number;
@@ -11,6 +13,16 @@ export interface GpsPosition {
   speed?: number | null;
   isMock: boolean;
 }
+
+export interface DeadlineEvaluation {
+  isAfter: boolean;
+  diffMinutes: number;
+  currentTotalMinutes: number;
+  totalDeadlineMinutes: number;
+}
+
+export const MAX_GPS_ACCURACY_METERS_V23 = 85;
+export const MIN_GPS_ACCURACY_METERS_V23 = 1.0;
 
 export function getSchoolDateString(
   date: Date = new Date(),
@@ -36,12 +48,12 @@ export function getLocalDateString(date: Date = new Date()): string {
   return getSchoolDateString(date, 'Asia/Jakarta');
 }
 
-export function isAfterDeadline(
+export function getDeadlineEvaluation(
   deadline: string = '07:30',
   now: Date = new Date(),
   toleranceMinutes: number = 0,
   timeZone: string = 'Asia/Jakarta'
-): boolean {
+): DeadlineEvaluation {
   const [hourStr, minStr] = deadline.split(':');
   const parsedHour = Number(hourStr);
   const parsedMin = Number(minStr);
@@ -51,23 +63,44 @@ export function isAfterDeadline(
   const totalDeadlineMinutes =
     baseHour * 60 + baseMin + Math.max(0, toleranceMinutes);
 
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(now);
+  let curHour = now.getHours() % 24;
+  let curMin = now.getMinutes();
 
-  const rawHour = Number(
-    parts.find((p) => p.type === 'hour')?.value ?? now.getHours()
-  );
-  const curHour = rawHour % 24;
-  const curMin = Number(
-    parts.find((p) => p.type === 'minute')?.value ?? now.getMinutes()
-  );
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now);
+
+    const rawHour = Number(parts.find((p) => p.type === 'hour')?.value);
+    const rawMin = Number(parts.find((p) => p.type === 'minute')?.value);
+    if (Number.isFinite(rawHour)) curHour = rawHour % 24;
+    if (Number.isFinite(rawMin)) curMin = rawMin;
+  } catch {
+    // Fallback ke jam lokal bila zona waktu tidak valid
+  }
+
   const currentTotalMinutes = curHour * 60 + curMin;
+  const isAfter = currentTotalMinutes > totalDeadlineMinutes;
+  const diffMinutes = isAfter ? currentTotalMinutes - totalDeadlineMinutes : 0;
 
-  return currentTotalMinutes > totalDeadlineMinutes;
+  return {
+    isAfter,
+    diffMinutes,
+    currentTotalMinutes,
+    totalDeadlineMinutes,
+  };
+}
+
+export function isAfterDeadline(
+  deadline: string = '07:30',
+  now: Date = new Date(),
+  toleranceMinutes: number = 0,
+  timeZone: string = 'Asia/Jakarta'
+): boolean {
+  return getDeadlineEvaluation(deadline, now, toleranceMinutes, timeZone).isAfter;
 }
 
 export async function compressSelfieFromVideo(
@@ -76,48 +109,12 @@ export async function compressSelfieFromVideo(
   initialQuality: number = 0.78,
   maxBytes: number = 450 * 1024
 ): Promise<Blob> {
-  const canvas = document.createElement('canvas');
-  const ratio =
-    (videoElement.videoHeight || 480) / (videoElement.videoWidth || 640);
-  const width = Math.min(videoElement.videoWidth || maxWidth, maxWidth);
-  const height = Math.round(width * ratio);
-
-  canvas.width = width;
-  canvas.height = height;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Gagal memproses gambar kamera.');
-
-  try {
-    ctx.translate(width, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(videoElement, 0, 0, width, height);
-
-    const toBlobWithQuality = (q: number) =>
-      new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (blob) =>
-            blob
-              ? resolve(blob)
-              : reject(new Error('Gagal mengompresi foto selfie.')),
-          'image/jpeg',
-          q
-        );
-      });
-
-    let quality = initialQuality;
-    let resultBlob = await toBlobWithQuality(quality);
-
-    while (resultBlob.size > maxBytes && quality > 0.35) {
-      quality = Math.max(0.35, quality - 0.12);
-      resultBlob = await toBlobWithQuality(quality);
-    }
-
-    return resultBlob;
-  } finally {
-    canvas.width = 0;
-    canvas.height = 0;
-  }
+  return compressSelfieToJpeg(videoElement, {
+    maxWidth,
+    initialQuality,
+    maxBytes,
+    mirrorHorizontal: true,
+  });
 }
 
 export async function prepareAttachmentFile(file: File): Promise<{
@@ -145,27 +142,26 @@ export async function prepareAttachmentFile(file: File): Promise<{
   }
 
   const imageBitmap = await createImageBitmap(file);
-  const maxDimension = 1280;
-  const scale = Math.min(
-    1,
-    maxDimension / Math.max(imageBitmap.width, imageBitmap.height)
-  );
-  const targetWidth = Math.round(imageBitmap.width * scale);
-  const targetHeight = Math.round(imageBitmap.height * scale);
-
   const canvas = document.createElement('canvas');
-  canvas.width = targetWidth;
-  canvas.height = targetHeight;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    imageBitmap.close();
-    throw new Error('Gagal memproses gambar lampiran.');
-  }
 
   try {
+    const maxDimension = 1280;
+    const scale = Math.min(
+      1,
+      maxDimension / Math.max(imageBitmap.width, imageBitmap.height)
+    );
+    const targetWidth = Math.max(1, Math.round(imageBitmap.width * scale));
+    const targetHeight = Math.max(1, Math.round(imageBitmap.height * scale));
+
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Gagal memproses gambar lampiran.');
+    }
+
     ctx.drawImage(imageBitmap, 0, 0, targetWidth, targetHeight);
-    imageBitmap.close();
 
     const compressedBlob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
@@ -193,6 +189,7 @@ export async function prepareAttachmentFile(file: File): Promise<{
       contentType: 'image/jpeg',
     };
   } finally {
+    imageBitmap.close();
     canvas.width = 0;
     canvas.height = 0;
   }
@@ -221,7 +218,19 @@ export function calculateDistance(
 export function detectMockGps(position: GeolocationPosition): boolean {
   const { coords } = position;
 
-  if (coords.accuracy > 0 && coords.accuracy <= 1.0) {
+  if (coords.accuracy > 0 && coords.accuracy <= MIN_GPS_ACCURACY_METERS_V23) {
+    return true;
+  }
+
+  if (typeof coords.speed === 'number' && coords.speed < 0) {
+    return true;
+  }
+
+  if (
+    coords.altitude === 0 &&
+    coords.accuracy > 0 &&
+    coords.accuracy <= MIN_GPS_ACCURACY_METERS_V23
+  ) {
     return true;
   }
 
@@ -253,7 +262,10 @@ export function getCurrentPosition(
           window.location.hostname === 'localhost' ||
           window.location.hostname === '127.0.0.1';
 
-        if (!isDevelopment && position.coords.accuracy > 80) {
+        if (
+          !isDevelopment &&
+          position.coords.accuracy > MAX_GPS_ACCURACY_METERS_V23
+        ) {
           reject(
             new Error(
               `Akurasi GPS terlalu rendah (±${Math.round(position.coords.accuracy)}m). Harap bergeser ke area terbuka agar sinyal satelit lebih kuat.`

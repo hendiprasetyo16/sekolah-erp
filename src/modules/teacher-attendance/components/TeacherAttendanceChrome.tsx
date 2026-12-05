@@ -89,8 +89,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                     aria-current={activeView === 'beranda' ? 'page' : undefined}
                     onClick={() => onSelectView('beranda')}
                     className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-semibold transition ${activeView === 'beranda'
-                        ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     <Home size={17} />
@@ -103,8 +103,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                     aria-current={activeView === 'laporan' ? 'page' : undefined}
                     onClick={() => onSelectView('laporan')}
                     className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-semibold transition ${activeView === 'laporan'
-                        ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     <FileBarChart2 size={17} />
@@ -131,8 +131,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                         <Fingerprint
                             size={28}
                             className={`transition-transform duration-150 ${isFingerprintGlowing
-                                ? 'scale-110 drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]'
-                                : ''
+                                    ? 'scale-110 drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]'
+                                    : ''
                                 }`}
                         />
                     </motion.button>
@@ -144,8 +144,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                     aria-current={activeView === 'izin' ? 'page' : undefined}
                     onClick={() => onSelectView('izin')}
                     className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-semibold transition ${activeView === 'izin'
-                        ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     <FileCheck2 size={17} />
@@ -158,8 +158,8 @@ export const TeacherBottomNav = memo(function TeacherBottomNav({
                     aria-current={activeView === 'log' ? 'page' : undefined}
                     onClick={() => onSelectView('log')}
                     className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-semibold transition ${activeView === 'log'
-                        ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-linear-to-b from-amber-300 to-amber-500 text-slate-950 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                 >
                     <History size={17} />
@@ -272,11 +272,17 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
         setIsHolidayModalOpen,
     ]);
 
+    const handleSafeCloseCheckoutModal = () => {
+        if (!isSubmittingAttendance) {
+            onCloseCheckoutConfirmModal();
+        }
+    };
+
     return (
         <>
             {/* ------------------------------------------------------------------
-                MODAL 1: PENGATURAN HARI LIBUR / KEGIATAN KHUSUS GURU (ADMIN)
-            ------------------------------------------------------------------ */}
+          MODAL 1: PENGATURAN HARI LIBUR / KEGIATAN KHUSUS GURU (ADMIN)
+      ------------------------------------------------------------------ */}
             <AnimatePresence>
                 {isHolidayModalOpen && isAdminOrSuperAdmin && (
                     <motion.div
@@ -302,8 +308,8 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                                 <div className="flex items-center gap-2.5">
                                     <div
                                         className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${isHolidayLocked
-                                            ? 'bg-rose-500/15 text-rose-500'
-                                            : 'bg-emerald-500/15 text-emerald-500'
+                                                ? 'bg-rose-500/15 text-rose-500'
+                                                : 'bg-emerald-500/15 text-emerald-500'
                                             }`}
                                     >
                                         {isHolidayLocked ? (
@@ -395,8 +401,8 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
             </AnimatePresence>
 
             {/* ------------------------------------------------------------------
-                MODAL 2: KONFIRMASI PULANG LEBIH AWAL (WAJIB ISI ALASAN)
-            ------------------------------------------------------------------ */}
+          MODAL 2: KONFIRMASI PULANG LEBIH AWAL (WAJIB ISI ALASAN)
+      ------------------------------------------------------------------ */}
             <AnimatePresence>
                 {checkoutConfirmModal.open && (
                     <motion.div
@@ -404,7 +410,7 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-                        onClick={onCloseCheckoutConfirmModal}
+                        onClick={handleSafeCloseCheckoutModal}
                     >
                         <motion.div
                             role="dialog"
@@ -435,9 +441,10 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={onCloseCheckoutConfirmModal}
+                                    disabled={isSubmittingAttendance}
+                                    onClick={handleSafeCloseCheckoutModal}
                                     aria-label={t('common.close')}
-                                    className="p-1 rounded-lg hover:bg-muted shrink-0"
+                                    className="p-1 rounded-lg hover:bg-muted shrink-0 disabled:opacity-40"
                                 >
                                     <X size={18} />
                                 </button>
@@ -494,6 +501,7 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                                 <textarea
                                     rows={2}
                                     required
+                                    disabled={isSubmittingAttendance}
                                     minLength={MIN_EARLY_CHECKOUT_REASON_LENGTH}
                                     value={earlyCheckoutReason}
                                     onChange={(e) => {
@@ -515,15 +523,16 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                             <div className="grid grid-cols-2 gap-2.5 pt-1">
                                 <button
                                     type="button"
-                                    onClick={onCloseCheckoutConfirmModal}
-                                    className="btn-secondary justify-center py-2.5 text-xs font-bold rounded-xl"
+                                    disabled={isSubmittingAttendance}
+                                    onClick={handleSafeCloseCheckoutModal}
+                                    className="btn-secondary justify-center py-2.5 text-xs font-bold rounded-xl disabled:opacity-45"
                                 >
                                     {t('teacherAttendance.btnCancel')}
                                 </button>
                                 <button
                                     type="button"
                                     onClick={onConfirmProceedCheckout}
-                                    disabled={!isEarlyReasonValid}
+                                    disabled={!isEarlyReasonValid || isSubmittingAttendance}
                                     className="py-2.5 px-3 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 shadow-md transition bg-amber-600 hover:bg-amber-700 disabled:opacity-45 disabled:cursor-not-allowed"
                                 >
                                     <LogOut size={14} />
@@ -536,8 +545,8 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
             </AnimatePresence>
 
             {/* ------------------------------------------------------------------
-                MODAL 3: KAMERA SELFIE CHECK-IN & CHECK-OUT
-            ------------------------------------------------------------------ */}
+          MODAL 3: KAMERA SELFIE CHECK-IN & CHECK-OUT
+      ------------------------------------------------------------------ */}
             <AnimatePresence>
                 {cameraModal.open && (
                     <motion.div
@@ -613,10 +622,10 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                                 <button
                                     type="button"
                                     onClick={onTakeSnapshot}
-                                    disabled={isCapturingSnapshot}
+                                    disabled={isCapturingSnapshot || isSubmittingAttendance}
                                     className={`w-full py-3.5 px-5 rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2.5 shadow-lg transition-all duration-200 active:scale-[0.98] disabled:opacity-60 disabled:cursor-wait ${cameraModal.mode === 'CHECK_OUT'
-                                        ? 'bg-linear-to-r from-rose-500 via-red-600 to-rose-700 hover:from-rose-600 hover:to-red-800 shadow-red-600/25 ring-2 ring-red-400/40'
-                                        : 'bg-linear-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-600/25 ring-2 ring-emerald-400/40'
+                                            ? 'bg-linear-to-r from-rose-500 via-red-600 to-rose-700 hover:from-rose-600 hover:to-red-800 shadow-red-600/25 ring-2 ring-red-400/40'
+                                            : 'bg-linear-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-600/25 ring-2 ring-emerald-400/40'
                                         }`}
                                 >
                                     {isCapturingSnapshot ? (
@@ -645,8 +654,8 @@ export const TeacherAttendanceModals = memo(function TeacherAttendanceModals({
                                         }
                                         disabled={isSubmittingAttendance || !capturedBlob}
                                         className={`col-span-7 py-3 px-4 rounded-2xl font-bold text-xs text-white flex items-center justify-center gap-2 shadow-lg transition-all duration-200 active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed ${cameraModal.mode === 'CHECK_OUT'
-                                            ? 'bg-linear-to-r from-rose-500 via-red-600 to-rose-700 hover:from-rose-600 hover:to-red-800 shadow-red-600/25 ring-2 ring-red-400/40'
-                                            : 'bg-linear-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-600/25 ring-2 ring-emerald-400/40'
+                                                ? 'bg-linear-to-r from-rose-500 via-red-600 to-rose-700 hover:from-rose-600 hover:to-red-800 shadow-red-600/25 ring-2 ring-red-400/40'
+                                                : 'bg-linear-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-600/25 ring-2 ring-emerald-400/40'
                                             }`}
                                     >
                                         {isSubmittingAttendance ? (

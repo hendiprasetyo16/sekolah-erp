@@ -11,7 +11,14 @@
  *    3 metrik utama (Jarak, Radius, Jam & Batas Waktu), serta Quote Harian.
  * ============================================================================
  */
-import { useState, useEffect, useCallback, useMemo, memo, type RefObject } from 'react';
+import {
+    useState,
+    useEffect,
+    useCallback,
+    useMemo,
+    memo,
+    type RefObject,
+} from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
     Menu,
@@ -31,6 +38,10 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { DEFAULT_RADIUS_METERS } from '../constants/teacherAttendance.constants';
+import {
+    MAX_GPS_ACCURACY_METERS_V23,
+    MIN_GPS_ACCURACY_METERS_V23,
+} from '@/modules/attendance/services/gps.utils';
 import type {
     AttendanceRecord,
     CheckOutTimingStatus,
@@ -65,13 +76,29 @@ const LiveMinuteBadge = memo(function LiveMinuteBadge({
 
     const [timeText, setTimeText] = useState(getFormattedMinute);
 
-    useEffect(() => {
+    const syncNow = useCallback(() => {
         setTimeText(getFormattedMinute());
-        const timer = window.setInterval(() => {
-            setTimeText(getFormattedMinute());
-        }, 1000);
-        return () => window.clearInterval(timer);
     }, [getFormattedMinute]);
+
+    useEffect(() => {
+        syncNow();
+        const timer = window.setInterval(syncNow, 1000);
+
+        const handleVisibilityOrFocus = () => {
+            if (document.visibilityState === 'visible') {
+                syncNow();
+            }
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+        window.addEventListener('focus', handleVisibilityOrFocus);
+
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+            window.removeEventListener('focus', handleVisibilityOrFocus);
+        };
+    }, [syncNow]);
 
     return (
         <div className="text-sm font-extrabold text-slate-900 font-mono">
@@ -79,6 +106,11 @@ const LiveMinuteBadge = memo(function LiveMinuteBadge({
         </div>
     );
 });
+
+export interface MapSecurityState {
+    isSuspectedMock?: boolean;
+    flags?: string[];
+}
 
 interface TeacherMapTabProps {
     teacher: TeacherProfile | null;
@@ -118,6 +150,7 @@ interface TeacherMapTabProps {
     formatShortTime: (iso?: string | null) => string;
     formatDistanceLabel: (meters: number | null) => string;
     formatStatusLabel: (status?: string | null) => string;
+    securityState?: MapSecurityState | null;
 }
 
 export const TeacherMapTab = memo(function TeacherMapTab({
@@ -153,11 +186,24 @@ export const TeacherMapTab = memo(function TeacherMapTab({
     formatShortTime,
     formatDistanceLabel,
     formatStatusLabel,
+    securityState,
 }: TeacherMapTabProps) {
     const { t } = useTranslation();
     const prefersReducedMotion = useReducedMotion();
 
-    // Kunci state unik untuk animasi transisi banner status di atas peta
+    const isAccuracyOutOfSafeRange = useMemo(() => {
+        if (!userCoords) return false;
+        return (
+            userCoords.accuracy > MAX_GPS_ACCURACY_METERS_V23 ||
+            userCoords.accuracy <= MIN_GPS_ACCURACY_METERS_V23
+        );
+    }, [userCoords]);
+
+    const securityFlagsLabel = useMemo(() => {
+        if (!securityState?.flags?.length) return '';
+        return securityState.flags.join(', ');
+    }, [securityState?.flags]);
+
     const bannerStateKey = useMemo(() => {
         if (!teacher) return 'unlinked';
         if (attendancePhase === 'COMPLETED') return 'completed';
@@ -202,8 +248,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
             className="space-y-3"
         >
             {/* ==================================================================
-                BAGIAN 1: HEADER PETA & TOMBOL REFRESH LOKASI GPS
-            ================================================================== */}
+          BAGIAN 1: HEADER PETA & TOMBOL REFRESH LOKASI GPS
+      ================================================================== */}
             <div className="rounded-2xl bg-linear-to-r from-[#1D3554] to-[#525B44] p-4 text-white flex items-center justify-between shadow-lg">
                 <div className="flex items-center gap-3">
                     <button
@@ -230,8 +276,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             <span
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase transition-colors ${attendancePhase === 'CHECK_OUT'
-                                    ? 'bg-red-500/85 text-white'
-                                    : 'bg-emerald-500/85 text-white'
+                                        ? 'bg-red-500/85 text-white'
+                                        : 'bg-emerald-500/85 text-white'
                                     }`}
                             >
                                 {attendancePhase === 'CHECK_OUT'
@@ -243,7 +289,7 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                                             : t('teacherAttendance.cardCheckInSub')}
                             </span>
                             <span className="text-[11px] text-white/90 font-medium">
-                                • {formattedDateWithPasaran}
+                                - {formattedDateWithPasaran}
                             </span>
                         </div>
                     </div>
@@ -251,8 +297,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                 <button
                     type="button"
                     onClick={onRefreshGps}
-                    disabled={isLocating}
-                    className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 transition shrink-0 cursor-pointer disabled:cursor-wait"
+                    disabled={isLocating || isSubmittingAttendance}
+                    className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 transition shrink-0 cursor-pointer disabled:cursor-wait disabled:opacity-60"
                     title={t('teacherAttendance.titleRefreshGps')}
                     aria-label={t('teacherAttendance.titleRefreshGps')}
                 >
@@ -261,8 +307,30 @@ export const TeacherMapTab = memo(function TeacherMapTab({
             </div>
 
             {/* ==================================================================
-                BAGIAN 2: BANNER STATUS & TOMBOL EKSEKUSI PRESENSI TERPADU
-            ================================================================== */}
+          PERINGATAN KEAMANAN PERANGKAT / INDIKASI LOKASI
+      ================================================================== */}
+            <AnimatePresence>
+                {securityState?.isSuspectedMock && (
+                    <motion.div
+                        role="alert"
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.16 }}
+                        className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-200 text-[11px] flex items-center gap-2"
+                    >
+                        <AlertTriangle size={15} className="shrink-0 text-amber-500" />
+                        <span>
+                            Terdeteksi indikasi manipulasi lokasi/perangkat
+                            {securityFlagsLabel ? ` (${securityFlagsLabel})` : ''}.
+                        </span>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* ==================================================================
+          BAGIAN 2: BANNER STATUS & TOMBOL EKSEKUSI PRESENSI TERPADU
+      ================================================================== */}
             <div aria-live="polite" className="min-h-14">
                 <AnimatePresence mode="wait" initial={false}>
                     {bannerStateKey === 'unlinked' && (
@@ -350,7 +418,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                             {...bannerMotionProps}
                             type="button"
                             onClick={onRefreshGps}
-                            className="w-full py-3 px-4 rounded-2xl bg-[#F06464] hover:bg-[#e25555] active:scale-[0.99] text-white font-bold text-xs shadow-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer"
+                            disabled={isLocating || isSubmittingAttendance}
+                            className="w-full py-3 px-4 rounded-2xl bg-[#F06464] hover:bg-[#e25555] active:scale-[0.99] text-white font-bold text-xs shadow-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-60"
                         >
                             <div className="flex items-center gap-1.5">
                                 <XCircle size={16} className="shrink-0" />
@@ -376,8 +445,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                                 onClick={onFingerprintAction}
                                 disabled={isSubmittingAttendance}
                                 className={`w-full py-3 px-4 rounded-2xl font-bold text-white shadow-lg flex flex-col items-center justify-center transition-opacity active:scale-[0.99] cursor-pointer disabled:opacity-60 ${isCheckOutPhase
-                                    ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
-                                    : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
+                                        ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
+                                        : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
                                     }`}
                             >
                                 <span className="text-sm flex items-center gap-1.5">
@@ -413,21 +482,33 @@ export const TeacherMapTab = memo(function TeacherMapTab({
             </div>
 
             {/* ==================================================================
-                BAGIAN 3: KANVAS PETA LEAFLET, METRIK JARAK & QUOTE HARIAN
-            ================================================================== */}
+          BAGIAN 3: KANVAS PETA LEAFLET, METRIK JARAK & QUOTE HARIAN
+      ================================================================== */}
             <div className="relative rounded-3xl overflow-hidden border border-slate-200 dark:border-white/15 shadow-xl bg-slate-900">
                 <div ref={mapContainerRef} className="w-full h-56 sm:h-72 z-10" />
 
-                {/* Lencana Status Sinyal GPS Mengambang pada Pojok Kanan Bawah Peta */}
+                {/* Lencana Status Sinyal GPS Mengambang pada Pojok Kanan Atas Peta */}
                 {userCoords && !gpsError && (
-                    <div className="pointer-events-none absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/75 text-white/95 backdrop-blur-md border border-white/15 text-[10px] font-semibold shadow-sm">
+                    <div
+                        className={`pointer-events-none absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full backdrop-blur-md border text-[10px] font-semibold shadow-sm ${isAccuracyOutOfSafeRange
+                                ? 'bg-amber-950/85 text-amber-200 border-amber-400/40'
+                                : 'bg-slate-950/75 text-white/95 border-white/15'
+                            }`}
+                    >
                         <Navigation
                             size={11}
                             className={
-                                isWithinRadius ? 'text-emerald-400' : 'text-rose-400'
+                                isAccuracyOutOfSafeRange
+                                    ? 'text-amber-300'
+                                    : isWithinRadius
+                                        ? 'text-emerald-400'
+                                        : 'text-rose-400'
                             }
                         />
                         <span>±{Math.round(userCoords.accuracy)}m</span>
+                        {isAccuracyOutOfSafeRange && (
+                            <AlertTriangle size={11} className="text-amber-300 shrink-0" />
+                        )}
                     </div>
                 )}
 
@@ -448,8 +529,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                             <button
                                 type="button"
                                 onClick={onRefreshGps}
-                                disabled={isLocating}
-                                className="px-2.5 py-1 rounded-lg bg-red-500/30 hover:bg-red-500/50 text-white text-[11px] font-semibold shrink-0 transition cursor-pointer"
+                                disabled={isLocating || isSubmittingAttendance}
+                                className="px-2.5 py-1 rounded-lg bg-red-500/30 hover:bg-red-500/50 text-white text-[11px] font-semibold shrink-0 transition cursor-pointer disabled:opacity-60"
                             >
                                 {t('teacherAttendance.btnRetake')}
                             </button>

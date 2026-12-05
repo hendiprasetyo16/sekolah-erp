@@ -109,7 +109,6 @@ const AutoScrollingText = memo(function AutoScrollingText({
             className={`relative overflow-hidden whitespace-nowrap ${className}`}
             title={text}
         >
-            {/* Elemen bayangan untuk mengukur lebar asli teks */}
             <span
                 ref={measureRef}
                 aria-hidden="true"
@@ -223,7 +222,6 @@ const DigitalClockCard = memo(function DigitalClockCard({
                 }
             />
 
-            {/* Baris Jam */}
             <div
                 className={`flex items-center justify-center ${isMobile ? 'gap-1.5' : 'gap-2'
                     } w-full`}
@@ -244,7 +242,6 @@ const DigitalClockCard = memo(function DigitalClockCard({
 
             <div className="w-full h-px bg-amber-300/60 my-1" />
 
-            {/* Baris Menit */}
             <div
                 className={`flex items-center justify-center ${isMobile ? 'gap-1.5' : 'gap-2'
                     } w-full`}
@@ -265,7 +262,6 @@ const DigitalClockCard = memo(function DigitalClockCard({
 
             <div className="w-full h-px bg-amber-300/60 my-1" />
 
-            {/* Baris Detik */}
             <div
                 className={`flex items-center justify-center ${isMobile ? 'gap-1.5' : 'gap-2'
                     } w-full`}
@@ -389,13 +385,11 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
     const [isProfileHintOpen, setIsProfileHintOpen] = useState<boolean>(false);
     const profileHintRef = useRef<HTMLDivElement | null>(null);
 
-    // Reset error foto & popover akun saat profil guru berubah
     useEffect(() => {
         setPhotoLoadError(false);
         setIsProfileHintOpen(false);
     }, [teacher?.id, resolvedTeacherPhotoUrl]);
 
-    // Tutup otomatis balon info status akun jika klik di luar, tekan ESC, atau melewati batas waktu
     useEffect(() => {
         if (!isProfileHintOpen) return;
 
@@ -432,7 +426,6 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
         };
     }, [isProfileHintOpen]);
 
-    // Nama tampilan & inisial fallback avatar
     const { displayName, avatarAlt, avatarInitial } = useMemo(() => {
         const resolvedName =
             teacher?.fullName?.trim() || fallbackUserName?.trim() || '';
@@ -446,7 +439,6 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
         };
     }, [teacher?.fullName, fallbackUserName, t]);
 
-    // Gabungan jabatan utama & tugas tambahan guru tanpa duplikasi
     const { basePositionLabel, additionalDutyText } = useMemo(() => {
         const baseLabel =
             teacher?.position?.trim() ||
@@ -485,8 +477,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
         setPhotoLoadError(true);
     }, []);
 
-    // Aksi klik tombol lencana hari libur di pojok kanan atas
     const handleHolidayButtonClick = useCallback(() => {
+        if (isHolidayLoading) return;
         if (isAdminOrSuperAdmin) {
             onOpenHolidayModal();
         } else if (isHolidayLocked) {
@@ -505,6 +497,7 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
             );
         }
     }, [
+        isHolidayLoading,
         isAdminOrSuperAdmin,
         onOpenHolidayModal,
         isHolidayLocked,
@@ -523,7 +516,6 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
         onNavigateView('peta');
     }, [canCheckOut, onNavigateView]);
 
-    // Label status & indikator warna pada kartu DATANG
     const checkInDisplay = useMemo(() => {
         const isHolidayBlocked =
             isHolidayLocked && !hasCheckedIn && !isOnLeaveToday;
@@ -595,7 +587,6 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
         t,
     ]);
 
-    // Label status & indikator warna pada kartu PULANG
     const checkOutDisplay = useMemo(() => {
         const isHolidayBlocked =
             isHolidayLocked && !hasCheckedOut && !isOnLeaveToday;
@@ -675,13 +666,12 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
             className="space-y-4"
         >
             {/* ==================================================================
-                BAGIAN 1: BANNER UTAMA (HEADER + KARTU PROFIL + JAM DIGITAL)
-            ================================================================== */}
+          BAGIAN 1: BANNER UTAMA (HEADER + KARTU PROFIL + JAM DIGITAL)
+      ================================================================== */}
             <div className="relative rounded-[28px] overflow-hidden shadow-xl bg-linear-to-br from-[#1C3D6E] via-[#26508E] to-[#3468AE] p-5 text-white">
                 <div className="pointer-events-none absolute -right-10 -top-10 w-44 h-44 rounded-full bg-white/5" />
                 <div className="pointer-events-none absolute right-12 top-24 w-28 h-28 rounded-full bg-amber-300/10" />
 
-                {/* Baris Atas: Tombol Sidebar, Judul Tanggal, Tombol Refresh & Libur */}
                 <div className="relative flex items-start sm:items-center justify-between gap-2.5 mb-4">
                     <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                         <button
@@ -710,7 +700,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                         <button
                             type="button"
                             onClick={onRefreshData}
-                            className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 transition shrink-0 sm:order-2"
+                            disabled={isLoadingData}
+                            className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 transition shrink-0 sm:order-2 disabled:opacity-60 disabled:cursor-wait"
                             title={t('teacherAttendance.titleRefreshData')}
                             aria-label={t('teacherAttendance.titleRefreshData')}
                         >
@@ -725,8 +716,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                 type="button"
                                 onClick={handleHolidayButtonClick}
                                 className={`inline-flex items-center justify-center gap-1.5 p-2.5 sm:px-2.5 sm:py-2 rounded-xl border text-[11px] font-semibold backdrop-blur-xs transition active:scale-95 shrink-0 sm:order-1 ${isHolidayLocked
-                                    ? 'bg-rose-500/25 hover:bg-rose-500/35 border-rose-300/40 text-rose-100'
-                                    : 'bg-emerald-500/30 hover:bg-emerald-500/40 border-emerald-300/50 text-emerald-100'
+                                        ? 'bg-rose-500/25 hover:bg-rose-500/35 border-rose-300/40 text-rose-100'
+                                        : 'bg-emerald-500/30 hover:bg-emerald-500/40 border-emerald-300/50 text-emerald-100'
                                     }`}
                                 title={
                                     isHolidayLocked
@@ -763,11 +754,9 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                     </div>
                 </div>
 
-                {/* Kartu Profil Guru & Jam Digital */}
                 <div className="relative rounded-3xl bg-linear-to-br from-[#F9FAFB] via-[#F7F5F0] to-[#EFECE3] text-slate-800 p-4 shadow-lg border border-white/80">
                     <div className="grid grid-cols-12 gap-3 items-stretch">
                         <div className="col-span-12 sm:col-span-8 flex flex-col justify-between gap-3">
-                            {/* Foto Avatar + Identitas Guru */}
                             <div className="flex items-start gap-3">
                                 <div ref={profileHintRef} className="relative shrink-0 mt-0.5">
                                     <button
@@ -794,15 +783,14 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                         </div>
                                         <span
                                             className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center shadow border border-white transition-transform group-hover:scale-110 ${isTeacherAccountLinked
-                                                ? 'bg-emerald-500 text-white'
-                                                : 'bg-amber-400 text-slate-900'
+                                                    ? 'bg-emerald-500 text-white'
+                                                    : 'bg-amber-400 text-slate-900'
                                                 }`}
                                         >
                                             <ShieldCheck size={12} />
                                         </span>
                                     </button>
 
-                                    {/* Popover Status Keterkaitan Akun */}
                                     <AnimatePresence>
                                         {isProfileHintOpen && (
                                             <motion.div
@@ -816,8 +804,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                                 <div className="flex items-start gap-2">
                                                     <span
                                                         className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${isTeacherAccountLinked
-                                                            ? 'bg-emerald-500/20 text-emerald-300'
-                                                            : 'bg-amber-400/20 text-amber-300'
+                                                                ? 'bg-emerald-500/20 text-emerald-300'
+                                                                : 'bg-amber-400/20 text-amber-300'
                                                             }`}
                                                     >
                                                         <ShieldCheck size={12} />
@@ -825,8 +813,8 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                                     <div className="min-w-0 flex-1">
                                                         <p
                                                             className={`text-[11px] font-bold leading-tight ${isTeacherAccountLinked
-                                                                ? 'text-emerald-300'
-                                                                : 'text-amber-300'
+                                                                    ? 'text-emerald-300'
+                                                                    : 'text-amber-300'
                                                                 }`}
                                                         >
                                                             {accountStatusHint.title}
@@ -878,7 +866,6 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                                 </div>
                             </div>
 
-                            {/* Kotak Persentase Kehadiran Bulanan + Jam Mobile */}
                             <div className="grid grid-cols-12 sm:grid-cols-1 gap-2.5 items-stretch">
                                 <div className="col-span-7 sm:col-span-1 rounded-2xl bg-white/85 backdrop-blur-xs border border-slate-200/80 p-3 shadow-xs flex flex-col justify-between">
                                     <div className="flex items-center justify-between gap-2">
@@ -947,17 +934,16 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
             </div>
 
             {/* ==================================================================
-                BAGIAN 2: DUA KARTU AKSI CEPAT (DATANG / CHECK-IN & PULANG / CHECK-OUT)
-            ================================================================== */}
+          BAGIAN 2: DUA KARTU AKSI CEPAT (DATANG / CHECK-IN & PULANG / CHECK-OUT)
+      ================================================================== */}
             <div className="grid grid-cols-2 gap-3.5">
-                {/* Kartu Presensi Datang */}
                 <button
                     type="button"
                     disabled={isCheckInLocked}
                     onClick={handleCheckInCardClick}
                     className={`text-left rounded-[26px] p-4 shadow-lg transition bg-linear-to-br from-[#475E78] via-[#3A4F68] to-[#2B3D52] text-white border border-white/15 flex flex-col justify-between min-h-43.75 ${isCheckInLocked
-                        ? 'opacity-65 cursor-not-allowed saturate-75'
-                        : 'hover:scale-[1.01] active:scale-[0.99] ring-2 ring-emerald-400/70'
+                            ? 'opacity-65 cursor-not-allowed saturate-75'
+                            : 'hover:scale-[1.01] active:scale-[0.99] ring-2 ring-emerald-400/70'
                         }`}
                 >
                     <div className="flex items-center justify-between gap-1">
@@ -1017,14 +1003,13 @@ export const TeacherBerandaTab = memo(function TeacherBerandaTab({
                     </div>
                 </button>
 
-                {/* Kartu Presensi Pulang */}
                 <button
                     type="button"
                     disabled={!canCheckOut}
                     onClick={handleCheckOutCardClick}
                     className={`text-left rounded-[26px] p-4 shadow-lg transition bg-linear-to-br from-[#D6B16B] via-[#C59D52] to-[#AD8438] text-white border border-white/20 flex flex-col justify-between min-h-43.75 ${!canCheckOut
-                        ? 'opacity-65 cursor-not-allowed saturate-75'
-                        : 'hover:scale-[1.01] active:scale-[0.99] ring-2 ring-red-400/70'
+                            ? 'opacity-65 cursor-not-allowed saturate-75'
+                            : 'hover:scale-[1.01] active:scale-[0.99] ring-2 ring-red-400/70'
                         }`}
                 >
                     <div className="flex items-center justify-between gap-1">

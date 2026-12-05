@@ -32,7 +32,11 @@ export function useTeacherHolidayLock({
   dbHolidaysMap,
   workDaysMode,
   lang = 'id',
-}: UseTeacherHolidayLockParams) {
+}: UseTeacherHolidayLockParams): TeacherHolidayLockState & {
+  refreshHolidayLock: () => Promise<void>;
+  enableTeacherSpecialEvent: (title: string, userId?: string | null) => Promise<void>;
+  disableTeacherSpecialEvent: () => Promise<void>;
+} {
   const base = useHolidayLock({
     target: 'GURU',
     schoolId,

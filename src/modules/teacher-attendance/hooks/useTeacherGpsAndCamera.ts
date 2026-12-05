@@ -13,6 +13,7 @@ import { getSchoolDateString } from '@/modules/attendance/services/gps.utils';
 import {
   collectAttendanceTelemetry,
   compressSelfieToJpeg,
+  resolveDeviceIdentityFromTelemetry,
   stopMediaStreamTracks,
 } from '@/modules/attendance/utils/apkMediaUtils';
 import {
@@ -39,6 +40,19 @@ import {
   getTimeStampTagInTimezone,
   sanitizeStorageSegment,
 } from '../utils/teacherAttendance.helpers';
+
+export type MockDetectionPolicy = 'STRICT' | 'WARN_ONLY';
+
+function resolveMockDetectionPolicy(): MockDetectionPolicy {
+  const rawMode = String(
+    import.meta.env?.VITE_GPS_MOCK_POLICY ??
+      import.meta.env?.VITE_ANTI_CHEAT_MOCK_MODE ??
+      'WARN_ONLY'
+  )
+    .trim()
+    .toUpperCase();
+  return rawMode === 'STRICT' ? 'STRICT' : 'WARN_ONLY';
+}
 
 interface UseTeacherGpsAndCameraParams {
   activeView: SubView;
@@ -100,6 +114,10 @@ export function useTeacherGpsAndCamera({
   loadTeacherAndAttendance,
 }: UseTeacherGpsAndCameraParams) {
   const { t } = useTranslation();
+  const mockPolicy = useMemo<MockDetectionPolicy>(
+    () => resolveMockDetectionPolicy(),
+    []
+  );
 
   // State Pelacakan Keamanan & Telemetri Perangkat
   const [securityState, setSecurityState] = useState<SecurityAuditState>({
@@ -188,7 +206,8 @@ export function useTeacherGpsAndCamera({
     try {
       const envAudit = inspectDeviceEnvironment(
         isSuperAdmin,
-        Boolean(teacher?.allowDesktopAttendance)
+        Boolean(teacher?.allowDesktopAttendance),
+        Boolean(schoolGeo?.allowDesktopAttendanceGlobal)
       );
 
       if (!envAudit.allowed) {
@@ -217,33 +236,54 @@ export function useTeacherGpsAndCamera({
         canonicalDevice?.deviceFingerprint
       );
 
+      const suspectedMock =
+        envAudit.isSuspectedMock ||
+        verifiedGps.isSuspectedMock ||
+        apkTelemetry.isSuspectedMock;
+
+      const mergedFlags = Array.from(
+        new Set([
+          ...envAudit.flags,
+          ...verifiedGps.flags,
+          ...apkTelemetry.securityFlags,
+        ])
+      );
+
+      const mergedTelemetry: Record<string, unknown> = {
+        ...envAudit.telemetry,
+        ...apkTelemetry.deviceTelemetry,
+        ...(canonicalDevice?.deviceFingerprint
+          ? { deviceFingerprint: canonicalDevice.deviceFingerprint }
+          : {}),
+        ...(canonicalDevice?.deviceName
+          ? { deviceName: canonicalDevice.deviceName }
+          : {}),
+        gpsAccuracyMeters: Math.round(verifiedGps.accuracy),
+        javaneseDate: todayJavaneseFullDate,
+        mockPolicy,
+      };
+
+      setSecurityState({
+        isSuspectedMock: suspectedMock,
+        flags: mergedFlags,
+        telemetry: mergedTelemetry,
+      });
+
+      // Kebijakan STRICT: blokir posisi GPS bila terdeteksi indikasi mock (kecuali super admin)
+      if (suspectedMock && mockPolicy === 'STRICT' && !isSuperAdmin) {
+        const flagSuffix = mergedFlags.length ? ` (${mergedFlags.join(', ')})` : '';
+        setUserCoords(null);
+        setGpsError(
+          `Lokasi GPS terindikasi palsu/manipulasi${flagSuffix}. Presensi diblokir oleh kebijakan STRICT.`
+        );
+        return;
+      }
+
+      // Kebijakan WARN_ONLY: tetap izinkan koordinat & catat flag kecurigaan
       setUserCoords({
         lat: verifiedGps.latitude,
         lng: verifiedGps.longitude,
         accuracy: verifiedGps.accuracy,
-      });
-
-      setSecurityState({
-        isSuspectedMock:
-          envAudit.isSuspectedMock ||
-          verifiedGps.isSuspectedMock ||
-          apkTelemetry.isSuspectedMock,
-        flags: Array.from(
-          new Set([
-            ...envAudit.flags,
-            ...verifiedGps.flags,
-            ...apkTelemetry.securityFlags,
-          ])
-        ),
-        telemetry: {
-          ...envAudit.telemetry,
-          ...apkTelemetry.deviceTelemetry,
-          ...(canonicalDevice?.deviceName
-            ? { deviceName: canonicalDevice.deviceName }
-            : {}),
-          gpsAccuracyMeters: Math.round(verifiedGps.accuracy),
-          javaneseDate: todayJavaneseFullDate,
-        },
       });
     } catch (err: unknown) {
       if (reqId === gpsRequestIdRef.current) {
@@ -260,7 +300,9 @@ export function useTeacherGpsAndCamera({
   }, [
     isSuperAdmin,
     teacher?.allowDesktopAttendance,
+    schoolGeo?.allowDesktopAttendanceGlobal,
     todayJavaneseFullDate,
+    mockPolicy,
     t,
   ]);
 
@@ -415,7 +457,7 @@ export function useTeacherGpsAndCamera({
     closeCheckoutConfirmModal,
   ]);
 
-  // Simpan Check-In / Check-Out via Server RPC Anti-Curang (+ Telemetri Lengkap)
+  // Simpan Check-In / Check-Out via Server RPC Anti-Curang (+ Telemetri Lengkap v23.2.0)
   const submitGpsAttendance = useCallback(
     async (mode: 'CHECK_IN' | 'CHECK_OUT', selfieBlob: Blob | null) => {
       if (isHolidayLocked) {
@@ -442,6 +484,57 @@ export function useTeacherGpsAndCamera({
       let newlyUploadedPath: string | null = null;
 
       try {
+        // Kumpulkan telemetri perangkat terbaru (sinkron dengan SecurityAuditPanel & v23.2.0)
+        const canonicalDevice = await collectClientDeviceTelemetry().catch(
+          () => null
+        );
+        const freshTelemetry = collectAttendanceTelemetry(
+          userCoords.accuracy,
+          canonicalDevice?.deviceFingerprint
+        );
+        const lateMinutesAtSubmit =
+          mode === 'CHECK_IN'
+            ? calculateLateMinutes(
+                new Date(),
+                effectiveWorkStartTime,
+                effectiveToleranceMinutes,
+                schoolTimezone
+              )
+            : 0;
+
+        const combinedTelemetry: Record<string, unknown> = {
+          ...securityState.telemetry,
+          ...freshTelemetry.deviceTelemetry,
+          ...(canonicalDevice?.deviceFingerprint
+            ? { deviceFingerprint: canonicalDevice.deviceFingerprint }
+            : {}),
+          ...(canonicalDevice?.deviceName
+            ? { deviceName: canonicalDevice.deviceName }
+            : {}),
+          gpsAccuracyMeters: Math.round(userCoords.accuracy),
+          distanceMeters: Math.round(distanceMeters),
+          javaneseDate: todayJavaneseFullDate,
+          mockPolicy,
+          ...(mode === 'CHECK_IN' ? { lateMinutes: lateMinutesAtSubmit } : {}),
+        };
+
+        const combinedFlags = Array.from(
+          new Set([...securityState.flags, ...freshTelemetry.securityFlags])
+        );
+
+        const isMockDetected =
+          securityState.isSuspectedMock || freshTelemetry.isSuspectedMock;
+
+        // Kebijakan STRICT: blokir pengiriman presensi jika terdeteksi mock
+        if (isMockDetected && mockPolicy === 'STRICT' && !isSuperAdmin) {
+          const flagSuffix = combinedFlags.length
+            ? ` (${combinedFlags.join(', ')})`
+            : '';
+          throw new Error(
+            `Pengiriman presensi diblokir (kebijakan STRICT): terdeteksi indikasi lokasi palsu/mock${flagSuffix}.`
+          );
+        }
+
         let finalUploadedPath: string | null = uploadedSelfiePath;
         const nowObj = new Date();
         const currentDayStr = getSchoolDateString(nowObj, schoolTimezone);
@@ -473,41 +566,12 @@ export function useTeacherGpsAndCamera({
           setUploadedSelfiePath(fileName);
         }
 
-        // 2. Kumpulkan telemetri perangkat terbaru (sinkron dengan SecurityAuditPanel)
-        const canonicalDevice = await collectClientDeviceTelemetry().catch(
-          () => null
-        );
-        const freshTelemetry = collectAttendanceTelemetry(
-          userCoords.accuracy,
-          canonicalDevice?.deviceFingerprint
-        );
-        const lateMinutesAtSubmit =
-          mode === 'CHECK_IN'
-            ? calculateLateMinutes(
-                nowObj,
-                effectiveWorkStartTime,
-                effectiveToleranceMinutes,
-                schoolTimezone
-              )
-            : 0;
-
-        const combinedTelemetry: Record<string, unknown> = {
-          ...securityState.telemetry,
-          ...freshTelemetry.deviceTelemetry,
-          ...(canonicalDevice?.deviceName
-            ? { deviceName: canonicalDevice.deviceName }
-            : {}),
-          gpsAccuracyMeters: Math.round(userCoords.accuracy),
-          distanceMeters: Math.round(distanceMeters),
-          javaneseDate: todayJavaneseFullDate,
-          ...(mode === 'CHECK_IN' ? { lateMinutes: lateMinutesAtSubmit } : {}),
-        };
-
-        const combinedFlags = Array.from(
-          new Set([...securityState.flags, ...freshTelemetry.securityFlags])
+        const rpcDeviceIdentity = resolveDeviceIdentityFromTelemetry(
+          combinedTelemetry,
+          canonicalDevice
         );
 
-        // 3. Panggil RPC Server
+        // 2. Panggil RPC Server v23.2.0 (pada WARN_ONLY, flag & status mock tetap dicatat)
         const { data: rpcRaw, error: rpcError } = await supabase.rpc(
           'submit_teacher_gps_attendance',
           {
@@ -520,10 +584,11 @@ export function useTeacherGpsAndCamera({
               mode === 'CHECK_OUT' && earlyCheckoutReason.trim()
                 ? earlyCheckoutReason.trim()
                 : null,
-            p_is_suspected_mock:
-              securityState.isSuspectedMock || freshTelemetry.isSuspectedMock,
+            p_is_suspected_mock: isMockDetected,
             p_security_flags: combinedFlags,
             p_device_telemetry: combinedTelemetry,
+            p_device_fingerprint: rpcDeviceIdentity.deviceFingerprint,
+            p_device_name: rpcDeviceIdentity.deviceName,
             p_sim_teacher_id: isSuperAdmin ? teacher.id : null,
             p_sim_school_id: isSuperAdmin ? activeSchoolId : null,
           }
@@ -600,6 +665,7 @@ export function useTeacherGpsAndCamera({
       securityState.flags,
       securityState.isSuspectedMock,
       todayJavaneseFullDate,
+      mockPolicy,
       earlyCheckoutReason,
       isSuperAdmin,
       formatDurationMinutes,
@@ -611,10 +677,20 @@ export function useTeacherGpsAndCamera({
 
   const openCameraModal = useCallback(
     async (mode: 'CHECK_IN' | 'CHECK_OUT') => {
+      if (isSubmittingAttendance) return;
+
       if (isHolidayLocked) {
         showToast(
           'error',
           t('teacherAttendance.toastHolidayError', { reason: holidayReason })
+        );
+        return;
+      }
+
+      if (securityState.isSuspectedMock && mockPolicy === 'STRICT' && !isSuperAdmin) {
+        showToast(
+          'error',
+          'Akses kamera/presensi diblokir (kebijakan STRICT): terdeteksi indikasi lokasi palsu/mock.'
         );
         return;
       }
@@ -674,19 +750,24 @@ export function useTeacherGpsAndCamera({
       }
     },
     [
+      isSubmittingAttendance,
       isHolidayLocked,
       showToast,
       t,
       holidayReason,
+      securityState.isSuspectedMock,
+      mockPolicy,
+      isSuperAdmin,
       effectiveSelfieCheckIn,
       effectiveSelfieCheckOut,
       submitGpsAttendance,
       clearCapturedSelfie,
-      isSuperAdmin,
     ]
   );
 
   const handleConfirmProceedCheckout = useCallback(() => {
+    if (isSubmittingAttendance) return;
+
     if (
       checkoutConfirmModal.isEarly &&
       earlyCheckoutReason.trim().length < MIN_EARLY_CHECKOUT_REASON_LENGTH
@@ -703,6 +784,7 @@ export function useTeacherGpsAndCamera({
     setCheckoutConfirmModal((prev) => ({ ...prev, open: false }));
     void openCameraModal('CHECK_OUT');
   }, [
+    isSubmittingAttendance,
     checkoutConfirmModal.isEarly,
     earlyCheckoutReason,
     t,
@@ -751,6 +833,8 @@ export function useTeacherGpsAndCamera({
   }, [clearCapturedSelfie, t]);
 
   const handleFingerprintAction = useCallback(() => {
+    if (isSubmittingAttendance) return;
+
     triggerFingerprintGlow();
 
     if (activeView !== 'peta') {
@@ -789,6 +873,14 @@ export function useTeacherGpsAndCamera({
       showToast(
         'error',
         t('teacherAttendance.toastHolidayError', { reason: holidayReason })
+      );
+      return;
+    }
+
+    if (securityState.isSuspectedMock && mockPolicy === 'STRICT' && !isSuperAdmin) {
+      showToast(
+        'error',
+        'Presensi diblokir (kebijakan STRICT): terdeteksi indikasi lokasi palsu/mock.'
       );
       return;
     }
@@ -842,6 +934,7 @@ export function useTeacherGpsAndCamera({
 
     void openCameraModal(attendancePhase);
   }, [
+    isSubmittingAttendance,
     triggerFingerprintGlow,
     activeView,
     setActiveView,
@@ -857,6 +950,9 @@ export function useTeacherGpsAndCamera({
     formatStatusLabel,
     isHolidayLocked,
     holidayReason,
+    securityState.isSuspectedMock,
+    mockPolicy,
+    isSuperAdmin,
     isLocating,
     userCoords,
     distanceMeters,
@@ -918,6 +1014,7 @@ export function useTeacherGpsAndCamera({
 
   return {
     securityState,
+    mockPolicy,
     userCoords,
     gpsError,
     isLocating,
