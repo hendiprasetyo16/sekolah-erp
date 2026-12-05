@@ -52,7 +52,6 @@ Aplikasi ini terhubung langsung ke **Supabase Cloud (PostgreSQL, Auth, Hardened 
 
 ## Arsitektur & Struktur Direktori
 
-```mermaid
 graph TD
     subgraph Client ["Frontend Web PWA & Android (Capacitor 8)"]
         UI["Pages & UI Components (React 19 + Tailwind v4)"]
