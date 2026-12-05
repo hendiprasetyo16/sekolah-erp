@@ -1,51 +1,44 @@
-# 🗺️ Rencana Implementasi: Sistem Informasi Sekolah (Multi-Tenant)
+# Rencana Implementasi: SekolahERP (Multi-Tenant School ERP)
 
-## 🎯 Tujuan & Standar Arsitektur
+## 1. Tujuan & Prinsip Arsitektur
 
-1. **Arsitektur Multi-Tenant (Berbasis `schoolId`)**: Memastikan seluruh data dari Master Akademik hingga Transaksi Operasional terisolasi aman per sekolah menggunakan Supabase RLS dan *composite foreign key*.
-2. **Penyempurnaan Bertahap (Iterative)**: Menyelesaikan modul satu per satu hingga stabil dan bebas *bug* sebelum melangkah ke modul berikutnya.
-3. **Fleksibilitas Multi-Jenjang & Multi-Role**: Mendukung penuh 11 jenjang satuan pendidikan (**TK, RA, SD, MI, SMP, MTs, SMA, MA, SMK, SLB, PKBM**) beserta pemetaan tingkat otomatis (`0–12`) dan rangkap tugas PTK (`additionalRoles` & `tugasTambahan`).
+1. **Isolasi Multi-Tenant Ketat (`schoolId`)**: Seluruh data akademik, kepegawaian, presensi, penilaian, dan keuangan dipisahkan per satuan pendidikan di lapisan database (PostgreSQL Row Level Security & *composite foreign keys*) maupun lapisan *client cache*.
+2. **Dukungan Lintas Jenjang & Multi-Role**: Mendukung 11 jenjang pendidikan (**TK, RA, SD, MI, SMP, MTs, SMA, MA, SMK, SLB, PKBM**) beserta pemetaan tingkat kelas (`0–12`) dan peran ganda PTK (`role` utama + `additionalRoles`).
+3. **Keamanan & Kepatuhan Data Pribadi**: Data pribadi anak/siswa dan PTK dilindungi dengan prinsip *least privilege*, validasi server-side melalui *Security Definer RPC* dan Edge Functions, serta pencatatan log audit keamanan sesuai prinsip perlindungan data pribadi (UU PDP).
 
-> [!WARNING]
-> **Standar Wajib Pengembangan Frontend:**
-> * Setiap query Supabase pada tabel operasional wajib menyertakan filter `schoolId` aktif.
-> * Seluruh *Query Keys* pada TanStack Query wajib menyertakan `schoolId` (contoh: `['schedules', schoolId]`) agar *cache* tidak bocor saat perpindahan akun/sekolah.
-> * Gunakan konstanta terpusat dari `src/constants/school.constants.ts` untuk validasi dan tampilan jenjang/tingkat.
+### Standar Wajib Pengembangan
+* **Filter `schoolId` Eksplisit**: Setiap kueri tabel operasional wajib menyertakan filter `schoolId` aktif selain proteksi RLS di database.
+* **Isolasi Cache TanStack Query**: Seluruh *query key* wajib menyertakan `schoolId` (contoh: `['teacher-leave', schoolId, activeYearId]`) untuk mencegah kebocoran tampilan data saat pengguna berpindah sekolah.
+* **Migrasi SQL Idempoten**: Setiap perubahan skema database ditulis secara idempoten (`IF NOT EXISTS`, `CREATE OR REPLACE`) dan diakhiri `NOTIFY pgrst, 'reload schema'` tanpa menghapus data produksi.
+* **Single Source of Truth**: Gunakan konstanta terpusat di `src/constants/school.constants.ts` dan `src/constants/permissions.ts` untuk validasi jenjang dan otorisasi menu.
 
 ---
 
-## 🛠️ Roadmap & Status Eksekusi
+## 2. Roadmap & Tahapan Eksekusi
 
-### Fase 1: Fondasi Database, Master Akademik, Manajemen User, Siswa & Guru — ✅ Selesai
-- **Database Schema v14+ / v17**: 26 tabel lengkap dengan RLS, *triggers*, dan RPC di `supabase_schema.sql`.
-- **Autentikasi & Multi-Tenant (`auth`)**: Login fleksibel (Email/NUPTK/NIP/NIK/NISN/NIS) dan konsol pemilihan/pendaftaran satuan pendidikan.
-- **Dashboard & Profil (`dashboard`, `profile`)**: Ringkasan data sekolah dan pengaturan akun pengguna.
-- **Data Master Akademik (`academic`)**: CRUD Profil Sekolah (beserta titik GPS & radius absensi), Tahun Ajaran, Semester, Kelas/Rombel (filter tingkat dinamis per jenjang), dan Mata Pelajaran.
-- **Manajemen Akun & Multi-Role (`admin`)**: Pengelolaan pengguna, penetapan `role` utama dan `additionalRoles`, serta sinkronisasi hak akses menu.
-- **Modul Siswa & Guru (`students`, `teachers`)**: CRUD lengkap, relasi orang tua, kesejahteraan/PIP/Desil, impor massal Dapodik, dan manajemen data PTK.
+### Fase 1: Fondasi Database, Multi-Tenant Auth & Master Data — Selesai
+* **Skema Database Produksi (v22.9 / v23)**: 38 tabel relasional dengan 100% RLS aktif, indeks performa, *triggers* otomatis, fungsi RPC *Security Definer*, dan 5 *Storage buckets*.
+* **Autentikasi & Multi-Tenant (`auth`)**: Login fleksibel (Email/NUPTK/NIP/NIK/NISN/NIS), pemilihan sekolah (`TenantSelector`), dan paksaan ganti kata sandi awal (`ForceChangePasswordPage`).
+* **Master Akademik & Mata Pelajaran (`academic`, `subjects`)**: Profil sekolah (koordinat GPS & radius), *branding* sekolah, tahun ajaran, semester, kelas/rombel, dan mata pelajaran.
+* **Master Siswa & PTK (`students`, `teachers`)**: CRUD lengkap standar Dapodik, kesejahteraan/PIP/Desil, impor/ekspor Excel, cetak kartu pelajar QR/Barcode, dan pembagian tugas mengajar PTK.
 
-### Fase 2: Modul Jadwal Pelajaran & Absensi — 🔜 Dikerjakan Berikutnya
-- **Modul Jadwal Pelajaran (`/schedules/*`)**:
-  - Penyusunan jadwal pelajaran per kelas, hari, jam pelajaran (`startTime`–`endTime`), mata pelajaran, guru pengampu, dan ruangan.
-  - Validasi otomatis untuk mencegah bentrok jadwal guru maupun bentrok ruangan di jam yang sama.
-  - Tampilan jadwal khusus untuk Guru (jadwal mengajar saya) dan Siswa/Orang Tua.
-- **Modul Absensi (`/attendance/*`)**:
-  - Input presensi harian/per-sesi siswa per kelas (`HADIR`, `SAKIT`, `IZIN`, `ALPA`) oleh Wali Kelas atau Guru Mata Pelajaran.
-  - Presensi mandiri Guru & Tendik berbasis koordinat GPS perangkat, validasi jarak menggunakan rumus Haversine terhadap titik koordinat & `attendanceRadiusMeters` sekolah, serta bukti foto selfie.
+### Fase 2: Operasional Harian (Jadwal, Presensi Siswa/Guru & Cuti Resmi) — Selesai
+* **Jadwal Pelajaran (`schedules`)**: Penyusunan jadwal per kelas, hari, jam, guru, dan ruangan dengan deteksi bentrok otomatis.
+* **Presensi Siswa & Kiosk (`attendance`)**: Presensi harian per kelas, Kiosk pemindai QR/Barcode (`html5-qrcode`), kalender libur nasional & kalender Jawa (`useHolidayLock`), pengaturan akses desktop guru, serta integrasi WhatsApp.
+* **Presensi Mandiri Guru & Tendik (`teacher-attendance`)**: Presensi GPS (rumus Haversine), modul *anti-cheat*, kamera selfie, peta interaktif Leaflet, log harian, dan laporan rekapitulasi.
+* **Manajemen Cuti & Izin Resmi Guru (`teacher-leave`)**: Pengajuan izin/cuti non-redundan (terpisah dari `SAKIT` harian agar tidak duplikat), manajemen kuota cuti, persetujuan pimpinan, penunjukan guru pengganti, dan sinkronisasi otomatis ke tabel `attendances`.
 
-### Fase 3: Modul Keuangan, Sarpras, Perpustakaan & Persuratan TU — ⏳ Terjadwal
-- **Modul Keuangan (`/finance/*`)**:
-  - Pengaturan template biaya (`fee_templates`) dinamis per jenjang/tingkat kelas.
-  - *Generate* tagihan siswa (`student_bills`) per periode.
-  - Antarmuka kasir untuk pencatatan pembayaran cicilan maupun pelunasan (`payment_transactions`).
-- **Modul Inventaris & Sarpras (`/inventory/*`)**:
-  - Manajemen daftar aset dan pencatatan transaksi barang masuk/keluar (`inventory_transactions`).
-- **Modul Perpustakaan (`/library/*`)**:
-  - Katalog buku (`library_books`) dan sirkulasi peminjaman/pengembalian buku siswa & guru (`library_loans`).
-- **Modul Persuratan TU & Beasiswa (`/correspondence/*`, `/scholarships/*`)**:
-  - Pengarsipan surat masuk/keluar dan pencatatan beasiswa non-PIP.
+### Fase 3: Penilaian Kurikulum Merdeka, Keuangan, Portal & Audit Keamanan — Selesai
+* **Nilai & Rapor (`grades`)**: Pengelolaan penilaian Kurikulum Merdeka dan cetak rapor PDF (`reportPdfGenerator.ts`), serta tampilan nilai di portal siswa/orang tua (`PortalGradesPage`).
+* **Portal Multi-Peran (`dashboard`, `profile`)**: Dashboard khusus Admin, Guru, Siswa, dan Orang Tua/Wali beserta pengelolaan profil pengguna.
+* **Keuangan & Laporan (`finance`, `reports`)**: Dashboard pengelolaan tagihan/pembayaran siswa serta pusat laporan rekapitulasi sekolah.
+* **Manajemen User & Audit Keamanan (`admin`)**: Pengelolaan akun massal dari master data (`generate-accounts-from-master`), sinkronisasi multi-role, dan `SecurityAuditPanel` untuk memantau riwayat login, IP, dan aktivitas kata sandi.
 
-### Fase 4: Laporan, Pengaturan Lanjutan & Optimasi Mobile APK — ⏳ Terjadwal
-- **Modul Laporan (`/reports/*`)**: Rekapitulasi presensi bulanan/semester, laporan arus kas/tunggakan SPP, statistik siswa & PTK, serta ekspor Excel/PDF.
-- **Pengaturan Sistem (`/settings/*`)**: Audit log aktivitas dan konfigurasi lanjutan sistem.
-- **Optimasi Android APK (Capacitor)**: Penyempurnaan akses kamera & GPS *native* pada Android untuk presensi guru dan pemantauan orang tua/siswa.
+### Fase 4: Stabilisasi Produksi, Audit Menyeluruh & Pembersihan Legacy — Berjalan
+* **Audit Keamanan & Sinkronisasi Antar-Modul**: Verifikasi ulang seluruh kebijakan RLS, integritas relasi PostgREST, edge case sinkronisasi `teacher-leave` ↔ `teacher-attendance`, dan pembersihan rute placeholder yang tidak relevan.
+* **Pembersihan Arsip Legacy**: Menghapus atau mengarsipkan folder `server/` (NestJS/Prisma awal) setelah memastikan tidak ada referensi tersisa di skrip build maupun CI/CD.
+* **Optimasi Performa Frontend**: Audit ukuran *bundle* Vite, *code-splitting* per modul rute, dan efisiensi kueri Supabase pada data siswa/presensi skala besar.
+
+### Fase 5: Distribusi Android APK & Ekspansi Modul Lanjutan — Terjadwal
+* **Rilis Android Produksi (Capacitor 8)**: Pengujian menyeluruh izin kamera, GPS akurasi tinggi, dan penyimpanan lokal pada perangkat Android fisik, diikuti konfigurasi *signing keystore* untuk rilis APK/AAB produksi.
+* **Ekspansi Modul Administrasi Tambahan (Opsional)**: Pembangunan antarmuka frontend untuk modul pendukung yang tabelnya sudah tersedia di skema database (Inventaris/Sarpras, Perpustakaan, dan Persuratan TU) sesuai prioritas sekolah pengguna.

@@ -1,182 +1,179 @@
-# SekolahERP - Sistem Manajemen Sekolah Indonesia 🎓
+# SekolahERP — Sistem Manajemen Sekolah Multi-Tenant
 
-Sistem ERP dan Manajemen Sekolah Indonesia *multi-tenant* untuk jenjang **TK, SD, SMP, SMA, dan SMK**. Aplikasi terhubung langsung secara *real-time* ke **Supabase (PostgreSQL + Auth + Hardened Row Level Security)** tanpa ketergantungan data *dummy*/*mock*.
+**SekolahERP** adalah aplikasi Enterprise Resource Planning (ERP) dan Sistem Informasi Manajemen Sekolah berbasis web (PWA) dan Android (*Capacitor*) yang dirancang untuk ekosistem pendidikan Indonesia lintas jenjang (**TK, RA, SD, MI, SMP, MTs, SMA, MA, SMK, SLB, dan PKBM**).
 
----
-
-## 🌟 Status & Cakupan Fitur
-
-### ✅ Sudah Berjalan di Aplikasi (Frontend + Supabase)
-- 🏫 **Multi-Tenant Architecture**: Isolasi data per sekolah menggunakan *Row Level Security* (RLS) PostgreSQL & Supabase Auth.
-- 🔐 **Autentikasi Fleksibel**: Login menggunakan Email maupun NUPTK, NIP, NIK, NISN, atau NIS (`resolve_user_email`) serta proteksi ganti password saat login pertama (`isFirstLogin`).
-- 📚 **Data Master Akademik**: Pengelolaan profil sekolah, tahun ajaran, semester, rombongan belajar/kelas, dan mata pelajaran.
-- 👥 **Manajemen Siswa Lengkap**: Profil komprehensif, riwayat kelas, data orang tua/wali, atribut fisik Dapodik, dan klasifikasi ekonomi/kesejahteraan (**KIP, KKS, PKH, DTKS, dan Desil 1–10** beserta prioritas PIP otomatis).
-- 📊 **Import & Export Massal Dapodik**: Dukungan unggah Excel/CSV standar Dapodik untuk data siswa dan PTK.
-- 👨‍🏫 **Manajemen Pendidik & Tenaga Kependidikan (PTK)**: CRUD lengkap data NIP, NUPTK, NIK, status kepegawaian, sertifikasi, dan atribut Dapodik PTK.
-
-### 🛠️ Siap di Skema Database (Tahap Integrasi UI Berikutnya)
-- 🎭 **Multi-Role & Tugas Tambahan**: Skema database sudah mendukung peran ganda (`additionalRoles`) dan pemetaan otomatis dari `tugasTambahan` PTK; integrasi antarmuka (UI) sedang disiapkan.
-- 📅 **Jadwal Pelajaran & Presensi**: Tabel jadwal mengajar, presensi harian siswa, serta presensi GPS & selfie guru/tendik.
-- 💳 **Keuangan & Kasir SPP**: Template tarif (`fee_templates`), tagihan siswa (`student_bills`), dan pembayaran cicilan/lunas dengan proteksi *anti-overpayment* di level database.
-- 📦 **Sarpras, Perpustakaan & Administrasi TU**: Manajemen aset inventaris, sirkulasi peminjaman buku perpustakaan, arsip surat TU, dan pencatatan beasiswa.
+Aplikasi ini terhubung langsung ke **Supabase Cloud (PostgreSQL, Auth, Hardened Row Level Security, Storage, dan Edge Functions)** dengan isolasi data ketat per satuan pendidikan (`schoolId`).
 
 ---
 
-## 🚀 Tech Stack
+## Fitur Utama
+
+### 1. Arsitektur Multi-Tenant, Autentikasi & Keamanan
+* **Isolasi Data Per Sekolah (`schoolId`)**: Seluruh transaksi dan master data dilindungi kebijakan *Row Level Security* (RLS) PostgreSQL serta *composite foreign key* lintas tenant.
+* **Login Multi-Identitas**: Mendukung masuk menggunakan **Email, NUPTK, NIP, NIK, NISN, atau NIS** melalui fungsi RPC server-side, dilengkapi konsol pemilihan sekolah (`TenantSelector`) dan paksaan ganti kata sandi pada login pertama (`ForceChangePasswordPage`).
+* **Multi-Role & Tugas Tambahan**: Mendukung peran utama (`role`) dan peran rangkap (`additionalRoles`) yang tersinkronisasi otomatis dengan tugas tambahan PTK (Wali Kelas, Kepala Lab, Kepala Perpustakaan, Bendahara, dll.).
+* **Panel Audit Keamanan (`SecurityAuditPanel`)**: Pemantauan riwayat login, alamat IP, perangkat (*device fingerprint*), serta log perubahan/reset kata sandi staf sekolah.
+
+### 2. Master Akademik, Siswa, PTK & Rapor
+* **Master Akademik & Branding Sekolah**: Pengelolaan profil sekolah, titik koordinat GPS & radius absensi, *branding* kop/logo sekolah, tahun ajaran, semester (`GANJIL`/`GENAP`), rombongan belajar/kelas, dan mata pelajaran.
+* **Manajemen Siswa & Kesejahteraan**: Profil siswa standar Dapodik, riwayat kelas, data orang tua/wali, atribut kesejahteraan (**KIP, KKS, PKH, DTKS, dan Desil 1–10**), impor/ekspor massal Excel, serta cetak kartu pelajar dilengkapi **QR Code** dan **Barcode Code-128**.
+* **Manajemen Guru & Tendik (PTK)**: CRUD lengkap data PTK, status kepegawaian, sertifikasi, dan pemetaan pembagian tugas mengajar per mata pelajaran dan kelas.
+* **Nilai & Rapor Kurikulum Merdeka (`grades`)**: Input nilai sumatif/formatif, penghitungan nilai akhir otomatis, generator rapor PDF (`jsPDF` + `AutoTable`), serta portal nilai untuk siswa dan orang tua.
+
+### 3. Presensi Cerdas, Kiosk & Manajemen Cuti Resmi
+* **Presensi Siswa & Mode Kiosk (`attendance`)**: Input presensi harian kelas (`HADIR`, `SAKIT`, `IZIN`, `ALPA`) dan mode Kiosk pemindai QR/Barcode (`html5-qrcode`) dengan integrasi notifikasi WhatsApp.
+* **Presensi Mandiri Guru & Tendik (`teacher-attendance`)**: Validasi lokasi GPS berbasis rumus Haversine terhadap radius sekolah, deteksi *anti-cheat* (mock GPS/perangkat), bukti foto kamera, peta interaktif Leaflet, dan rekap laporan bulanan.
+* **Kalender Libur Terintegrasi**: Manajemen hari libur nasional, cuti bersama, kalender Jawa, sinkronisasi API/impor Excel, serta penguncian otomatis presensi pada hari libur (`useHolidayLock`).
+* **Pengajuan Cuti & Izin Resmi Guru (`teacher-leave`)**: Pengajuan cuti/izin terstruktur dengan kontrol kuota, alur persetujuan pimpinan, penunjukan guru pengganti, dan sinkronisasi otomatis ke tabel presensi agar tidak terjadi duplikasi data.
+
+### 4. Penjadwalan, Keuangan & Portal Pengguna
+* **Jadwal Pelajaran (`schedules`)**: Penyusunan jadwal mengajar per kelas, hari, jam pelajaran, guru pengampu, dan ruangan dengan validasi pencegahan bentrok jadwal.
+* **Keuangan & Laporan (`finance`, `reports`)**: Ringkasan tagihan, pembayaran iuran siswa, dan rekapitulasi laporan operasional sekolah.
+* **Portal Multi-Peran (`dashboard`)**: Tampilan khusus untuk **Admin/Operator Sekolah**, **Guru/PTK**, **Siswa**, dan **Orang Tua/Wali**.
+
+---
+
+## Tech Stack
 
 ### Frontend & Mobile
-- **React 19** + **Vite** + **TypeScript**
-- **TailwindCSS v4** — Styling modern & *dark/light mode*
-- **Zustand** — Manajemen *state* autentikasi
-- **TanStack Query (React Query)** — *Data fetching*, *caching* per `schoolId`, dan sinkronisasi *real-time*
-- **React Hook Form + Zod** — Validasi formulir *type-safe*
-- **Framer Motion**, **Lucide React**, **Recharts**, **Sonner**, **XLSX**
-- **Capacitor** — Build aplikasi mobile Android (APK)
+* **Core**: React 19, TypeScript 6, Vite 8
+* **UI & Styling**: Tailwind CSS v4, Radix UI Primitives, Lucide Icons, Framer Motion, Sonner
+* **State & Data Fetching**: TanStack Query v5 (cache terisolasi per `schoolId`), Zustand v5
+* **Form & Validasi**: React Hook Form + Zod
+* **Peta, Pemindai & Dokumen**: Leaflet & React-Leaflet, `html5-qrcode`, `jsPDF` + `jspdf-autotable`, `xlsx` (SheetJS), Recharts
+* **PWA & Native Android**: `vite-plugin-pwa`, Capacitor 8 (`@capacitor/android`, package `id.sekolah.erp`)
 
-### Database & Backend
-- **Supabase Cloud** (PostgreSQL 15+ & Supabase Auth)
-- **Hardened Row Level Security (RLS)** — Isolasi multi-tenant dan kontrol akses berbasis peran
-- **PostgreSQL Triggers & Security Definer RPCs** — Otomasi validasi keuangan, stok sarpras, stok perpustakaan, sinkronisasi semester, dan *bulk import*.
+### Backend, Database & Otomasi
+* **Database & Auth**: Supabase Cloud (PostgreSQL + Supabase Auth + Hardened RLS + Security Definer RPC)
+* **Serverless & Edge**: Supabase Edge Functions (`Deno` — manajemen akun & reset password) dan Vercel Serverless (`api/client-meta.ts`)
+* **CI/CD**: GitHub Actions (`.github/workflows/deploy.yml` dan `supabase-keep-alive.yml`)
 
 ---
 
-## Arsitektur & Struktur Aplikasi (`sekolah-erp`)
-
-Aplikasi ini dibangun menggunakan **React + TypeScript + Vite**, terintegrasi dengan **Supabase** (PostgreSQL, Auth, RLS, Storage, Edge Functions), serta mendukung build Android via **Capacitor**.
-
-### Diagram Alur Sistem
+## Arsitektur & Struktur Direktori
 
 ```mermaid
 graph TD
-    subgraph Frontend ["Frontend (Vite + React + TypeScript)"]
-        UI["Pages & Components (Tailwind CSS)"]
-        Store["State Management (src/stores)"]
-        Services["Module Services (src/modules/*/services)"]
-        PDF["PDF Generator (jsPDF + AutoTable)"]
+    subgraph Client ["Frontend Web PWA & Android (Capacitor 8)"]
+        UI["Pages & UI Components (React 19 + Tailwind v4)"]
+        Store["Global State (Zustand) & Query Cache (TanStack Query)"]
+        Services["Domain Services (src/modules/*/services)"]
+        Utils["GPS Haversine, Anti-Cheat, Barcode/QR & PDF Generator"]
         UI --> Store
         UI --> Services
-        UI --> PDF
+        UI --> Utils
     end
 
-    subgraph Supabase ["Backend (Supabase)"]
-        Auth["Supabase Auth & Multi-Role JWT"]
-        DB[("PostgreSQL + RLS Multi-Tenant")]
-        RPC["Server-Side RPC Functions"]
-        Storage["Storage Buckets (selfies, attachments, school-assets)"]
-        Edge["Edge Functions (create-user, send-whatsapp, dll)"]
+    subgraph Edge ["Serverless & Edge Layer"]
+        Vercel["Vercel Function (api/client-meta.ts)"]
+        SupaEdge["Supabase Edge Functions (create-user, generate-accounts, reset-password, dll)"]
+    end
+
+    subgraph Supabase ["Supabase Cloud (PostgreSQL)"]
+        Auth["Supabase Auth & Multi-Role"]
+        DB[("PostgreSQL (38 Tables + Hardened RLS)")]
+        RPC["Security Definer RPCs & Triggers"]
+        Storage["Storage Buckets"]
     end
 
     Services --> Auth
     Services --> DB
     Services --> RPC
     Services --> Storage
-    Services --> Edge
+    Services --> SupaEdge
+    Services --> Vercel
 
-sekolah-erp/
-├── android/                  # Project native Android (Capacitor)
+    sekolah-erp/
+├── .github/workflows/        # CI/CD deployment & Supabase keep-alive scheduler
+├── android/                  # Project native Android (Capacitor 8 - id.sekolah.erp)
+├── api/                      # Vercel serverless endpoint (client-meta.ts)
+├── public/                   # Aset statis & ikon Progressive Web App (PWA)
 ├── supabase/
-│   └── functions/            # Supabase Edge Functions (user management & WA gateway)
+│   ├── config.toml           # Konfigurasi Supabase CLI
+│   └── functions/            # Edge Functions (create-user, delete-user, generate-accounts-from-master, reset-password, dll)
 ├── src/
-│   ├── app/                  # Konfigurasi utama aplikasi & provider
-│   ├── assets/               # Aset statis (gambar, ikon)
-│   ├── components/           # Komponen UI global & layouts (MainLayout)
-│   ├── config/               # Konfigurasi environment & client Supabase
-│   ├── constants/            # Konstanta global aplikasi
-│   ├── hooks/                # Custom React hooks global
-│   ├── modules/              # Fitur bisnis berbasis modul (Domain-Driven)
-│   │   ├── academic/         # Manajemen Kelas, Mapel, Tahun Ajaran & Jadwal
-│   │   ├── admin/            # Manajemen Sekolah, User & Pengaturan Tenant
-│   │   ├── attendance/       # Presensi GPS Guru, Presensi Siswa & Kiosk
-│   │   └── grades/           # Modul Nilai & Raport Kurikulum Merdeka (Baru)
-│   ├── routes/               # Definisi routing & proteksi role (src/routes/index.tsx)
-│   ├── services/             # Layanan API umum
-│   ├── stores/               # Global state (Zustand / Context)
-│   ├── types/                # Definisi tipe TypeScript global
-│   └── utils/                # Fungsi helper umum
-└── supabase_schema.sql       # Skema database PostgreSQL lengkap (v22.2)
+│   ├── app/                  # Root App, ErrorBoundary & global providers
+│   ├── components/           # Layout (Header, Sidebar, MainLayout), Peta Leaflet & komponen UI Radix
+│   ├── config/               # Konfigurasi environment (env.ts)
+│   ├── constants/            # Konstanta jenjang sekolah, hak akses, dan lokalisasi (ID/EN)
+│   ├── hooks/                # Custom hooks global (usePermission, useTeacherScope, dll)
+│   ├── lib/                  # Formatter laporan
+│   ├── modules/              # 15 Modul Bisnis Domain-Driven:
+│   │   ├── academic/         # Profil sekolah, branding, tahun ajaran, kelas
+│   │   ├── admin/            # Manajemen user, multi-role & SecurityAuditPanel
+│   │   ├── attendance/       # Presensi siswa, Kiosk QR/Barcode, kalender libur & pengaturan WA
+│   │   ├── auth/             # Login multi-ID, TenantSelector & ForceChangePassword
+│   │   ├── dashboard/        # Dashboard Admin, Guru, Siswa & Orang Tua
+│   │   ├── finance/          # Manajemen tagihan & pembayaran siswa
+│   │   ├── grades/           # Penilaian & generator rapor PDF Kurikulum Merdeka
+│   │   ├── profile/          # Profil & keamanan akun pengguna aktif
+│   │   ├── reports/          # Rekapitulasi laporan terpadu
+│   │   ├── schedules/        # Jadwal pelajaran & deteksi bentrok
+│   │   ├── students/         # Master siswa, Dapodik import & cetak kartu QR/Barcode
+│   │   ├── subjects/         # Master mata pelajaran
+│   │   ├── teacher-attendance/ # Presensi GPS/selfie guru, peta Leaflet & log harian
+│   │   ├── teacher-leave/    # Pengajuan, kuota & persetujuan cuti/izin resmi guru
+│   │   └── teachers/         # Master PTK & pembagian tugas mengajar
+│   ├── routes/               # Konfigurasi routing & proteksi role
+│   ├── services/             # Supabase client, HTTP client & security audit service
+│   ├── stores/               # Zustand stores (notifikasi & state UI)
+│   ├── styles/               # Global CSS & styling presensi
+│   ├── types/                # Definisi tipe TypeScript global & permission
+│   └── utils/                # Device fingerprinting, deteksi platform & formatter
+└── server/                   # [Legacy] Arsip backend awal NestJS + Prisma (tidak dipakai di produksi)
 
-## 🗄️ Skema Database Supabase (26 Tabel — v13.1)
+Panduan Menjalankan Proyek (Lokal)
+1. Prasyarat
+- Node.js v20 atau v22 LTS
+- npm v10+
+- Akun dan proyek aktif di Supabase Cloud
 
-Seluruh definisi tabel, *trigger*, fungsi RPC, dan kebijakan RLS tersimpan dalam satu file skema utama [`supabase_schema.sql`](supabase_schema.sql):
-
-| No | Nama Tabel | Deskripsi |
-| :---: | :--- | :--- |
-| 1 | `schools` | Identitas sekolah tenant (NPSN, jenjang, status, alamat, koordinat GPS & radius absensi). |
-| 2 | `academic_years` | Tahun ajaran sekolah dan status aktif (maksimal 1 aktif per sekolah). |
-| 3 | `semesters` | Semester (`GANJIL` / `GENAP`) per tahun ajaran. |
-| 4 | `users` | Profil otorisasi pengguna terhubung ke `auth.users` (`role` utama & `additionalRoles`). |
-| 5 | `refresh_tokens` | Tabel sesi *legacy* (dikunci *default deny* dari klien). |
-| 6 | `audit_logs` | Catatan audit aktivitas sistem yang bersifat *immutable*. |
-| 7 | `teachers` | Data guru dan tenaga kependidikan standar Dapodik PTK. |
-| 8 | `classes` | Rombongan belajar / kelas per tahun ajaran dan wali kelas. |
-| 9 | `students` | Master data siswa (NIS, NISN, NIK, identitas fisik Dapodik, rekening bantuan). |
-| 10 | `student_class_history` | Riwayat penempatan kelas siswa per tahun ajaran. |
-| 11 | `user_student_links` | Relasi akun wali murid/siswa dengan data siswa. |
-| 12 | `student_parents` | Data orang tua / wali siswa (NIK, pendidikan, pekerjaan, penghasilan). |
-| 13 | `student_economics` | Data PIP, KIP, KKS, PKH, DTKS, kondisi rumah, dan **Desil (1–10)**. |
-| 14 | `attendances` | Presensi harian siswa serta presensi GPS & selfie guru/tendik. |
-| 15 | `subjects` | Master mata pelajaran sekolah. |
-| 16 | `schedule_entries` | Jadwal pelajaran per kelas, hari, jam, guru, dan ruangan. |
-| 17 | `announcements` | Papan pengumuman internal sekolah. |
-| 18 | `inventory_items` | Master aset & barang inventaris sarana prasarana. |
-| 19 | `inventory_transactions` | Mutasi barang masuk, keluar, dan penyesuaian stok otomatis. |
-| 20 | `administration_records` | Arsip surat masuk, surat keluar, dan administrasi TU. |
-| 21 | `scholarship_records` | Pencatatan beasiswa internal/eksternal non-PIP. |
-| 22 | `fee_templates` | Pengaturan tarif iuran sekolah (SPP, daftar ulang, kegiatan, dll.). |
-| 23 | `student_bills` | Tagihan pembayaran siswa per periode bulan/tahun. |
-| 24 | `payment_transactions` | Mutasi transaksi pembayaran tagihan dengan validasi anti-*overpayment*. |
-| 25 | `library_books` | Katalog koleksi buku perpustakaan dan stok eksemplar tersedia. |
-| 26 | `library_loans` | Sirkulasi peminjaman dan pengembalian buku siswa maupun guru. |
-
----
-
-## ⚡ Setup Database di Supabase
-
-1. Buka [Supabase Dashboard](https://supabase.com/dashboard) dan masuk ke proyek Anda.
-2. Buka menu **SQL Editor**.
-3. Salin seluruh kode dari file [`supabase_schema.sql`](supabase_schema.sql), tempelkan ke editor, lalu klik **Run**.
-4. Buat akun `SUPER_ADMIN` atau `ADMIN` awal pada menu **Authentication > Users**, lalu sisipkan profilnya ke tabel `public.users` secara terpisah melalui SQL Editor (jangan menyimpan email/kredensial asli di repositori).
-
----
-
-## ⚙️ Panduan Menjalankan Proyek
-
-### 1. Salin Environment
-Buat file `.env` di root direktori dengan menyalin dari `.env.example`:
-
-```bash
+2. Konfigurasi Environment
+Salin file .env.example menjadi .env di direktori root:
 cp .env.example .env
-```
 
-Pastikan variabel berikut terisi dengan kredensial Supabase Anda:
-
-```env
+Isi variabel environment sesuai kredensial proyek Supabase Anda:
 VITE_APP_NAME=SekolahERP
 VITE_APP_VERSION=1.0.0
 VITE_ENABLE_MOCK=false
 VITE_ENABLE_DEBUG=false
 
-VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_URL=[https://your-project.supabase.co](https://your-project.supabase.co)
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
-```
 
-### 2. Instalasi Dependensi
-```bash
+3. Instalasi & Menjalankan Server Development
 npm install
-```
-
-### 3. Jalankan Server Development
-```bash
 npm run dev
-```
-Buka browser di `http://localhost:5173`.
+Aplikasi dapat diakses melalui browser di http://localhost:5173
 
-### 4. Build Produksi
-```bash
+4. Pemeriksaan Lint & Build Produksi
+npm run lint
 npm run build
-```
 
----
+Setup Backend Supabase
+- Database & RLS: Jalankan skrip migrasi SQL versi produksi terbaru (skema 38 tabel dengan RLS aktif di seluruh tabel) pada Supabase Dashboard > SQL Editor.
+- Storage Buckets: Pastikan bucket penyimpanan (seperti foto selfie presensi, lampiran izin/cuti, dan aset branding sekolah) telah dikonfigurasi dengan kebijakan akses yang sesuai.
+- Edge Functions: Deploy seluruh fungsi di supabase/functions/ menggunakan Supabase CLI (supabase functions deploy) dan atur secrets (SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY) di dashboard Supabase.
 
-## 📄 Lisensi
-Hak Cipta © 2026 Tim Pengembang SekolahERP. Dilindungi undang-undang.
+Setup Frontend Deployment (Vercel)
+Instal Vercel CLI:
+npm install -g vercel
+
+Login:
+vercel login
+
+Deploy proyek:
+vercel --prod
+
+Build Aplikasi Android (Capacitor)
+# 1. Kompilasi aplikasi web ke folder dist/
+npm run build
+
+# 2. Sinkronkan hasil build ke proyek native Android
+npx cap sync android
+
+# 3. Buka proyek di Android Studio untuk build APK / AAB
+npx cap open android
+
+Lisensi
+Hak Cipta © 2026 Tim Pengembang SekolahERP. Seluruh hak cipta dilindungi undang-undang.

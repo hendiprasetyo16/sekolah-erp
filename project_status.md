@@ -1,111 +1,129 @@
-# 📊 Status Pengembangan SekolahERP
+# Status Pengembangan SekolahERP
 
-## Ringkasan
+## Ringkasan Eksekutif
 
-Aplikasi **SekolahERP** menggunakan arsitektur *serverless* **React 19 + Vite + TypeScript** di sisi frontend dan **Supabase Cloud (PostgreSQL + Auth + Hardened RLS)** di sisi backend.
+**SekolahERP** berjalan pada arsitektur *serverless* **React 19 + Vite 8 + TypeScript 6** di sisi frontend/PWA, dibungkus dengan **Capacitor 8** untuk aplikasi Android (`id.sekolah.erp`), serta didukung **Supabase Cloud (PostgreSQL + Auth + Hardened RLS + Edge Functions)** dan **Vercel** di sisi backend.
 
-- **Fondasi Database (`supabase_schema.sql` v14+ / v17):** Selesai penuh (**26 tabel**, *triggers*, RPC, dan *Hardened Row Level Security*).
-- **Aplikasi Frontend (UI & Integrasi):** Fondasi inti dan seluruh modul Master Data telah selesai (`auth`, `dashboard`, `academic`, `admin`, `profile`, `students`, dan `teachers`). Tahap berikutnya adalah pembangunan modul operasional (**Jadwal Pelajaran** dan **Absensi**).
-
----
-
-## ✅ Yang Sudah Selesai (Frontend + Database Terhubung)
-
-### Frontend (React 19 + Vite + TypeScript)
-
-| Komponen / Modul | Status | Keterangan |
-| :--- | :---: | :--- |
-| **Auth & Multi-Tenant Selector (`auth`)** | ✅ Selesai | Login fleksibel (Email / NUPTK / NIP / NIK / NISN / NIS via RPC) serta konsol pemilihan & pendaftaran satuan pendidikan multi-tenant. |
-| **Dashboard Utama (`dashboard`)** | ✅ Selesai | Ringkasan statistik operasional sekolah setelah login. |
-| **Master Akademik (`academic`)** | ✅ Selesai | CRUD Profil Sekolah (termasuk koordinat GPS & radius absensi), Tahun Ajaran, Semester, Kelas/Rombel (filter tingkat dinamis per jenjang), dan Mata Pelajaran. |
-| **Standarisasi Multi-Jenjang** | ✅ Selesai | *Single Source of Truth* (`school.constants.ts`) untuk 11 jenjang (`TK, RA, SD, MI, SMP, MTs, SMA, MA, SMK, SLB, PKBM`) dan rentang tingkat kelas otomatis (`0–12`). |
-| **Manajemen Siswa (`students`)** | ✅ Selesai | List, Detail, Form CRUD (termasuk data Orang Tua, Kesejahteraan/PIP/Desil, dan Impor Excel). |
-| **Manajemen Guru / PTK (`teachers`)** | ✅ Selesai | List, Detail, Form CRUD lengkap data PTK & sinkronisasi tugas tambahan. |
-| **Manajemen Akun & Multi-Role (`admin`)** | ✅ Selesai | Pengelolaan akun pengguna sekolah, sinkronisasi peran utama (`role`) dan peran tambahan (`additionalRoles`), serta kontrol hak akses. |
-| **Profil Pengguna (`profile`)** | ✅ Selesai | Halaman pengaturan profil akun dan keamanan kata sandi pengguna aktif. |
-| **Sidebar, Header & UI Library** | ✅ Selesai | Navigasi responsif dengan *toggle* tema Gelap/Terang, dwibahasa (ID/EN), dan komponen UI terstandar. |
-
-### Database & Keamanan Backend (Supabase PostgreSQL v14+ / v17)
-
-| Komponen | Status | Detail |
-| :--- | :---: | :--- |
-| **Skema Database (`supabase_schema.sql`)** | ✅ Selesai | **26 tabel** terrelasi lintas tenant dengan *composite foreign key* berbasis `schoolId`. |
-| **Hardened RLS Policies** | ✅ Selesai | Isolasi ketat antar sekolah dan pembatasan akses akun `ORANG_TUA` & `SISWA`. |
-| **Database Triggers & RPC** | ✅ Selesai | Otomasi stok sarpras, stok buku perpus, kalkulasi tagihan & anti-*overpayment*, sinkronisasi tahun ajaran/semester, dan *bulk import*. |
-| **Fondasi Multi-Role (SQL)** | ✅ Selesai | Kolom `additionalRoles`, pemetaan otomatis dari `tugasTambahan` PTK, dan fungsi `get_user_all_roles()`. |
+* **Database & Keamanan Backend (Supabase PostgreSQL v22.9 / v23):** Selesai dan aktif di produksi (**38 tabel relasional**, **100% RLS aktif / 0 tabel tanpa RLS**, *triggers* otomatis, *Security Definer RPCs*, dan **5 Storage buckets**).
+* **Aplikasi Frontend (`src/modules/`):** Seluruh **15 modul domain utama** telah terimplementasi dan terhubung ke Supabase. Fokus pengembangan saat ini bergeser ke **audit stabilitas lintas modul, optimasi performa, dan pembersihan kode legacy**.
 
 ---
 
-## 🔨 Sedang / Akan Dikerjakan Berikutnya (Fase 2 — Operasional Harian)
+## Status Modul Frontend (`src/modules/`)
 
-| Pekerjaan | Status | Keterangan |
-| :--- | :---: | :--- |
-| **Modul Jadwal Pelajaran (`/schedules/*`)** | 🔜 Prioritas 1 | Penyusunan jadwal mengajar per kelas, hari, jam pelajaran, guru pengampu, dan deteksi bentrok jadwal. |
-| **Modul Absensi (`/attendance/*`)** | 🔜 Prioritas 2 | Presensi harian siswa per kelas (Hadir/Sakit/Izin/Alpa) dan presensi mandiri Guru/Tendik berbasis GPS + radius sekolah. |
-
----
-
-## 🚧 Belum Dimulai di Frontend (Tabel SQL Sudah Siap, UI Masih Placeholder)
-
-Seluruh modul di bawah ini sudah memiliki tabel, *trigger*, dan kebijakan RLS di database, namun halaman frontend-nya **belum dibuat**:
-
-| Modul | Route | Fase Rencana |
-| :--- | :--- | :--- |
-| **Jadwal Pelajaran** | `/schedules/*` | Phase 2 |
-| **Absensi (Siswa & GPS Guru)** | `/attendance/*` | Phase 2 |
-| **Keuangan & Kasir SPP** | `/finance/*` | Phase 3 |
-| **Inventaris & Sarpras** | `/inventory/*` | Phase 3 |
-| **Perpustakaan** | `/library/*` | Phase 3 |
-| **Persuratan / Administrasi TU** | `/correspondence/*` atau `/tu/*` | Phase 3 |
-| **Beasiswa / PIP** | `/scholarships/*` | Phase 3–4 |
-| **Laporan & Rekapitulasi** | `/reports/*` | Phase 4 |
-| **Pengaturan Lanjutan & Audit Log** | `/settings/*` | Phase 4 |
+| No | Modul | Direktori | Status | Keterangan Fitur Terimplementasi |
+| :---: | :--- | :--- | :---: | :--- |
+| 1 | **Autentikasi & Tenant** | `src/modules/auth` | Selesai | Login multi-ID (Email/NUPTK/NIP/NIK/NISN/NIS), `TenantSelector`, `ForceChangePasswordPage`. |
+| 2 | **Dashboard & Portal** | `src/modules/dashboard` | Selesai | `AdminDashboard`, `StudentDashboard`, `ParentDashboard`, dan `PortalSubPages`. |
+| 3 | **Master Akademik** | `src/modules/academic` | Selesai | Profil sekolah, *branding* kop/logo, tahun ajaran, semester, dan manajemen rombel/kelas. |
+| 4 | **Mata Pelajaran** | `src/modules/subjects` | Selesai | Pengelolaan master mata pelajaran per jenjang dan kurikulum sekolah. |
+| 5 | **Manajemen Siswa** | `src/modules/students` | Selesai | CRUD siswa Dapodik, kesejahteraan/PIP/Desil, impor Excel, cetak kartu QR & Code-128. |
+| 6 | **Manajemen PTK / Guru** | `src/modules/teachers` | Selesai | CRUD guru & tendik, status kepegawaian, serta pembagian tugas mengajar mapel/kelas. |
+| 7 | **Admin & Audit Keamanan** | `src/modules/admin` | Selesai | Manajemen user, multi-role, dan `SecurityAuditPanel` (log login, IP & reset password). |
+| 8 | **Jadwal Pelajaran** | `src/modules/schedules` | Selesai | Dashboard jadwal mengajar, modal form jadwal, dan validasi anti-bentrok. |
+| 9 | **Presensi Siswa & Kiosk** | `src/modules/attendance` | Selesai | Presensi kelas, Kiosk QR/Barcode, kalender libur nasional/Jawa, kontrol desktop & WA. |
+| 10 | **Presensi GPS Guru** | `src/modules/teacher-attendance` | Selesai | Presensi mandiri GPS (Haversine), *anti-cheat*, kamera selfie, peta Leaflet, log & laporan. |
+| 11 | **Cuti & Izin Guru** | `src/modules/teacher-leave` | Selesai | Pengajuan izin/cuti resmi, panel kuota, modal persetujuan, dan sinkronisasi presensi. |
+| 12 | **Nilai & Rapor** | `src/modules/grades` | Selesai | Input nilai Kurikulum Merdeka, generator rapor PDF (`reportPdfGenerator`), dan portal nilai. |
+| 13 | **Keuangan** | `src/modules/finance` | Selesai | Dashboard pengelolaan tagihan iuran dan pencatatan pembayaran siswa. |
+| 14 | **Laporan Terpadu** | `src/modules/reports` | Selesai | Pusat rekapitulasi laporan operasional sekolah. |
+| 15 | **Profil Pengguna** | `src/modules/profile` | Selesai | Pengaturan profil akun dan pembaruan kata sandi mandiri. |
 
 ---
 
-## 📐 Arsitektur Sistem
+## Status Infrastruktur Backend, Serverless & CI/CD
+
+| Komponen | Lokasi | Status | Detail |
+| :--- | :--- | :---: | :--- |
+| **PostgreSQL Schema & RLS** | Supabase Cloud (v22.9 / v23) | Aktif | 38 tabel, isolasi `schoolId`, RLS aktif di semua tabel, RPC *Security Definer*, dan 5 *buckets*. |
+| **Supabase Edge Functions** | `supabase/functions/*` | Aktif | `create-user`, `delete-user`, `delete-users-by-role`, `generate-accounts-from-master`, `reset-password`, dan layanan notifikasi. |
+| **Vercel Serverless API** | `api/client-meta.ts` | Aktif | Pengambilan metadata klien (IP & informasi request) untuk audit keamanan login. |
+| **GitHub Actions Workflows** | `.github/workflows/*` | Aktif | Otomasi deployment (`deploy.yml`) dan penjadwalan *keep-alive* Supabase (`supabase-keep-alive.yml`). |
+| **Capacitor Android App** | `android/` (`id.sekolah.erp`) | Siap Build | Wrapper Android Capacitor 8 untuk akses kamera dan GPS native. |
+| **Backend NestJS + Prisma** | `server/` | Legacy | Arsip backend lama sebelum migrasi penuh ke Supabase; dijadwalkan untuk dibersihkan/diarsipkan. |
+
+---
+
+## Prioritas Pekerjaan Saat Ini (Fase 4 — Stabilisasi & Hardening)
+
+| Prioritas | Target Pekerjaan | Keterangan |
+| :---: | :--- | :--- |
+| **1** | **Audit Lintas Modul & Rute** | Memastikan seluruh rute di `src/routes/index.tsx` bersih dari halaman *placeholder* lama dan seluruh *query key* terisolasi per `schoolId`. |
+| **2** | **Sinkronisasi Akhir Cuti & Presensi** | Uji regresi alur pengajuan cuti (`teacher-leave`) terhadap status kehadiran harian (`teacher-attendance`) dan penguncian hari libur (`useHolidayLock`). |
+| **3** | **Pembersihan Folder `server/`** | Menghapus folder legacy `server/` dari repositori utama setelah memastikan tidak ada dependensi yang memakainya. |
+| **4** | **Optimasi Bundle & Rilis APK** | Pemecahan *chunk* build Vite (`manualChunks`) untuk mempercepat waktu muat mobile/PWA serta kompilasi APK rilis teruji. |
+
+---
+
+## Arsitektur Sistem Terkini
 
 ```mermaid
 graph TB
-    subgraph Frontend["Frontend (React 19 + Vite + TypeScript)"]
-        DONE[Selesai: Auth, Dashboard, Academic, Admin/Multi-Role, Profile, Students, Teachers]
-        NEXT[Prioritas Berikutnya: Jadwal Pelajaran & Absensi GPS/Siswa]
-        TODO[Fase Lanjutan: Keuangan, Sarpras, Perpus, TU, Beasiswa, Laporan]
+    subgraph Frontend["Frontend PWA & Android (React 19 + Vite 8 + Capacitor 8)"]
+        CORE["Core & Master: Auth, Dashboard, Academic, Subjects, Students, Teachers, Admin/Audit"]
+        OPS["Operasional: Schedules, Student Attendance/Kiosk, Teacher GPS Attendance, Teacher Leave"]
+        FIN["Akademik Lanjut & Keuangan: Grades/Raport PDF, Finance, Reports, Profile"]
     end
 
-    subgraph Supabase["Supabase Cloud (PostgreSQL v14+ / v17)"]
-        AUTH[Supabase Auth]
-        RPC[Security Definer RPCs & Triggers]
-        RLS[Hardened RLS Multi-Tenant & Multi-Role]
-        DB[(26 Tables Ready)]
+    subgraph Serverless["Edge & Serverless"]
+        EDGE["Supabase Edge Functions (Deno)"]
+        VERCEL["Vercel Serverless (api/client-meta.ts)"]
     end
 
-    DONE --> AUTH
-    DONE --> RPC
-    DONE --> RLS
-    NEXT -.-> RLS
-    TODO -.-> RLS
+    subgraph Supabase["Supabase Cloud (PostgreSQL v22.9 / v23)"]
+        AUTH["Supabase Auth & Multi-Role"]
+        RPC["Security Definer RPCs & Triggers"]
+        RLS["Hardened RLS Multi-Tenant (100% Tables)"]
+        DB[("38 Tables + 5 Storage Buckets")]
+    end
+
+    CORE --> AUTH
+    CORE --> RLS
+    OPS --> RPC
+    OPS --> RLS
+    FIN --> RLS
+    CORE --> EDGE
+    CORE --> VERCEL
     AUTH --> DB
     RPC --> DB
     RLS --> DB
 
-📱 Cara Memperbarui dan Menghasilkan File APK
-Setiap kali kamu selesai mengubah kode React di VS Code, kamu hanya perlu menjalankan rangkaian perintah ini untuk memperbarui dan membuat file APK-nya:
+Panduan Pembaruan & Build File APK Android
+Setiap kali melakukan perubahan pada kode sumber di src/, jalankan urutan perintah berikut untuk memperbarui aplikasi Android:
 
-Bash
-# 1. Build project React/Vite (untuk menghasilkan folder dist)
+1. **Install Dependencies**
+   npm install
+
+2. **Build Project**
+   npm run build
+
+3. **Rebuild Android App**
+   npx cap sync
+   npx cap sync android
+
+4. **Run in Emulator/Device**
+   npx cap open android
+
+Di dalam Android Studio:
+
+1. Hubungkan perangkat Android melalui USB (USB Debugging aktif) atau jalankan Emulator.
+2. Pilih menu Build > Build Bundle(s) / APK(s) > Build APK(s) untuk pengujian internal, atau Generate Signed Bundle / APK untuk distribusi produksi.
+
+atau
+
+Perintah Lengkap (Copy-Paste)
+Jika Anda sudah berada di folder root proyek:
+
+bash
+# 1. Install dependencies (jika ada perubahan)
+npm install
+
+# 2. Build React app
 npm run build
 
-# 2. Sinkronkan (copy) hasil build ke folder Android
-npx cap sync
+# 3. Sync ke Android Capacitor
+npx cap sync android
 
-# 3. Buka project-mu di Android Studio untuk build APK
+# 4. Buka Android Studio
 npx cap open android
-
-Ketika Android Studio terbuka secara otomatis:
-
-Hubungkan HP-mu dengan kabel USB (atau gunakan Emulator).
-
-Di Android Studio, klik menu Build > Build Bundle(s) / APK(s) > Build APK(s).
-
-Android Studio akan bekerja membuat file app-debug.apk yang bisa langsung kamu install dan diuji di perangkat.
+Setelah terbuka di Android Studio, pilih Build > Build APK(s) di menu atas untuk membuat file APK.
