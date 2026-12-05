@@ -20,3 +20,10 @@ yarn-error.log*
 # Editor & OS (Opsional tapi disarankan)
 .vscode/
 .DS_Store
+
+# Database lokal SQLite / Prisma
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+server/prisma/dev.db
