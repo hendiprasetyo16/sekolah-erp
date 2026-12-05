@@ -82,8 +82,10 @@ graph TD
     Services --> Storage
     Services --> SupaEdge
     Services --> Vercel
+```
 
-    sekolah-erp/
+```text
+sekolah-erp/
 ├── .github/workflows/        # CI/CD deployment & Supabase keep-alive scheduler
 ├── android/                  # Project native Android (Capacitor 8 - id.sekolah.erp)
 ├── api/                      # Vercel serverless endpoint (client-meta.ts)
@@ -121,51 +123,83 @@ graph TD
 │   ├── types/                # Definisi tipe TypeScript global & permission
 │   └── utils/                # Device fingerprinting, deteksi platform & formatter
 └── server/                   # [Legacy] Arsip backend awal NestJS + Prisma (tidak dipakai di produksi)
+```
 
-Panduan Menjalankan Proyek (Lokal)
-1. Prasyarat
-- Node.js v20 atau v22 LTS
-- npm v10+
-- Akun dan proyek aktif di Supabase Cloud
+---
 
-2. Konfigurasi Environment
-Salin file .env.example menjadi .env di direktori root:
+## Panduan Menjalankan Proyek (Lokal)
+
+### 1. Prasyarat
+* Node.js v20 atau v22 LTS
+* npm v10+
+* Akun dan proyek aktif di Supabase Cloud
+
+### 2. Konfigurasi Environment
+Salin file `.env.example` menjadi `.env` di direktori root:
+
+```bash
 cp .env.example .env
+```
 
 Isi variabel environment sesuai kredensial proyek Supabase Anda:
+
+```env
 VITE_APP_NAME=SekolahERP
 VITE_APP_VERSION=1.0.0
 VITE_ENABLE_MOCK=false
 VITE_ENABLE_DEBUG=false
 
-VITE_SUPABASE_URL=[https://your-project.supabase.co](https://your-project.supabase.co)
+VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
+```
 
-3. Instalasi & Menjalankan Server Development
+### 3. Instalasi & Menjalankan Server Development
+
+```bash
 npm install
 npm run dev
-Aplikasi dapat diakses melalui browser di http://localhost:5173
+```
 
-4. Pemeriksaan Lint & Build Produksi
+Aplikasi dapat diakses melalui browser di `http://localhost:5173`.
+
+### 4. Pemeriksaan Lint & Build Produksi
+
+```bash
 npm run lint
 npm run build
+```
 
-Setup Backend Supabase
-- Database & RLS: Jalankan skrip migrasi SQL versi produksi terbaru (skema 38 tabel dengan RLS aktif di seluruh tabel) pada Supabase Dashboard > SQL Editor.
-- Storage Buckets: Pastikan bucket penyimpanan (seperti foto selfie presensi, lampiran izin/cuti, dan aset branding sekolah) telah dikonfigurasi dengan kebijakan akses yang sesuai.
-- Edge Functions: Deploy seluruh fungsi di supabase/functions/ menggunakan Supabase CLI (supabase functions deploy) dan atur secrets (SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY) di dashboard Supabase.
+---
 
-Setup Frontend Deployment (Vercel)
+## Setup Backend Supabase
+* **Database & RLS**: Jalankan skrip migrasi SQL versi produksi terbaru (skema 38 tabel dengan RLS aktif di seluruh tabel) pada **Supabase Dashboard > SQL Editor**.
+* **Storage Buckets**: Pastikan bucket penyimpanan (seperti foto selfie presensi, lampiran izin/cuti, dan aset branding sekolah) telah dikonfigurasi dengan kebijakan akses yang sesuai.
+* **Edge Functions**: Deploy seluruh fungsi di `supabase/functions/` menggunakan Supabase CLI (`supabase functions deploy`) dan atur secrets (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) di dashboard Supabase.
+
+---
+
+## Setup Frontend Deployment (Vercel)
+
 Instal Vercel CLI:
+```bash
 npm install -g vercel
+```
 
 Login:
+```bash
 vercel login
+```
 
 Deploy proyek:
+```bash
 vercel --prod
+```
 
-Build Aplikasi Android (Capacitor)
+---
+
+## Build Aplikasi Android (Capacitor)
+
+```bash
 # 1. Kompilasi aplikasi web ke folder dist/
 npm run build
 
@@ -174,6 +208,9 @@ npx cap sync android
 
 # 3. Buka proyek di Android Studio untuk build APK / AAB
 npx cap open android
+```
 
-Lisensi
+---
+
+## Lisensi
 Hak Cipta © 2026 Tim Pengembang SekolahERP. Seluruh hak cipta dilindungi undang-undang.
