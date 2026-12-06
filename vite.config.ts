@@ -66,16 +66,40 @@ export default defineConfig({
               test: /node_modules[\\/]@supabase[\\/]/,
             },
             {
+              name: 'vendor-state',
+              test: /node_modules[\\/](@tanstack|zustand)[\\/]/,
+            },
+            {
               name: 'vendor-ui',
               test: /node_modules[\\/](framer-motion|lucide-react|@radix-ui|clsx|tailwind-merge)[\\/]/,
             },
             {
-              name: 'vendor-maps-charts',
-              test: /node_modules[\\/](leaflet|react-leaflet|recharts|d3-.*)[\\/]/,
+              name: 'vendor-maps',
+              test: /node_modules[\\/](leaflet|react-leaflet)[\\/]/,
+            },
+            {
+              name: 'vendor-charts',
+              test: /node_modules[\\/](recharts|d3-.*|victory-vendor)[\\/]/,
             },
             {
               name: 'vendor-forms',
               test: /node_modules[\\/](react-hook-form|@hookform|zod)[\\/]/,
+            },
+            {
+              name: 'vendor-pdf',
+              test: /node_modules[\\/](jspdf|jspdf-autotable|html2canvas|canvg|dompurify|fflate|rgbcolor|stackblur-canvas)[\\/]/,
+            },
+            {
+              name: 'vendor-excel',
+              test: /node_modules[\\/](xlsx|exceljs|papaparse|file-saver|jszip)[\\/]/,
+            },
+            {
+              name: 'vendor-scanner',
+              test: /node_modules[\\/](html5-qrcode|@zxing)[\\/]/,
+            },
+            {
+              name: 'vendor-capacitor',
+              test: /node_modules[\\/]@capacitor[\\/]/,
             },
             {
               name: 'vendor-common',

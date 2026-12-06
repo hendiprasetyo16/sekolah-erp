@@ -44,7 +44,7 @@ export default function ReportsDashboardPage() {
     hidden: { opacity: 0 },
     visible: { opacity: 1, transition: { staggerChildren: 0.1 } }
   };
-  
+
   const itemVariants = {
     hidden: { opacity: 0, y: 20 },
     visible: { opacity: 1, y: 0 }
@@ -72,7 +72,7 @@ export default function ReportsDashboardPage() {
       <motion.div variants={containerVariants} initial="hidden" animate="visible" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {stats.map((stat, idx) => (
           <motion.div key={idx} variants={itemVariants}>
-            <Card className="border-none shadow-sm hover:shadow-md transition-shadow bg-gradient-to-br from-card to-emerald-50/30 dark:to-emerald-950/10">
+            <Card className="border-none shadow-sm hover:shadow-md transition-shadow bg-linear-to-br from-card to-emerald-50/30 dark:to-emerald-950/10">
               <CardContent className="p-6 flex items-center gap-4">
                 <div className={cn("p-4 rounded-xl", stat.bg)}>
                   <stat.icon className={cn("w-6 h-6", stat.color)} />
@@ -95,7 +95,7 @@ export default function ReportsDashboardPage() {
               <CardDescription>Persentase kehadiran siswa bulan ini</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="h-[300px] w-full">
+              <div className="h-75 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={attendanceData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
@@ -120,7 +120,7 @@ export default function ReportsDashboardPage() {
               <CardDescription>Berdasarkan data tahun ajaran ini</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col items-center justify-center">
-              <div className="h-[200px] w-full">
+              <div className="h-50 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -169,9 +169,9 @@ export default function ReportsDashboardPage() {
                   <div key={student.id} className="p-4 rounded-xl border bg-card hover:border-emerald-200 hover:shadow-sm transition-all group">
                     <div className="flex items-center justify-between mb-3">
                       <Badge variant="secondary" className={cn(
-                        idx === 0 ? "bg-amber-100 text-amber-700" : 
-                        idx === 1 ? "bg-slate-200 text-slate-700" : 
-                        idx === 2 ? "bg-orange-100 text-orange-700" : "bg-emerald-50 text-emerald-700"
+                        idx === 0 ? "bg-amber-100 text-amber-700" :
+                          idx === 1 ? "bg-slate-200 text-slate-700" :
+                            idx === 2 ? "bg-orange-100 text-orange-700" : "bg-emerald-50 text-emerald-700"
                       )}>
                         #{idx + 1}
                       </Badge>

@@ -24,6 +24,7 @@ import {
   CalendarDays,
   Volume2,
   VolumeX,
+  ShieldAlert,
 } from 'lucide-react';
 import { supabase } from '@/services/supabase.client';
 import { attendanceService } from '../services/attendance.service';
@@ -31,6 +32,7 @@ import { getSchoolDateString, isAfterDeadline } from '../services/gps.utils';
 import { getJavaneseDateInfo } from '../utils/javaneseCalendar';
 import { BarcodeScanner } from '../components/BarcodeScanner';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
+import { getEffectiveRoles } from '@/modules/admin/types/user-management.types';
 import { useTranslation } from '@/hooks/useTranslation';
 import { AttendanceMap } from '@/components/map/AttendanceMap';
 import { useStudentHolidayLock } from '../hooks/useStudentHolidayLock';
@@ -56,6 +58,17 @@ const OFFLINE_QUEUE_STORAGE_PREFIX = 'sekolaherp_kiosk_offline_queue_';
 const STUDENT_CACHE_STORAGE_PREFIX = 'sekolaherp_kiosk_student_cache_';
 const CHECKED_IN_CACHE_STORAGE_PREFIX = 'sekolaherp_kiosk_checkedin_';
 const SCHOOL_META_STORAGE_PREFIX = 'sekolaherp_kiosk_school_meta_';
+const KIOSK_CONFIG_STORAGE_PREFIX = 'sekolaherp_kiosk_config_';
+
+const KIOSK_ALLOWED_ROLES = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'KEPALA_SEKOLAH',
+  'OPERATOR',
+  'WALI_KELAS',
+  'GURU',
+  'STAFF_TU',
+] as const;
 
 type KioskState = 'idle' | 'scanning' | 'found' | 'success' | 'already' | 'error';
 type KioskScanMode = 'AUTO' | 'CHECK_IN' | 'CHECK_OUT';
@@ -86,6 +99,11 @@ interface StudentScheduleConfig {
   checkOutStartTime: string;
   enableKiosk: boolean;
   enableCheckOut: boolean;
+}
+
+interface CachedKioskRuntimeConfig {
+  timezone: string;
+  studentConfig: StudentScheduleConfig;
 }
 
 interface SchoolBrandMeta {
@@ -346,7 +364,6 @@ function writeDailyCheckedInMap(
       getCheckedInCacheKey(schoolId, date),
       JSON.stringify(map)
     );
-    // Bersihkan cache hari-hari sebelumnya untuk sekolah ini agar hemat kuota
     const prefix = `${CHECKED_IN_CACHE_STORAGE_PREFIX}${schoolId}_`;
     const currentKey = getCheckedInCacheKey(schoolId, date);
     for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -409,6 +426,41 @@ function writeSchoolMetaCache(schoolId: string, meta: SchoolBrandMeta) {
   }
 }
 
+function readKioskRuntimeConfigCache(
+  schoolId: string
+): CachedKioskRuntimeConfig | null {
+  if (!schoolId) return null;
+  try {
+    const raw = localStorage.getItem(`${KIOSK_CONFIG_STORAGE_PREFIX}${schoolId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedKioskRuntimeConfig>;
+    if (parsed && parsed.studentConfig && typeof parsed.timezone === 'string') {
+      return {
+        timezone: parsed.timezone,
+        studentConfig: parsed.studentConfig,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeKioskRuntimeConfigCache(
+  schoolId: string,
+  cfg: CachedKioskRuntimeConfig
+) {
+  if (!schoolId) return;
+  try {
+    localStorage.setItem(
+      `${KIOSK_CONFIG_STORAGE_PREFIX}${schoolId}`,
+      JSON.stringify(cfg)
+    );
+  } catch {
+    // Abaikan jika penyimpanan lokal penuh
+  }
+}
+
 export function StudentKioskPage() {
   const { t } = useTranslation();
   const currentLang: SupportedAttendanceLocale =
@@ -417,8 +469,22 @@ export function StudentKioskPage() {
   const defaultSpecialEventLabel = t('studentKiosk.defaultSpecialEventNote');
   const defaultHolidayLabel = t('studentKiosk.defaultHolidayName');
 
-  const { user, school } = useAuthStore();
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const { user, school, getEffectiveRoles: storeGetEffectiveRoles } = useAuthStore();
+  const effectiveRoles = useMemo(
+    () =>
+      Array.from(
+        new Set<string>([...getEffectiveRoles(user), ...storeGetEffectiveRoles()])
+      ),
+    [user, storeGetEffectiveRoles]
+  );
+  const canOperateKiosk = useMemo(
+    () =>
+      effectiveRoles.some((r) =>
+        (KIOSK_ALLOWED_ROLES as readonly string[]).includes(r)
+      ),
+    [effectiveRoles]
+  );
+  const isSuperAdmin = effectiveRoles.includes('SUPER_ADMIN');
 
   const [simSchools, setSimSchools] = useState<
     Array<{ id: string; name: string; npsn: string; logoUrl?: string | null }>
@@ -640,7 +706,7 @@ export function StudentKioskPage() {
   }, []);
 
   useEffect(() => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || !canOperateKiosk) return;
     let mounted = true;
 
     async function loadSimSchools() {
@@ -660,16 +726,14 @@ export function StudentKioskPage() {
           logoUrl?: string | null;
         }>;
         setSimSchools(list);
-        if (school?.id) setSimSchoolId(school.id);
-        else if (list.length > 0) setSimSchoolId(list[0].id);
+        setSimSchoolId((prev) => prev || school?.id || list[0]?.id || '');
       } catch {
         attendanceService
           .getAllSchoolsForSimulation()
           .then((list) => {
             if (!mounted) return;
             setSimSchools(list);
-            if (school?.id) setSimSchoolId(school.id);
-            else if (list.length > 0) setSimSchoolId(list[0].id);
+            setSimSchoolId((prev) => prev || school?.id || list[0]?.id || '');
           })
           .catch(console.error);
       }
@@ -679,7 +743,7 @@ export function StudentKioskPage() {
     return () => {
       mounted = false;
     };
-  }, [isSuperAdmin, school?.id]);
+  }, [isSuperAdmin, canOperateKiosk, school?.id]);
 
   const storeSchoolLogo =
     (school as { logoUrl?: string | null } | null)?.logoUrl ?? null;
@@ -745,7 +809,7 @@ export function StudentKioskPage() {
   }, [activeSchoolId]);
 
   const refreshStudentDirectoryCache = useCallback(async () => {
-    if (!activeSchoolId || !navigator.onLine) return;
+    if (!activeSchoolId || !canOperateKiosk || !navigator.onLine) return;
     try {
       const { data, error } = await supabase
         .from('students')
@@ -771,14 +835,14 @@ export function StudentKioskPage() {
     } catch {
       // Abaikan jika gagal memperbarui cache sementara
     }
-  }, [activeSchoolId]);
+  }, [activeSchoolId, canOperateKiosk]);
 
   useEffect(() => {
     void refreshStudentDirectoryCache();
   }, [refreshStudentDirectoryCache]);
 
   const loadStats = useCallback(async () => {
-    if (!activeSchoolId || !navigator.onLine) return;
+    if (!activeSchoolId || !canOperateKiosk || !navigator.onLine) return;
     try {
       const [summary, checkedOutRes, recentRes, todayAttRes] = await Promise.all([
         attendanceService.getSummary(activeSchoolId, today),
@@ -816,7 +880,6 @@ export function StudentKioskPage() {
         total: summary.studentTotal,
       });
 
-      // Sinkronkan cache status presensi harian siswa agar tetap akurat saat offline
       if (!todayAttRes.error && Array.isArray(todayAttRes.data)) {
         const nextCheckedInMap: Record<string, DailyCheckedInRecord> = {};
         for (const rawRow of todayAttRes.data) {
@@ -889,10 +952,12 @@ export function StudentKioskPage() {
     } catch {
       // Abaikan error statistik sementara
     }
-  }, [activeSchoolId, today, dateLocale, schoolTimezone, t]);
+  }, [activeSchoolId, canOperateKiosk, today, dateLocale, schoolTimezone, t]);
 
   const syncOfflineQueue = useCallback(async () => {
-    if (!activeSchoolId || !navigator.onLine || syncLockRef.current) return;
+    if (!activeSchoolId || !canOperateKiosk || !navigator.onLine || syncLockRef.current) {
+      return;
+    }
 
     const currentQueue = readOfflineQueue(activeSchoolId);
     if (currentQueue.length === 0) return;
@@ -900,7 +965,6 @@ export function StudentKioskPage() {
     syncLockRef.current = true;
     setIsSyncingQueue(true);
 
-    let remaining = [...currentQueue];
     let syncedCount = 0;
 
     try {
@@ -986,9 +1050,12 @@ export function StudentKioskPage() {
             }
           }
 
-          remaining = remaining.filter((q) => q.queueId !== item.queueId);
-          writeOfflineQueue(activeSchoolId, remaining);
-          setOfflineQueue(remaining);
+          // Baca ulang antrean terbaru agar scan yang masuk saat sinkronisasi berjalan tidak tertimpa
+          const latestQueue = readOfflineQueue(activeSchoolId).filter(
+            (q) => q.queueId !== item.queueId
+          );
+          writeOfflineQueue(activeSchoolId, latestQueue);
+          setOfflineQueue(latestQueue);
           syncedCount += 1;
         } catch (itemErr) {
           console.warn(
@@ -1006,7 +1073,7 @@ export function StudentKioskPage() {
       syncLockRef.current = false;
       setIsSyncingQueue(false);
     }
-  }, [activeSchoolId, studentConfig.enableCheckOut, loadStats]);
+  }, [activeSchoolId, canOperateKiosk, studentConfig.enableCheckOut, loadStats]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -1031,7 +1098,13 @@ export function StudentKioskPage() {
   }, [isOnline, activeSchoolId, offlineQueue.length, syncOfflineQueue]);
 
   useEffect(() => {
-    if (!activeSchoolId) return;
+    if (!activeSchoolId || !canOperateKiosk) return;
+
+    const cachedRuntime = readKioskRuntimeConfigCache(activeSchoolId);
+    if (cachedRuntime) {
+      setSchoolTimezone(cachedRuntime.timezone);
+      setStudentConfig(cachedRuntime.studentConfig);
+    }
 
     attendanceService
       .getSchoolCoordinates(activeSchoolId)
@@ -1048,8 +1121,8 @@ export function StudentKioskPage() {
 
         if (coords?.settings) {
           const cfg = coords.settings;
-          setSchoolTimezone(cfg.timezone || DEFAULT_SCHOOL_TIMEZONE);
-          setStudentConfig({
+          const resolvedTz = cfg.timezone || DEFAULT_SCHOOL_TIMEZONE;
+          const nextStudentConfig: StudentScheduleConfig = {
             workStartTime: cfg.studentWorkStartTime || FALLBACK_STUDENT_START,
             lateToleranceMinutes: Math.max(
               0,
@@ -1066,11 +1139,18 @@ export function StudentKioskPage() {
               typeof cfg.enableStudentCheckOut === 'boolean'
                 ? cfg.enableStudentCheckOut
                 : true,
+          };
+
+          setSchoolTimezone(resolvedTz);
+          setStudentConfig(nextStudentConfig);
+          writeKioskRuntimeConfigCache(activeSchoolId, {
+            timezone: resolvedTz,
+            studentConfig: nextStudentConfig,
           });
         }
       })
       .catch(console.error);
-  }, [activeSchoolId]);
+  }, [activeSchoolId, canOperateKiosk]);
 
   useEffect(() => {
     void loadStats();
@@ -1124,7 +1204,6 @@ export function StudentKioskPage() {
         student.id
       ];
 
-      // Cek apakah siswa sudah tercatat IZIN/SAKIT secara online hari ini
       if (onlineCacheRecord?.leaveStatus) {
         triggerSound('already');
         setResultMessage(
@@ -1138,7 +1217,6 @@ export function StudentKioskPage() {
         return;
       }
 
-      // Cek apakah siswa sudah check-out hari ini
       if (onlineCacheRecord?.checkedOut) {
         triggerSound('already');
         setResultMessage(
@@ -1217,7 +1295,6 @@ export function StudentKioskPage() {
         return;
       }
 
-      // Check-out hanya berlaku jika siswa sudah tercatat check-in hari ini
       const isCheckOutAction =
         hasCheckedInToday &&
         (scanMode === 'CHECK_OUT' ||
@@ -1319,7 +1396,7 @@ export function StudentKioskPage() {
 
   const processStudentScan = useCallback(
     async (student: FoundStudent) => {
-      if (!activeSchoolId) {
+      if (!activeSchoolId || !canOperateKiosk) {
         processingLockRef.current = false;
         return;
       }
@@ -1605,6 +1682,7 @@ export function StudentKioskPage() {
     },
     [
       activeSchoolId,
+      canOperateKiosk,
       isHolidayLocked,
       isCheckingHoliday,
       holidayName,
@@ -1628,7 +1706,7 @@ export function StudentKioskPage() {
 
   const handleScan = useCallback(
     async (code: string) => {
-      if (!activeSchoolId || processingLockRef.current) return;
+      if (!activeSchoolId || !canOperateKiosk || processingLockRef.current) return;
 
       if (isHolidayLocked || isCheckingHoliday) {
         triggerSound('error');
@@ -1727,6 +1805,7 @@ export function StudentKioskPage() {
     },
     [
       activeSchoolId,
+      canOperateKiosk,
       isHolidayLocked,
       isCheckingHoliday,
       holidayName,
@@ -1738,6 +1817,26 @@ export function StudentKioskPage() {
       t,
     ]
   );
+
+  if (!canOperateKiosk || !activeSchoolId) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background p-6 text-center">
+        <div className="max-w-md space-y-3 rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <ShieldAlert size={40} className="mx-auto text-amber-500" />
+          <h1 className="text-lg font-bold text-foreground">
+            {currentLang === 'en'
+              ? 'Authorized Kiosk Session Required'
+              : 'Sesi Operator Kiosk Diperlukan'}
+          </h1>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {currentLang === 'en'
+              ? 'Please sign in with an active school staff or operator account before launching Student Attendance Kiosk mode.'
+              : 'Silakan masuk menggunakan akun staf atau operator sekolah yang terhubung ke satuan pendidikan aktif sebelum membuka mode Kiosk Absensi.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const currentTime = nowTick.toLocaleTimeString(dateLocale, {
     timeZone: schoolTimezone,
@@ -1922,8 +2021,8 @@ export function StudentKioskPage() {
               type="button"
               onClick={toggleSound}
               className={`inline-flex items-center gap-1.5 text-xs font-semibold transition cursor-pointer ${isAudioActive
-                ? 'text-emerald-400 hover:text-emerald-300'
-                : 'text-slate-400 hover:text-slate-200'
+                  ? 'text-emerald-400 hover:text-emerald-300'
+                  : 'text-slate-400 hover:text-slate-200'
                 }`}
               title={
                 isAudioActive
@@ -1933,8 +2032,8 @@ export function StudentKioskPage() {
             >
               <span
                 className={`p-1 rounded-lg transition ${isAudioActive
-                  ? 'bg-emerald-500/15 text-emerald-400'
-                  : 'bg-white/5 text-slate-400'
+                    ? 'bg-emerald-500/15 text-emerald-400'
+                    : 'bg-white/5 text-slate-400'
                   }`}
               >
                 {isAudioActive ? <Volume2 size={14} /> : <VolumeX size={14} />}
@@ -2325,8 +2424,8 @@ export function StudentKioskPage() {
                             type="button"
                             onClick={() => setScanMode(modeOpt.id)}
                             className={`px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition cursor-pointer ${scanMode === modeOpt.id
-                              ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                              : 'bg-card/70 text-foreground border-border opacity-75 hover:opacity-100'
+                                ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                                : 'bg-card/70 text-foreground border-border opacity-75 hover:opacity-100'
                               }`}
                           >
                             {modeOpt.label}
@@ -2533,8 +2632,8 @@ export function StudentKioskPage() {
                     </div>
                     <span
                       className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${item.status === 'TERLAMBAT'
-                        ? 'bg-amber-500/20 text-amber-500'
-                        : 'bg-emerald-500/20 text-emerald-500'
+                          ? 'bg-amber-500/20 text-amber-500'
+                          : 'bg-emerald-500/20 text-emerald-500'
                         }`}
                     >
                       {item.status}

@@ -635,7 +635,7 @@ export function TeacherDetailPage() {
         teacherId: teacher.id,
         file,
         linkedUserId: teacher.userId,
-        schoolName: school?.id === teacher.schoolId ? school.name : undefined,
+        schoolName: school?.id === teacher.schoolId ? school?.name : undefined,
         teacherName: teacher.fullName,
       });
     },

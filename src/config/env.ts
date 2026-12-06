@@ -3,10 +3,8 @@
 // All env vars are accessed through this module — NEVER use import.meta.env directly elsewhere
 
 interface EnvConfig {
-  apiBaseUrl: string;
   appName: string;
   appVersion: string;
-  enableMock: boolean;
   enableDebug: boolean;
   isDev: boolean;
   isProd: boolean;
@@ -33,15 +31,30 @@ function getBoolEnv(key: string, defaultValue = false): boolean {
   return value === 'true' || value === '1';
 }
 
+function getValidatedSupabaseUrl(): string {
+  const url = getEnvVar('VITE_SUPABASE_URL', '', true).replace(/\/+$/, '');
+  if (!url) return '';
+
+  const isLocalHttp = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
+  const isHttps = /^https:\/\/[a-z0-9.-]+$/i.test(url);
+
+  if (!isHttps && !isLocalHttp) {
+    console.error('[ENV] VITE_SUPABASE_URL must use https:// (or http://localhost for local dev)');
+  }
+
+  return url;
+}
+
+const isDev = import.meta.env.DEV;
+const isProd = import.meta.env.PROD;
+
 export const env: EnvConfig = {
-  apiBaseUrl: getEnvVar('VITE_API_BASE_URL', 'http://localhost:4000/api').replace(/\/+$/, ''),
   appName: getEnvVar('VITE_APP_NAME', 'SekolahERP'),
   appVersion: getEnvVar('VITE_APP_VERSION', '1.0.0'),
-  enableMock: getBoolEnv('VITE_ENABLE_MOCK', false),
-  enableDebug: getBoolEnv('VITE_ENABLE_DEBUG', false),
-  isDev: import.meta.env.DEV,
-  isProd: import.meta.env.PROD,
-  supabaseUrl: getEnvVar('VITE_SUPABASE_URL', '', true).replace(/\/+$/, ''),
+  enableDebug: !isProd && getBoolEnv('VITE_ENABLE_DEBUG', false),
+  isDev,
+  isProd,
+  supabaseUrl: getValidatedSupabaseUrl(),
   supabaseAnonKey: getEnvVar('VITE_SUPABASE_ANON_KEY', '', true),
 };
 
