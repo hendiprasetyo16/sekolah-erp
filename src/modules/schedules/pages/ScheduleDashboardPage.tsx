@@ -1,9 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   BookOpen,
   Calendar,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Edit3,
   Filter,
@@ -14,6 +19,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   UserCheck,
   Users,
@@ -22,10 +28,16 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { getDayLabel, timeToMinutes } from '../services/schedules.service';
+import { useTranslation } from '@/hooks/useTranslation';
+import { timeToMinutes } from '../services/schedules.service';
 import { useSchedulesData } from '../hooks/useSchedulesData';
 import { ScheduleFormModal } from '../components/ScheduleFormModal';
-import type { DayOfWeekNumber, ScheduleEntryItem } from '../types/schedules.types';
+import { AutoScheduleModal } from '../components/AutoScheduleModal';
+import type {
+  DayOfWeekNumber,
+  ScheduleEntryItem,
+  SortDirection,
+} from '../types/schedules.types';
 
 interface ScheduleDashboardPageProps {
   isId?: boolean;
@@ -47,12 +59,152 @@ function getCategoryBadgeStyle(category: string): string {
   return 'bg-slate-500/10 text-slate-700 border-slate-200 dark:text-slate-300 dark:border-slate-700';
 }
 
+function SortIndicator({
+  active,
+  direction,
+}: {
+  active: boolean;
+  direction: SortDirection;
+}) {
+  if (!active) {
+    return <ArrowUpDown className="w-3.5 h-3.5 opacity-45 shrink-0" />;
+  }
+  return direction === 'asc' ? (
+    <ArrowUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+  ) : (
+    <ArrowDown className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+  );
+}
+
+interface TablePaginationBarProps {
+  totalItems: number;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
+  currentPage: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+}
+
+function TablePaginationBar({
+  totalItems,
+  pageSize,
+  onPageSizeChange,
+  currentPage,
+  totalPages,
+  onPageChange,
+}: TablePaginationBarProps) {
+  const { t } = useTranslation();
+  const [pageInput, setPageInput] = useState<string>(String(currentPage));
+
+  useEffect(() => {
+    setPageInput(String(currentPage));
+  }, [currentPage]);
+
+  if (totalItems === 0) return null;
+
+  const effectiveSize = pageSize <= 0 ? totalItems : pageSize;
+  const startItem = (currentPage - 1) * effectiveSize + 1;
+  const endItem = Math.min(currentPage * effectiveSize, totalItems);
+
+  const commitPageInput = () => {
+    const parsed = Number.parseInt(pageInput, 10);
+    if (Number.isNaN(parsed)) {
+      setPageInput(String(currentPage));
+      return;
+    }
+    const clamped = Math.min(Math.max(1, parsed), totalPages);
+    setPageInput(String(clamped));
+    if (clamped !== currentPage) {
+      onPageChange(clamped);
+    }
+  };
+
+  return (
+    <div className="px-4 py-3 border-t bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+      <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+        <span>
+          {t('schedules.paginationSummary', {
+            start: startItem,
+            end: endItem,
+            total: totalItems,
+          })}
+        </span>
+
+        <select
+          aria-label={t('schedules.rowsPerPageAria')}
+          value={pageSize}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          className="h-8 rounded-lg border border-input bg-background text-foreground px-2.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        >
+          <option value={10}>{t('schedules.rowsPerPageOption', { count: 10 })}</option>
+          <option value={20}>{t('schedules.rowsPerPageOption', { count: 20 })}</option>
+          <option value={50}>{t('schedules.rowsPerPageOption', { count: 50 })}</option>
+          <option value={0}>{t('schedules.showAllOption')}</option>
+        </select>
+      </div>
+
+      {pageSize > 0 && totalPages > 1 && (
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+            disabled={currentPage <= 1}
+            className="h-8 px-2.5 gap-1 text-xs"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t('schedules.prevPageBtn')}</span>
+          </Button>
+
+          <div className="inline-flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
+            <span>{t('schedules.pageLabel')}</span>
+            <input
+              type="number"
+              min={1}
+              max={totalPages}
+              aria-label={t('schedules.manualPageInputAria')}
+              value={pageInput}
+              onChange={(e) => setPageInput(e.target.value)}
+              onBlur={commitPageInput}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  commitPageInput();
+                }
+              }}
+              className="w-14 h-8 rounded-lg border border-input bg-background text-foreground text-center text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+            />
+            <span>{t('schedules.pageOfTotal', { total: totalPages })}</span>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+            disabled={currentPage >= totalPages}
+            className="h-8 px-2.5 gap-1 text-xs"
+          >
+            <span className="hidden sm:inline">{t('schedules.nextPageBtn')}</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ScheduleDashboardPage({
-  isId = true,
+  isId: isIdProp,
   selectedSchoolId = null,
   selectedAcademicYearId = null,
 }: ScheduleDashboardPageProps) {
+  const { t, locale } = useTranslation();
+
   const {
+    isId,
+    getLocalizedDay,
     context,
     classes,
     subjects,
@@ -75,62 +227,86 @@ export default function ScheduleDashboardPage({
     kpiSummary,
     weeklyOverview,
     filteredDaySchedule,
+    paginatedDaySchedule,
+    dailySortField,
+    dailySortDir,
+    toggleDailySort,
+    dailyPage,
+    setDailyPage,
+    dailyPageSize,
+    setDailyPageSize,
+    dailyTotalPages,
     weeklyClassMatrix,
     teacherLoadList,
+    paginatedTeacherLoadList,
+    teacherSortField,
+    teacherSortDir,
+    toggleTeacherSort,
+    teacherPage,
+    setTeacherPage,
+    teacherPageSize,
+    setTeacherPageSize,
+    teacherTotalPages,
     reload,
     removeEntry,
+    runAutoGenerate,
   } = useSchedulesData({
-    isId,
+    isId: isIdProp,
     selectedSchoolId,
     selectedAcademicYearId,
   });
 
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [isAutoGenOpen, setIsAutoGenOpen] = useState<boolean>(false);
   const [editingEntry, setEditingEntry] = useState<ScheduleEntryItem | null>(null);
   const [modalDefaultDay, setModalDefaultDay] = useState<DayOfWeekNumber>(1);
 
   const formattedTodayDate = useMemo(() => {
-    return new Intl.DateTimeFormat(isId ? 'id-ID' : 'en-US', {
-      timeZone: 'Asia/Jakarta',
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    }).format(new Date());
-  }, [isId]);
+    return new Intl.DateTimeFormat(
+      locale?.toLowerCase().startsWith('en') ? 'en-US' : 'id-ID',
+      {
+        timeZone: 'Asia/Jakarta',
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }
+    ).format(new Date());
+  }, [locale]);
 
   const statCards = useMemo(
     () => [
       {
-        label: isId ? 'Kelas Terjadwal' : 'Scheduled Classes',
+        label: t('schedules.kpiScheduledClasses'),
         value: `${kpiSummary.activeClassesCount} / ${kpiSummary.totalClassesCount}`,
-        sub: isId ? 'Kelas aktif tahun ajaran ini' : 'Active classes this academic year',
+        sub: t('schedules.kpiActiveClassesSub'),
         icon: Users,
         color: 'text-blue-600 dark:text-blue-400',
         bg: 'bg-blue-500/10',
       },
       {
-        label: isId ? 'Total Sesi Mingguan' : 'Total Weekly Sessions',
+        label: t('schedules.kpiWeeklySessions'),
         value: String(kpiSummary.totalWeeklySessions),
-        sub: isId
-          ? `${kpiSummary.activeSubjectsCount} mata pelajaran aktif`
-          : `${kpiSummary.activeSubjectsCount} active subjects`,
+        sub: t('schedules.kpiActiveSubjectsSub', {
+          count: kpiSummary.activeSubjectsCount,
+        }),
         icon: BookOpen,
         color: 'text-emerald-600 dark:text-emerald-400',
         bg: 'bg-emerald-500/10',
       },
       {
-        label: isId ? 'Guru Mengajar Hari Ini' : 'Teachers Teaching Today',
+        label: t('schedules.kpiTeachersToday'),
         value: String(kpiSummary.teachingTodayTeachersCount),
-        sub: isId
-          ? `${kpiSummary.todaySessionsCount} sesi pada ${kpiSummary.todayDayLabel}`
-          : `${kpiSummary.todaySessionsCount} sessions on ${kpiSummary.todayDayLabel}`,
+        sub: t('schedules.kpiTodaySessionsSub', {
+          count: kpiSummary.todaySessionsCount,
+          day: kpiSummary.todayDayLabel,
+        }),
         icon: MonitorPlay,
         color: 'text-amber-600 dark:text-amber-400',
         bg: 'bg-amber-500/10',
       },
     ],
-    [kpiSummary, isId]
+    [kpiSummary, t]
   );
 
   const handleOpenCreate = (dayPreset?: DayOfWeekNumber) => {
@@ -145,9 +321,13 @@ export default function ScheduleDashboardPage({
   };
 
   const handleConfirmDelete = async (entry: ScheduleEntryItem) => {
-    const promptMsg = isId
-      ? `Hapus jadwal "${entry.subjectName}" untuk kelas ${entry.className} (${getDayLabel(entry.dayOfWeek, true)}, ${entry.startTime}-${entry.endTime})?`
-      : `Delete "${entry.subjectName}" for class ${entry.className} (${getDayLabel(entry.dayOfWeek, false)}, ${entry.startTime}-${entry.endTime})?`;
+    const promptMsg = t('schedules.confirmDeleteSession', {
+      subject: entry.subjectName,
+      className: entry.className,
+      day: getLocalizedDay(entry.dayOfWeek),
+      start: entry.startTime,
+      end: entry.endTime,
+    });
     if (!window.confirm(promptMsg)) return;
     await removeEntry(entry);
   };
@@ -166,17 +346,21 @@ export default function ScheduleDashboardPage({
     );
   }
 
+  const dailyRowOffset = dailyPageSize <= 0 ? 0 : (dailyPage - 1) * dailyPageSize;
+  const teacherRowOffset =
+    teacherPageSize <= 0 ? 0 : (teacherPage - 1) * teacherPageSize;
+
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto min-w-0">
       {/* Header Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-            {isId ? 'Jadwal Pelajaran' : 'Class Schedule'}
+            {t('schedules.title')}
           </h1>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground mt-1.5">
             <span className="font-medium text-foreground/80">
-              {context?.schoolName ?? 'Sekolah'}
+              {context?.schoolName ?? t('schedules.defaultSchoolName')}
             </span>
             <span>•</span>
             {context && (
@@ -185,7 +369,9 @@ export default function ScheduleDashboardPage({
                   variant="outline"
                   className="text-xs font-medium bg-emerald-500/10 text-emerald-700 border-emerald-200 dark:text-emerald-300 dark:border-emerald-800"
                 >
-                  TA {context.academicYearName}
+                  {t('schedules.academicYearPrefix', {
+                    year: context.academicYearName,
+                  })}
                 </Badge>
                 <span>•</span>
               </>
@@ -202,18 +388,14 @@ export default function ScheduleDashboardPage({
               size="sm"
               onClick={() => setOnlyMySchedule((v) => !v)}
               className={`gap-1.5 ${onlyMySchedule
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                : ''
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : ''
                 }`}
             >
               <UserCheck className="w-4 h-4" />
               {onlyMySchedule
-                ? isId
-                  ? 'Jadwal Saya'
-                  : 'My Schedule'
-                : isId
-                  ? 'Semua Jadwal'
-                  : 'All Schedules'}
+                ? t('schedules.mySchedule')
+                : t('schedules.allSchedules')}
             </Button>
           )}
 
@@ -226,19 +408,32 @@ export default function ScheduleDashboardPage({
             className="gap-1.5"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-            {isId ? 'Muat Ulang' : 'Refresh'}
+            {t('schedules.refresh')}
           </Button>
 
           {context?.canManageSchedule && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => handleOpenCreate()}
-              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              {isId ? 'Tambah Jadwal' : 'Add Schedule'}
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAutoGenOpen(true)}
+                className="gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+              >
+                <Sparkles className="w-4 h-4" />
+                {t('schedules.generate')}
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => handleOpenCreate()}
+                className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                {t('schedules.addSchedule')}
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -248,7 +443,7 @@ export default function ScheduleDashboardPage({
         <div className="flex items-start gap-3 p-4 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-sm">
           <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <p className="font-semibold">{isId ? 'Terjadi Kendala' : 'Error Occurred'}</p>
+            <p className="font-semibold">{t('schedules.errorTitle')}</p>
             <p className="mt-0.5">{errorMessage}</p>
           </div>
         </div>
@@ -281,7 +476,7 @@ export default function ScheduleDashboardPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
-          aria-label={isId ? 'Tampilan Jadwal' : 'Schedule Views'}
+          aria-label={t('schedules.tabListAria')}
           className="inline-flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/80 overflow-x-auto max-w-full"
         >
           <button
@@ -290,12 +485,12 @@ export default function ScheduleDashboardPage({
             aria-selected={activeTab === 'TODAY'}
             onClick={() => setActiveTab('TODAY')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-all ${activeTab === 'TODAY'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
               }`}
           >
             <Calendar className="w-4 h-4 shrink-0" />
-            <span>{isId ? 'Jadwal Harian' : 'Daily Schedule'}</span>
+            <span>{t('schedules.tabDaily')}</span>
           </button>
 
           <button
@@ -304,12 +499,12 @@ export default function ScheduleDashboardPage({
             aria-selected={activeTab === 'WEEKLY_CLASS'}
             onClick={() => setActiveTab('WEEKLY_CLASS')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-all ${activeTab === 'WEEKLY_CLASS'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
               }`}
           >
             <LayoutGrid className="w-4 h-4 shrink-0" />
-            <span>{isId ? 'Matriks per Kelas' : 'Class Weekly Matrix'}</span>
+            <span>{t('schedules.tabWeeklyClass')}</span>
           </button>
 
           <button
@@ -318,12 +513,12 @@ export default function ScheduleDashboardPage({
             aria-selected={activeTab === 'TEACHER_LOAD'}
             onClick={() => setActiveTab('TEACHER_LOAD')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-all ${activeTab === 'TEACHER_LOAD'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
               }`}
           >
             <ListChecks className="w-4 h-4 shrink-0" />
-            <span>{isId ? 'Beban Mengajar Guru' : 'Teacher Workload'}</span>
+            <span>{t('schedules.tabTeacherLoad')}</span>
           </button>
         </div>
 
@@ -335,12 +530,8 @@ export default function ScheduleDashboardPage({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
                 activeTab === 'TODAY'
-                  ? isId
-                    ? 'Cari mapel, kelas, guru...'
-                    : 'Search subject, class, teacher...'
-                  : isId
-                    ? 'Cari nama guru / mapel...'
-                    : 'Search teacher / subject...'
+                  ? t('schedules.searchDailyPlaceholder')
+                  : t('schedules.searchTeacherPlaceholder')
               }
               className="pl-9 pr-8 h-9 text-sm"
             />
@@ -348,7 +539,7 @@ export default function ScheduleDashboardPage({
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                aria-label={isId ? 'Hapus pencarian' : 'Clear search'}
+                aria-label={t('schedules.clearSearchAria')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded"
               >
                 <X className="w-3.5 h-3.5" />
@@ -367,20 +558,20 @@ export default function ScheduleDashboardPage({
                 <h2 className="text-base sm:text-lg font-semibold flex items-center gap-2">
                   <Calendar className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>
-                    {isId
-                      ? `Jadwal Hari ${getDayLabel(selectedDay, true)}`
-                      : `${getDayLabel(selectedDay, false)} Schedule`}
+                    {t('schedules.dailyHeaderTitle', {
+                      day: getLocalizedDay(selectedDay),
+                    })}
                   </span>
                   {jakartaNow.dayOfWeek === selectedDay && (
                     <Badge className="bg-emerald-600 text-white hover:bg-emerald-600 text-[11px]">
-                      {isId ? 'Hari Ini' : 'Today'}
+                      {t('schedules.todayBadge')}
                     </Badge>
                   )}
                 </h2>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                  {isId
-                    ? `Menampilkan ${filteredDaySchedule.length} sesi pelajaran terjadwal`
-                    : `Showing ${filteredDaySchedule.length} scheduled sessions`}
+                  {t('schedules.showingSessionsCount', {
+                    count: filteredDaySchedule.length,
+                  })}
                 </p>
               </div>
 
@@ -393,9 +584,9 @@ export default function ScheduleDashboardPage({
                   className="gap-1.5 self-start sm:self-auto shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {isId
-                    ? `Tambah di ${getDayLabel(selectedDay, true)}`
-                    : `Add on ${getDayLabel(selectedDay, false)}`}
+                  {t('schedules.addOnDayBtn', {
+                    day: getLocalizedDay(selectedDay),
+                  })}
                 </Button>
               )}
             </div>
@@ -407,22 +598,28 @@ export default function ScheduleDashboardPage({
                 </div>
                 <div className="space-y-1">
                   <p className="font-medium text-foreground">
-                    {isId
-                      ? `Belum ada jadwal pada hari ${getDayLabel(selectedDay, true)}`
-                      : `No schedule entries for ${getDayLabel(selectedDay, false)}`}
+                    {t('schedules.emptyDayTitle', {
+                      day: getLocalizedDay(selectedDay),
+                    })}
                   </p>
                   <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
                     {searchQuery
-                      ? isId
-                        ? 'Tidak ditemukan sesi yang cocok dengan kata kunci pencarian Anda.'
-                        : 'No sessions matched your search query.'
-                      : isId
-                        ? 'Tambahkan sesi pelajaran baru atau pilih hari lain pada ringkasan mingguan.'
-                        : 'Add a new session or select another day from the weekly summary.'}
+                      ? t('schedules.emptyDaySearchDesc')
+                      : t('schedules.emptyDayDefaultDesc')}
                   </p>
                 </div>
                 {context?.canManageSchedule && !searchQuery && (
-                  <div className="pt-1">
+                  <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsAutoGenOpen(true)}
+                      className="gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      {t('schedules.generate')}
+                    </Button>
                     <Button
                       type="button"
                       size="sm"
@@ -430,126 +627,188 @@ export default function ScheduleDashboardPage({
                       className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
                     >
                       <Plus className="w-4 h-4" />
-                      {isId ? 'Tambah Sesi Pelajaran' : 'Add Lesson Session'}
+                      {t('schedules.addLessonSessionBtn')}
                     </Button>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-xs text-muted-foreground uppercase bg-muted/40 border-b">
-                    <tr>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">
-                        {isId ? 'Waktu' : 'Time'}
-                      </th>
-                      <th className="px-4 py-3 font-medium">
-                        {isId ? 'Mata Pelajaran' : 'Subject'}
-                      </th>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">
-                        {isId ? 'Kelas' : 'Class'}
-                      </th>
-                      <th className="px-4 py-3 font-medium">
-                        {isId ? 'Guru Pengampu' : 'Teacher'}
-                      </th>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">
-                        {isId ? 'Ruangan' : 'Room'}
-                      </th>
-                      {context?.canManageSchedule && (
-                        <th className="px-4 py-3 font-medium text-right whitespace-nowrap">
-                          {isId ? 'Aksi' : 'Actions'}
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="text-xs text-muted-foreground uppercase bg-muted/40 border-b">
+                      <tr>
+                        <th className="px-3.5 py-3 font-medium w-12 text-center whitespace-nowrap">
+                          {t('schedules.colNo')}
                         </th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredDaySchedule.map((item) => {
-                      const isLiveNow =
-                        jakartaNow.dayOfWeek === item.dayOfWeek &&
-                        jakartaNow.minutesNow >= timeToMinutes(item.startTime) &&
-                        jakartaNow.minutesNow < timeToMinutes(item.endTime);
+                        <th className="px-4 py-3 font-medium whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => toggleDailySort('time')}
+                            className="inline-flex items-center gap-1 hover:text-foreground transition-colors uppercase"
+                          >
+                            <span>{t('schedules.colTime')}</span>
+                            <SortIndicator
+                              active={dailySortField === 'time'}
+                              direction={dailySortDir}
+                            />
+                          </button>
+                        </th>
+                        <th className="px-4 py-3 font-medium">
+                          <button
+                            type="button"
+                            onClick={() => toggleDailySort('subjectName')}
+                            className="inline-flex items-center gap-1 hover:text-foreground transition-colors uppercase"
+                          >
+                            <span>{t('schedules.colSubject')}</span>
+                            <SortIndicator
+                              active={dailySortField === 'subjectName'}
+                              direction={dailySortDir}
+                            />
+                          </button>
+                        </th>
+                        <th className="px-4 py-3 font-medium whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => toggleDailySort('className')}
+                            className="inline-flex items-center gap-1 hover:text-foreground transition-colors uppercase"
+                          >
+                            <span>{t('schedules.colClass')}</span>
+                            <SortIndicator
+                              active={dailySortField === 'className'}
+                              direction={dailySortDir}
+                            />
+                          </button>
+                        </th>
+                        <th className="px-4 py-3 font-medium">
+                          <button
+                            type="button"
+                            onClick={() => toggleDailySort('teacherName')}
+                            className="inline-flex items-center gap-1 hover:text-foreground transition-colors uppercase"
+                          >
+                            <span>{t('schedules.colTeacher')}</span>
+                            <SortIndicator
+                              active={dailySortField === 'teacherName'}
+                              direction={dailySortDir}
+                            />
+                          </button>
+                        </th>
+                        <th className="px-4 py-3 font-medium whitespace-nowrap">
+                          {t('schedules.colRoom')}
+                        </th>
+                        {context?.canManageSchedule && (
+                          <th className="px-4 py-3 font-medium text-right whitespace-nowrap">
+                            {t('schedules.colActions')}
+                          </th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginatedDaySchedule.map((item, idx) => {
+                        const isLiveNow =
+                          jakartaNow.dayOfWeek === item.dayOfWeek &&
+                          jakartaNow.minutesNow >= timeToMinutes(item.startTime) &&
+                          jakartaNow.minutesNow < timeToMinutes(item.endTime);
 
-                      return (
-                        <tr
-                          key={item.id}
-                          className={`border-b last:border-0 transition-colors ${isLiveNow
-                            ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
-                            : 'hover:bg-muted/30'
-                            }`}
-                        >
-                          <td className="px-4 py-3.5 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5 font-medium text-foreground">
-                              <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                              <span>
-                                {item.startTime} - {item.endTime}
-                              </span>
-                            </div>
-                            {isLiveNow && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                {isId ? 'Berlangsung' : 'In Progress'}
-                              </span>
-                            )}
-                          </td>
+                        return (
+                          <tr
+                            key={item.id}
+                            className={`border-b last:border-0 transition-colors ${isLiveNow
+                                ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+                                : 'hover:bg-muted/30'
+                              }`}
+                          >
+                            <td className="px-3.5 py-3.5 text-center text-xs font-medium text-muted-foreground whitespace-nowrap">
+                              {dailyRowOffset + idx + 1}
+                            </td>
 
-                          <td className="px-4 py-3.5">
-                            <div className="font-medium text-foreground">{item.subjectName}</div>
-                            {item.notes && (
-                              <p className="text-xs text-muted-foreground mt-0.5">{item.notes}</p>
-                            )}
-                          </td>
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5 font-medium text-foreground">
+                                <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                                <span>
+                                  {item.startTime} - {item.endTime}
+                                </span>
+                              </div>
+                              {isLiveNow && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                  {t('schedules.inProgressBadge')}
+                                </span>
+                              )}
+                            </td>
 
-                          <td className="px-4 py-3.5 whitespace-nowrap">
-                            <Badge
-                              variant="outline"
-                              className={`font-medium ${getCategoryBadgeStyle(
-                                item.subjectCategory
-                              )}`}
-                            >
-                              {item.className}
-                            </Badge>
-                          </td>
+                            <td className="px-4 py-3.5">
+                              <div className="font-medium text-foreground">
+                                {item.subjectName}
+                              </div>
+                              {item.notes && (
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                  {item.notes}
+                                </p>
+                              )}
+                            </td>
 
-                          <td className="px-4 py-3.5 text-muted-foreground">
-                            {item.teacherName}
-                          </td>
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              <Badge
+                                variant="outline"
+                                className={`font-medium ${getCategoryBadgeStyle(
+                                  item.subjectCategory
+                                )}`}
+                              >
+                                {item.className}
+                              </Badge>
+                            </td>
 
-                          <td className="px-4 py-3.5 whitespace-nowrap text-muted-foreground">
-                            <div className="flex items-center gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 shrink-0" />
-                              <span>{item.room || '-'}</span>
-                            </div>
-                          </td>
+                            <td className="px-4 py-3.5 text-muted-foreground">
+                              {item.teacherName}
+                            </td>
 
-                          {context?.canManageSchedule && (
-                            <td className="px-4 py-3.5 whitespace-nowrap text-right">
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(item)}
-                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                                  title={isId ? 'Edit sesi' : 'Edit session'}
-                                >
-                                  <Edit3 className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleConfirmDelete(item)}
-                                  disabled={deletingId === item.id}
-                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
-                                  title={isId ? 'Hapus sesi' : 'Delete session'}
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                            <td className="px-4 py-3.5 whitespace-nowrap text-muted-foreground">
+                              <div className="flex items-center gap-1.5">
+                                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                <span>{item.room || '-'}</span>
                               </div>
                             </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+
+                            {context?.canManageSchedule && (
+                              <td className="px-4 py-3.5 whitespace-nowrap text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEdit(item)}
+                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                                    title={t('schedules.editSessionTitle')}
+                                  >
+                                    <Edit3 className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleConfirmDelete(item)}
+                                    disabled={deletingId === item.id}
+                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
+                                    title={t('schedules.deleteSessionTitle')}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <TablePaginationBar
+                  totalItems={filteredDaySchedule.length}
+                  pageSize={dailyPageSize}
+                  onPageSizeChange={setDailyPageSize}
+                  currentPage={dailyPage}
+                  totalPages={dailyTotalPages}
+                  onPageChange={setDailyPage}
+                />
+              </>
             )}
           </div>
 
@@ -557,14 +816,15 @@ export default function ScheduleDashboardPage({
           <div className="rounded-2xl border bg-card text-card-foreground shadow-xs p-5 space-y-4 min-w-0">
             <div>
               <h2 className="text-base sm:text-lg font-semibold">
-                {isId ? 'Ringkasan Mingguan' : 'Weekly Summary'}
+                {t('schedules.weeklySummaryTitle')}
               </h2>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                {isId
-                  ? `Klik hari untuk rincian (${context?.workDaysMode === 'FIVE_DAYS' ? '5 Hari Kerja' : '6 Hari Kerja'
-                  })`
-                  : `Click a day for details (${context?.workDaysMode === 'FIVE_DAYS' ? '5 Workdays' : '6 Workdays'
-                  })`}
+                {t('schedules.weeklySummarySub', {
+                  mode:
+                    context?.workDaysMode === 'FIVE_DAYS'
+                      ? t('schedules.workDays5')
+                      : t('schedules.workDays6'),
+                })}
               </p>
             </div>
 
@@ -575,31 +835,31 @@ export default function ScheduleDashboardPage({
                   type="button"
                   onClick={() => setSelectedDay(day.dayOfWeek)}
                   className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl border text-left transition-all ${day.isSelected
-                    ? 'bg-emerald-500/8 border-emerald-600/40 shadow-xs ring-1 ring-emerald-600/20'
-                    : 'bg-card border-border hover:bg-muted/50'
+                      ? 'bg-emerald-500/8 border-emerald-600/40 shadow-xs ring-1 ring-emerald-600/20'
+                      : 'bg-card border-border hover:bg-muted/50'
                     }`}
                 >
                   <div className="flex items-center gap-3">
                     <span
                       className={`w-2.5 h-2.5 rounded-full shrink-0 ${day.isToday
-                        ? 'bg-emerald-500 animate-pulse'
-                        : day.isSelected
-                          ? 'bg-emerald-600'
-                          : 'bg-muted-foreground/30'
+                          ? 'bg-emerald-500 animate-pulse'
+                          : day.isSelected
+                            ? 'bg-emerald-600'
+                            : 'bg-muted-foreground/30'
                         }`}
                     />
                     <div>
                       <span
                         className={`text-sm font-medium block ${day.isSelected
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-foreground'
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-foreground'
                           }`}
                       >
                         {day.label}
                       </span>
                       {day.isToday && (
                         <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                          {isId ? 'Hari ini' : 'Today'}
+                          {t('schedules.todayBadge')}
                         </span>
                       )}
                     </div>
@@ -613,7 +873,7 @@ export default function ScheduleDashboardPage({
                         : ''
                     }
                   >
-                    {day.sessions} {isId ? 'Sesi' : 'Sessions'}
+                    {t('schedules.sessionsUnit', { count: day.sessions })}
                   </Badge>
                 </button>
               ))}
@@ -630,7 +890,7 @@ export default function ScheduleDashboardPage({
               <div className="flex items-center gap-2 text-sm font-medium text-foreground">
                 <Filter className="w-4 h-4 text-emerald-600 shrink-0" />
                 <label htmlFor="class-matrix-filter" className="whitespace-nowrap">
-                  {isId ? 'Rombel / Kelas:' : 'Class:'}
+                  {t('schedules.classFilterLabel')}
                 </label>
               </div>
 
@@ -642,7 +902,7 @@ export default function ScheduleDashboardPage({
                   className="appearance-none w-full h-9 rounded-lg border border-input bg-background text-foreground pl-3 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 transition-colors"
                 >
                   {classes.length === 0 && (
-                    <option value="">{isId ? 'Belum ada kelas' : 'No classes available'}</option>
+                    <option value="">{t('schedules.noClassesOption')}</option>
                   )}
                   {classes.map((cls) => (
                     <option key={cls.id} value={cls.id}>
@@ -662,7 +922,7 @@ export default function ScheduleDashboardPage({
                 className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
               >
                 <Plus className="w-4 h-4" />
-                {isId ? 'Tambah Sesi ke Kelas Ini' : 'Add Session to Class'}
+                {t('schedules.addSessionToClassBtn')}
               </Button>
             )}
           </div>
@@ -677,7 +937,7 @@ export default function ScheduleDashboardPage({
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm sm:text-base font-semibold">{col.dayName}</h3>
                     <Badge variant="secondary" className="text-xs">
-                      {col.items.length} {isId ? 'Sesi' : 'Sessions'}
+                      {t('schedules.sessionsUnit', { count: col.items.length })}
                     </Badge>
                   </div>
                   {context?.canManageSchedule && selectedClassId && (
@@ -685,11 +945,9 @@ export default function ScheduleDashboardPage({
                       type="button"
                       onClick={() => handleOpenCreate(col.dayOfWeek)}
                       className="p-1.5 rounded-lg text-muted-foreground hover:text-emerald-600 hover:bg-emerald-500/10 transition-colors"
-                      title={
-                        isId
-                          ? `Tambah jadwal hari ${col.dayName}`
-                          : `Add schedule on ${col.dayName}`
-                      }
+                      title={t('schedules.addScheduleOnDayTitle', {
+                        day: col.dayName,
+                      })}
                     >
                       <Plus className="w-4 h-4" />
                     </button>
@@ -699,7 +957,7 @@ export default function ScheduleDashboardPage({
                 <div className="p-3.5 space-y-2.5 flex-1">
                   {col.items.length === 0 ? (
                     <div className="py-8 text-center text-xs text-muted-foreground border border-dashed rounded-xl">
-                      {isId ? 'Kosong / Tidak ada jadwal' : 'Empty / No sessions'}
+                      {t('schedules.emptyMatrixSlot')}
                     </div>
                   ) : (
                     col.items.map((item) => (
@@ -719,7 +977,7 @@ export default function ScheduleDashboardPage({
                                 type="button"
                                 onClick={() => handleOpenEdit(item)}
                                 className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted"
-                                title={isId ? 'Edit' : 'Edit'}
+                                title={t('schedules.editShort')}
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
@@ -728,7 +986,7 @@ export default function ScheduleDashboardPage({
                                 onClick={() => void handleConfirmDelete(item)}
                                 disabled={deletingId === item.id}
                                 className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                                title={isId ? 'Hapus' : 'Delete'}
+                                title={t('schedules.deleteShort')}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -765,16 +1023,16 @@ export default function ScheduleDashboardPage({
           <div className="p-5 border-b flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base sm:text-lg font-semibold">
-                {isId ? 'Rekap Beban Mengajar PTK' : 'Teacher Workload Summary'}
+                {t('schedules.teacherLoadTitle')}
               </h2>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                {isId
-                  ? 'Distribusi sesi dan durasi mengajar mingguan per guru pada tahun ajaran aktif'
-                  : 'Weekly session and teaching duration distribution per teacher in the active academic year'}
+                {t('schedules.teacherLoadSubtitle')}
               </p>
             </div>
             <Badge variant="outline" className="text-xs">
-              {teacherLoadList.length} {isId ? 'PTK Aktif' : 'Active Teachers'}
+              {t('schedules.activeTeachersBadge', {
+                count: teacherLoadList.length,
+              })}
             </Badge>
           </div>
 
@@ -782,27 +1040,79 @@ export default function ScheduleDashboardPage({
             <table className="w-full text-sm text-left">
               <thead className="text-xs text-muted-foreground uppercase bg-muted/40 border-b">
                 <tr>
-                  <th className="px-4 py-3.5 font-medium">
-                    {isId ? 'Nama Guru' : 'Teacher Name'}
+                  <th className="px-3.5 py-3.5 font-medium w-12 text-center whitespace-nowrap">
+                    {t('schedules.colNo')}
                   </th>
                   <th className="px-4 py-3.5 font-medium">
-                    {isId ? 'Mapel Ampuan' : 'Subjects'}
+                    <button
+                      type="button"
+                      onClick={() => toggleTeacherSort('fullName')}
+                      className="inline-flex items-center gap-1 hover:text-foreground transition-colors uppercase"
+                    >
+                      <span>{t('schedules.colTeacherName')}</span>
+                      <SortIndicator
+                        active={teacherSortField === 'fullName'}
+                        direction={teacherSortDir}
+                      />
+                    </button>
                   </th>
                   <th className="px-4 py-3.5 font-medium">
-                    {isId ? 'Kelas Diajar' : 'Assigned Classes'}
+                    <button
+                      type="button"
+                      onClick={() => toggleTeacherSort('subjects')}
+                      className="inline-flex items-center gap-1 hover:text-foreground transition-colors uppercase"
+                    >
+                      <span>{t('schedules.colTeacherSubjects')}</span>
+                      <SortIndicator
+                        active={teacherSortField === 'subjects'}
+                        direction={teacherSortDir}
+                      />
+                    </button>
+                  </th>
+                  <th className="px-4 py-3.5 font-medium">
+                    {t('schedules.colAssignedClasses')}
                   </th>
                   <th className="px-4 py-3.5 font-medium text-right whitespace-nowrap">
-                    {isId ? 'Total Sesi' : 'Total Sessions'}
+                    <button
+                      type="button"
+                      onClick={() => toggleTeacherSort('sessionCount')}
+                      className="inline-flex items-center justify-end gap-1 hover:text-foreground transition-colors uppercase ml-auto"
+                    >
+                      <span>{t('schedules.colTotalSessions')}</span>
+                      <SortIndicator
+                        active={teacherSortField === 'sessionCount'}
+                        direction={teacherSortDir}
+                      />
+                    </button>
                   </th>
                   <th className="px-4 py-3.5 font-medium text-right whitespace-nowrap">
-                    {isId ? 'Durasi / Minggu' : 'Hours / Week'}
+                    <button
+                      type="button"
+                      onClick={() => toggleTeacherSort('totalMinutes')}
+                      className="inline-flex items-center justify-end gap-1 hover:text-foreground transition-colors uppercase ml-auto"
+                    >
+                      <span>{t('schedules.colWeeklyHours')}</span>
+                      <SortIndicator
+                        active={teacherSortField === 'totalMinutes'}
+                        direction={teacherSortDir}
+                      />
+                    </button>
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {teacherLoadList.map(
-                  ({ teacher, sessionCount, totalHoursFormatted, uniqueClasses }) => (
-                    <tr key={teacher.id} className="border-b last:border-0 hover:bg-muted/30">
+                {paginatedTeacherLoadList.map(
+                  (
+                    { teacher, sessionCount, totalHoursFormatted, uniqueClasses },
+                    idx
+                  ) => (
+                    <tr
+                      key={teacher.id}
+                      className="border-b last:border-0 hover:bg-muted/30"
+                    >
+                      <td className="px-3.5 py-3.5 text-center text-xs font-medium text-muted-foreground whitespace-nowrap">
+                        {teacherRowOffset + idx + 1}
+                      </td>
                       <td className="px-4 py-3.5 font-medium text-foreground">
                         {teacher.fullName}
                       </td>
@@ -812,7 +1122,7 @@ export default function ScheduleDashboardPage({
                       <td className="px-4 py-3.5">
                         {uniqueClasses.length === 0 ? (
                           <span className="text-xs text-muted-foreground">
-                            {isId ? 'Belum terjadwal' : 'Not scheduled'}
+                            {t('schedules.notScheduledYet')}
                           </span>
                         ) : (
                           <div className="flex flex-wrap gap-1">
@@ -833,27 +1143,39 @@ export default function ScheduleDashboardPage({
                               : ''
                           }
                         >
-                          {sessionCount} {isId ? 'Sesi' : 'Sessions'}
+                          {t('schedules.sessionsUnit', { count: sessionCount })}
                         </Badge>
                       </td>
                       <td className="px-4 py-3.5 text-right text-muted-foreground whitespace-nowrap font-medium">
-                        {totalHoursFormatted} {isId ? 'Jam' : 'Hrs'}
+                        {t('schedules.hoursUnit', {
+                          hours: totalHoursFormatted,
+                        })}
                       </td>
                     </tr>
                   )
                 )}
                 {teacherLoadList.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-4 py-12 text-center text-muted-foreground">
-                      {isId
-                        ? 'Tidak ada data guru yang sesuai dengan pencarian.'
-                        : 'No teacher records matched your search.'}
+                    <td
+                      colSpan={6}
+                      className="px-4 py-12 text-center text-muted-foreground"
+                    >
+                      {t('schedules.emptyTeacherLoad')}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
+
+          <TablePaginationBar
+            totalItems={teacherLoadList.length}
+            pageSize={teacherPageSize}
+            onPageSizeChange={setTeacherPageSize}
+            currentPage={teacherPage}
+            totalPages={teacherTotalPages}
+            onPageChange={setTeacherPage}
+          />
         </div>
       )}
 
@@ -874,6 +1196,17 @@ export default function ScheduleDashboardPage({
           defaultClassId={selectedClassId}
           defaultDayOfWeek={modalDefaultDay}
           isId={isId}
+        />
+      )}
+
+      {/* Auto-Generate Schedule Modal */}
+      {context && (
+        <AutoScheduleModal
+          isOpen={isAutoGenOpen}
+          onClose={() => setIsAutoGenOpen(false)}
+          context={context}
+          hasClassesAndSubjects={classes.length > 0 && subjects.length > 0}
+          onGenerate={runAutoGenerate}
         />
       )}
     </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     AlertTriangle,
     ChevronDown,
@@ -10,11 +10,15 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useTranslation } from '@/hooks/useTranslation';
+import type { TranslationKey } from '@/constants/translations';
 import {
     detectScheduleConflicts,
     getDayLabel,
+    matchTeachersForSubject,
     schedulesService,
     timeToMinutes,
+    type TeacherSubjectAssignmentRecord,
 } from '../services/schedules.service';
 import type {
     DayOfWeekNumber,
@@ -59,8 +63,24 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     editingEntry,
     defaultClassId,
     defaultDayOfWeek,
-    isId = true,
+    isId: isIdProp,
 }) => {
+    const { t, locale } = useTranslation();
+
+    const isId = locale
+        ? !locale.toLowerCase().startsWith('en')
+        : isIdProp !== undefined
+            ? isIdProp
+            : true;
+
+    const getLocalizedDay = (day: DayOfWeekNumber): string => {
+        const key = `schedules.days.${day}` as TranslationKey;
+        const translated = t(key);
+        return translated && translated !== key
+            ? translated
+            : getDayLabel(day, isId);
+    };
+
     const allowedDays = useMemo<DayOfWeekNumber[]>(
         () => (workDaysMode === 'FIVE_DAYS' ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6]),
         [workDaysMode]
@@ -76,6 +96,106 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     const [notes, setNotes] = useState<string>('');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
+    const [subjectAssignments, setSubjectAssignments] = useState<
+        TeacherSubjectAssignmentRecord[]
+    >([]);
+
+    // Muat pemetaan resmi guru-mapel-kelas dari teacher_subject_assignments saat modal dibuka
+    useEffect(() => {
+        if (!isOpen || !schoolId || !academicYearId) return;
+        let cancelled = false;
+
+        schedulesService
+            .getSubjectAssignments(schoolId, academicYearId)
+            .then((records) => {
+                if (!cancelled) {
+                    setSubjectAssignments(records);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setSubjectAssignments([]);
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [isOpen, schoolId, academicYearId]);
+
+    /**
+     * Menentukan guru pengampu otomatis berdasarkan:
+     * 1. Penugasan resmi dari tabel `teacher_subject_assignments` untuk kelas & mapel terpilih
+     * 2. Guru yang sudah mengajar mapel & kelas yang sama di jadwal berjalan
+     * 3. Guru aktif yang kolom `subjects`-nya cocok dengan mata pelajaran terpilih
+     */
+    const resolveDefaultTeacherId = useCallback(
+        (
+            targetClassId: string,
+            targetSubjectId: string,
+            assignmentsList: TeacherSubjectAssignmentRecord[]
+        ): string => {
+            if (!targetSubjectId) return '';
+
+            const activeTeacherIds = new Set(
+                teachers.filter((tch) => tch.isActive).map((tch) => tch.id)
+            );
+
+            // Prioritas 1: Penugasan resmi di tabel teacher_subject_assignments (Pengampu Utama didahulukan)
+            if (targetClassId && assignmentsList.length > 0) {
+                const classMatches = assignmentsList
+                    .filter(
+                        (a) =>
+                            a.classId === targetClassId &&
+                            a.subjectId === targetSubjectId &&
+                            activeTeacherIds.has(a.teacherId)
+                    )
+                    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
+
+                if (classMatches.length > 0) {
+                    return classMatches[0].teacherId;
+                }
+            }
+
+            // Prioritas 2: Guru yang sudah terdaftar pada jadwal berjalan di kelas & mapel yang sama
+            const sameClassSubjTeacher = existingEntries.find(
+                (e) =>
+                    e.isActive &&
+                    e.classId === targetClassId &&
+                    e.subjectId === targetSubjectId &&
+                    Boolean(e.teacherId)
+            )?.teacherId;
+
+            if (sameClassSubjTeacher) {
+                return sameClassSubjTeacher;
+            }
+
+            // Prioritas 3: Fallback ke profil `teachers.subjects`
+            const subj = subjects.find((s) => s.id === targetSubjectId);
+            if (!subj) return '';
+
+            const matched = matchTeachersForSubject(subj, teachers);
+            if (matched.length === 0) return '';
+            if (matched.length === 1) return matched[0].id;
+
+            const targetClass = classes.find((c) => c.id === targetClassId);
+            if (targetClass?.homeroomTeacherId) {
+                const homeroomMatch = matched.find(
+                    (m) => m.id === targetClass.homeroomTeacherId
+                );
+                if (homeroomMatch) return homeroomMatch.id;
+            }
+
+            const sortedByLoad = [...matched].sort((a, b) => {
+                const loadA = existingEntries.filter((e) => e.teacherId === a.id).length;
+                const loadB = existingEntries.filter((e) => e.teacherId === b.id).length;
+                return loadA - loadB;
+            });
+
+            return sortedByLoad[0]?.id ?? '';
+        },
+        [classes, subjects, teachers, existingEntries]
+    );
 
     useEffect(() => {
         if (!isOpen) return;
@@ -91,9 +211,17 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
             setRoom(editingEntry.room ?? '');
             setNotes(editingEntry.notes ?? '');
         } else {
-            setClassId(defaultClassId || classes[0]?.id || '');
-            setSubjectId(subjects[0]?.id || '');
-            setTeacherId('');
+            const initialClassId = defaultClassId || classes[0]?.id || '';
+            const initialSubjectId = subjects[0]?.id || '';
+            setClassId(initialClassId);
+            setSubjectId(initialSubjectId);
+            setTeacherId(
+                resolveDefaultTeacherId(
+                    initialClassId,
+                    initialSubjectId,
+                    subjectAssignments
+                )
+            );
             setDayOfWeek(
                 defaultDayOfWeek && allowedDays.includes(defaultDayOfWeek)
                     ? defaultDayOfWeek
@@ -112,7 +240,65 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         allowedDays,
         classes,
         subjects,
+        subjectAssignments,
+        resolveDefaultTeacherId,
     ]);
+
+    const handleClassChange = (nextClassId: string) => {
+        setClassId(nextClassId);
+        if (!editingEntry) {
+            const recommended = resolveDefaultTeacherId(
+                nextClassId,
+                subjectId,
+                subjectAssignments
+            );
+            if (recommended) {
+                setTeacherId(recommended);
+            }
+        }
+    };
+
+    const handleSubjectChange = (nextSubjectId: string) => {
+        setSubjectId(nextSubjectId);
+        if (!editingEntry) {
+            setTeacherId(
+                resolveDefaultTeacherId(
+                    classId,
+                    nextSubjectId,
+                    subjectAssignments
+                )
+            );
+        }
+    };
+
+    const { assignedTeachers, matchedTeachers, otherTeachers } = useMemo(() => {
+        const assignedIds = new Set(
+            subjectAssignments
+                .filter((a) => a.classId === classId && a.subjectId === subjectId)
+                .map((a) => a.teacherId)
+        );
+
+        const assigned = teachers.filter((tch) => assignedIds.has(tch.id));
+        const selectedSubj = subjects.find((s) => s.id === subjectId);
+
+        if (!selectedSubj) {
+            const others = teachers.filter((tch) => !assignedIds.has(tch.id));
+            return { assignedTeachers: assigned, matchedTeachers: [], otherTeachers: others };
+        }
+
+        const matchedAll = matchTeachersForSubject(selectedSubj, teachers);
+        const matched = matchedAll.filter((m) => !assignedIds.has(m.id));
+        const matchedIds = new Set(matched.map((m) => m.id));
+        const others = teachers.filter(
+            (tch) => !assignedIds.has(tch.id) && !matchedIds.has(tch.id)
+        );
+
+        return {
+            assignedTeachers: assigned,
+            matchedTeachers: matched,
+            otherTeachers: others,
+        };
+    }, [classId, subjectId, subjects, teachers, subjectAssignments]);
 
     const timeInvalid = useMemo(
         () => timeToMinutes(endTime) <= timeToMinutes(startTime),
@@ -161,11 +347,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         setSubmitError(null);
 
         if (timeInvalid) {
-            setSubmitError(
-                isId
-                    ? 'Jam selesai harus lebih akhir dari jam mulai.'
-                    : 'End time must be later than start time.'
-            );
+            setSubmitError(t('schedules.errEndBeforeStart'));
             return;
         }
 
@@ -193,11 +375,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
             onClose();
         } catch (err) {
             setSubmitError(
-                err instanceof Error
-                    ? err.message
-                    : isId
-                        ? 'Terjadi kesalahan saat menyimpan jadwal.'
-                        : 'An error occurred while saving the schedule.'
+                err instanceof Error ? err.message : t('schedules.errSaveGeneric')
             );
         } finally {
             setIsSubmitting(false);
@@ -216,24 +394,18 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                     <div>
                         <h2 id="schedule-modal-title" className="text-lg font-semibold">
                             {editingEntry
-                                ? isId
-                                    ? 'Edit Sesi Jadwal'
-                                    : 'Edit Schedule Session'
-                                : isId
-                                    ? 'Tambah Sesi Jadwal Baru'
-                                    : 'Add New Schedule Session'}
+                                ? t('schedules.modalEditTitle')
+                                : t('schedules.modalCreateTitle')}
                         </h2>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                            {isId
-                                ? 'Validasi otomatis mencegah bentrok kelas, guru, dan ruangan.'
-                                : 'Automatic validation prevents class, teacher, and room conflicts.'}
+                            {t('schedules.modalSubtitle')}
                         </p>
                     </div>
                     <button
                         type="button"
                         onClick={onClose}
                         className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                        aria-label={isId ? 'Tutup modal' : 'Close modal'}
+                        aria-label={t('schedules.closeModalAria')}
                     >
                         <X className="w-4 h-4" />
                     </button>
@@ -251,7 +423,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                         <div className="space-y-1.5 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-xs">
                             <div className="font-semibold flex items-center gap-1.5">
                                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                                {isId ? 'Terdeteksi Bentrok Jadwal:' : 'Schedule Conflict Detected:'}
+                                {t('schedules.conflictDetectedTitle')}
                             </div>
                             <ul className="list-disc pl-5 space-y-0.5">
                                 {liveConflicts.map((c, i) => (
@@ -264,18 +436,18 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-1.5">
                             <label htmlFor="sched-class" className="text-sm font-medium block">
-                                {isId ? 'Kelas *' : 'Class *'}
+                                {t('schedules.labelClass')}
                             </label>
                             <div className="relative">
                                 <select
                                     id="sched-class"
                                     value={classId}
-                                    onChange={(e) => setClassId(e.target.value)}
+                                    onChange={(e) => handleClassChange(e.target.value)}
                                     required
                                     className={SELECT_FIELD_CLASS}
                                 >
                                     <option value="" disabled>
-                                        {isId ? 'Pilih Kelas' : 'Select Class'}
+                                        {t('schedules.selectClassPlaceholder')}
                                     </option>
                                     {classes.map((cls) => (
                                         <option key={cls.id} value={cls.id}>
@@ -289,7 +461,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
 
                         <div className="space-y-1.5">
                             <label htmlFor="sched-day" className="text-sm font-medium block">
-                                {isId ? 'Hari *' : 'Day *'}
+                                {t('schedules.labelDay')}
                             </label>
                             <div className="relative">
                                 <select
@@ -301,7 +473,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 >
                                     {allowedDays.map((d) => (
                                         <option key={d} value={d}>
-                                            {getDayLabel(d, isId)}
+                                            {getLocalizedDay(d)}
                                         </option>
                                     ))}
                                 </select>
@@ -312,18 +484,18 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
 
                     <div className="space-y-1.5">
                         <label htmlFor="sched-subject" className="text-sm font-medium block">
-                            {isId ? 'Mata Pelajaran *' : 'Subject *'}
+                            {t('schedules.labelSubject')}
                         </label>
                         <div className="relative">
                             <select
                                 id="sched-subject"
                                 value={subjectId}
-                                onChange={(e) => setSubjectId(e.target.value)}
+                                onChange={(e) => handleSubjectChange(e.target.value)}
                                 required
                                 className={SELECT_FIELD_CLASS}
                             >
                                 <option value="" disabled>
-                                    {isId ? 'Pilih Mata Pelajaran' : 'Select Subject'}
+                                    {t('schedules.selectSubjectPlaceholder')}
                                 </option>
                                 {subjects.map((s) => (
                                     <option key={s.id} value={s.id}>
@@ -339,13 +511,15 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                     <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
                             <label htmlFor="sched-teacher" className="text-sm font-medium">
-                                {isId ? 'Guru Pengampu' : 'Assigned Teacher'}
+                                {t('schedules.labelTeacher')}
                             </label>
                             {teacherId && (
                                 <span className="text-[11px] text-muted-foreground">
-                                    {isId ? 'Total terjadwal:' : 'Total scheduled:'}{' '}
+                                    {t('schedules.teacherTotalScheduled')}{' '}
                                     <strong>
-                                        {teacherSessionCount + 1} {isId ? 'sesi/minggu' : 'sessions/week'}
+                                        {t('schedules.teacherSessionsPerWeek', {
+                                            count: teacherSessionCount + 1,
+                                        })}
                                     </strong>
                                 </span>
                             )}
@@ -357,12 +531,20 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 onChange={(e) => setTeacherId(e.target.value)}
                                 className={SELECT_FIELD_CLASS}
                             >
-                                <option value="">
-                                    {isId ? '-- Belum Ditentukan --' : '-- Unassigned --'}
-                                </option>
-                                {teachers.map((t) => (
-                                    <option key={t.id} value={t.id}>
-                                        {t.fullName} {t.subjects ? `— ${t.subjects}` : ''}
+                                <option value="">{t('schedules.unassignedTeacherOption')}</option>
+                                {assignedTeachers.map((tch) => (
+                                    <option key={tch.id} value={tch.id}>
+                                        ✓ [Penugasan Kelas] {tch.fullName}
+                                    </option>
+                                ))}
+                                {matchedTeachers.map((tch) => (
+                                    <option key={tch.id} value={tch.id}>
+                                        ★ {tch.fullName} {tch.subjects ? `— ${tch.subjects}` : ''}
+                                    </option>
+                                ))}
+                                {otherTeachers.map((tch) => (
+                                    <option key={tch.id} value={tch.id}>
+                                        {tch.fullName} {tch.subjects ? `— ${tch.subjects}` : ''}
                                     </option>
                                 ))}
                             </select>
@@ -377,7 +559,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 className="text-sm font-medium flex items-center gap-1.5"
                             >
                                 <Clock className="w-3.5 h-3.5 text-muted-foreground" />
-                                {isId ? 'Jam Mulai *' : 'Start Time *'}
+                                {t('schedules.labelStartTime')}
                             </label>
                             <Input
                                 id="sched-start"
@@ -394,7 +576,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 className="text-sm font-medium flex items-center gap-1.5"
                             >
                                 <Clock className="w-3.5 h-3.5 text-muted-foreground" />
-                                {isId ? 'Jam Selesai *' : 'End Time *'}
+                                {t('schedules.labelEndTime')}
                             </label>
                             <Input
                                 id="sched-end"
@@ -407,11 +589,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                     </div>
 
                     {timeInvalid && (
-                        <p className="text-xs text-destructive">
-                            {isId
-                                ? 'Jam selesai harus lebih besar dari jam mulai.'
-                                : 'End time must be greater than start time.'}
-                        </p>
+                        <p className="text-xs text-destructive">{t('schedules.errEndBeforeStart')}</p>
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -421,11 +599,11 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 className="text-sm font-medium flex items-center gap-1.5"
                             >
                                 <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
-                                {isId ? 'Ruangan / Lab' : 'Room / Lab'}
+                                {t('schedules.labelRoom')}
                             </label>
                             <Input
                                 id="sched-room"
-                                placeholder={isId ? 'Contoh: Ruang 01, Lab Komputer' : 'e.g. Room 01, Computer Lab'}
+                                placeholder={t('schedules.placeholderRoom')}
                                 value={room}
                                 onChange={(e) => setRoom(e.target.value)}
                                 maxLength={80}
@@ -434,11 +612,11 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
 
                         <div className="space-y-1.5">
                             <label htmlFor="sched-notes" className="text-sm font-medium block">
-                                {isId ? 'Catatan (Opsional)' : 'Notes (Optional)'}
+                                {t('schedules.labelNotes')}
                             </label>
                             <Input
                                 id="sched-notes"
-                                placeholder={isId ? 'Misal: Praktikum / Blok 2 JP' : 'e.g. Lab session / 2 periods'}
+                                placeholder={t('schedules.placeholderNotes')}
                                 value={notes}
                                 onChange={(e) => setNotes(e.target.value)}
                                 maxLength={150}
@@ -448,7 +626,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
 
                     <div className="flex items-center justify-end gap-2 pt-4 border-t">
                         <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
-                            {isId ? 'Batal' : 'Cancel'}
+                            {t('schedules.btnCancel')}
                         </Button>
                         <Button
                             type="submit"
@@ -467,12 +645,8 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 <Save className="w-4 h-4" />
                             )}
                             {editingEntry
-                                ? isId
-                                    ? 'Simpan Perubahan'
-                                    : 'Save Changes'
-                                : isId
-                                    ? 'Simpan Jadwal'
-                                    : 'Save Schedule'}
+                                ? t('schedules.btnSaveChanges')
+                                : t('schedules.btnSaveSchedule')}
                         </Button>
                     </div>
                 </form>

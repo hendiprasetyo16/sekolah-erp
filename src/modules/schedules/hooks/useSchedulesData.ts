@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { useTeacherScope } from '@/hooks/useTeacherScope';
+import { useTranslation } from '@/hooks/useTranslation';
+import type { TranslationKey } from '@/constants/translations';
 import {
   getDayLabel,
   getJakartaNowInfo,
@@ -8,6 +10,9 @@ import {
   timeToMinutes,
 } from '../services/schedules.service';
 import type {
+  AutoScheduleOptions,
+  AutoScheduleResult,
+  DailySortField,
   DayOfWeekNumber,
   ScheduleClassOption,
   ScheduleEntryItem,
@@ -15,6 +20,8 @@ import type {
   ScheduleSubjectOption,
   ScheduleTeacherOption,
   ScheduleViewTab,
+  SortDirection,
+  TeacherLoadSortField,
 } from '../types/schedules.types';
 
 export interface UseSchedulesOptions {
@@ -24,13 +31,33 @@ export interface UseSchedulesOptions {
 }
 
 export function useSchedulesData(options?: boolean | UseSchedulesOptions) {
-  const isId = typeof options === 'boolean' ? options : options?.isId ?? true;
+  const { t, locale } = useTranslation();
+
+  const optionIsId =
+    typeof options === 'boolean' ? options : options?.isId;
+
+  const isId = locale
+    ? !locale.toLowerCase().startsWith('en')
+    : optionIsId !== undefined
+      ? optionIsId
+      : true;
+
+  const getLocalizedDay = useCallback(
+    (day: DayOfWeekNumber): string => {
+      const key = `schedules.days.${day}` as TranslationKey;
+      const translated = t(key);
+      return translated && translated !== key
+        ? translated
+        : getDayLabel(day, isId);
+    },
+    [t, isId]
+  );
+
   const overrideSchoolId =
     typeof options === 'object' ? options?.selectedSchoolId ?? null : null;
   const overrideAcademicYearId =
     typeof options === 'object' ? options?.selectedAcademicYearId ?? null : null;
 
-  // Baca sekolah aktif langsung dari Zustand auth.store (sinkron dengan tombol "Ganti Sekolah")
   const authUser = useAuthStore((state) => state.user);
   const activeSchool = useAuthStore((state) => state.school);
 
@@ -59,6 +86,23 @@ export function useSchedulesData(options?: boolean | UseSchedulesOptions) {
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [onlyMySchedule, setOnlyMySchedule] = useState<boolean>(false);
+
+  // Sorting state — Daily Schedule
+  const [dailySortField, setDailySortField] = useState<DailySortField>('time');
+  const [dailySortDir, setDailySortDir] = useState<SortDirection>('asc');
+
+  // Sorting state — Teacher Load
+  const [teacherSortField, setTeacherSortField] =
+    useState<TeacherLoadSortField>('fullName');
+  const [teacherSortDir, setTeacherSortDir] = useState<SortDirection>('asc');
+
+  // Pagination state — Daily Schedule
+  const [dailyPage, setDailyPage] = useState<number>(1);
+  const [dailyPageSize, setDailyPageSize] = useState<number>(10);
+
+  // Pagination state — Teacher Load
+  const [teacherPage, setTeacherPage] = useState<number>(1);
+  const [teacherPageSize, setTeacherPageSize] = useState<number>(10);
 
   const reload = useCallback(async () => {
     try {
@@ -157,22 +201,38 @@ export function useSchedulesData(options?: boolean | UseSchedulesOptions) {
       activeSubjectsCount: subjects.length,
       teachingTodayTeachersCount,
       todaySessionsCount: todaySessions.length,
-      todayDayLabel: getDayLabel(todayDay, isId),
+      todayDayLabel: getLocalizedDay(todayDay),
     };
-  }, [visibleEntries, classes.length, subjects.length, jakartaNow.dayOfWeek, isId]);
+  }, [
+    visibleEntries,
+    classes.length,
+    subjects.length,
+    jakartaNow.dayOfWeek,
+    getLocalizedDay,
+  ]);
 
   const weeklyOverview = useMemo(() => {
     return activeDays.map((day) => ({
       dayOfWeek: day,
-      label: getDayLabel(day, isId),
+      label: getLocalizedDay(day),
       sessions: visibleEntries.filter((e) => e.dayOfWeek === day).length,
       isToday: jakartaNow.dayOfWeek === day,
       isSelected: selectedDay === day,
     }));
-  }, [activeDays, visibleEntries, jakartaNow.dayOfWeek, selectedDay, isId]);
+  }, [
+    activeDays,
+    visibleEntries,
+    jakartaNow.dayOfWeek,
+    selectedDay,
+    getLocalizedDay,
+  ]);
 
+  // Filtered + Sorted Daily Schedule
   const filteredDaySchedule = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const sortLocale = isId ? 'id' : 'en';
+    const mult = dailySortDir === 'asc' ? 1 : -1;
+
     return visibleEntries
       .filter((e) => e.dayOfWeek === selectedDay)
       .filter((e) => {
@@ -184,28 +244,74 @@ export function useSchedulesData(options?: boolean | UseSchedulesOptions) {
           (e.room ?? '').toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-  }, [visibleEntries, selectedDay, searchQuery]);
+      .sort((a, b) => {
+        if (dailySortField === 'time') {
+          return (timeToMinutes(a.startTime) - timeToMinutes(b.startTime)) * mult;
+        }
+        if (dailySortField === 'subjectName') {
+          return a.subjectName.localeCompare(b.subjectName, sortLocale) * mult;
+        }
+        if (dailySortField === 'className') {
+          return (
+            a.className.localeCompare(b.className, sortLocale, { numeric: true }) *
+            mult
+          );
+        }
+        return a.teacherName.localeCompare(b.teacherName, sortLocale) * mult;
+      });
+  }, [visibleEntries, selectedDay, searchQuery, dailySortField, dailySortDir, isId]);
+
+  useEffect(() => {
+    setDailyPage(1);
+  }, [selectedDay, searchQuery, onlyMySchedule, dailySortField, dailySortDir, dailyPageSize]);
+
+  const dailyTotalPages = useMemo(() => {
+    if (dailyPageSize <= 0) return 1;
+    return Math.max(1, Math.ceil(filteredDaySchedule.length / dailyPageSize));
+  }, [filteredDaySchedule.length, dailyPageSize]);
+
+  const safeDailyPage = Math.min(Math.max(1, dailyPage), dailyTotalPages);
+
+  const paginatedDaySchedule = useMemo(() => {
+    if (dailyPageSize <= 0) return filteredDaySchedule;
+    const startIdx = (safeDailyPage - 1) * dailyPageSize;
+    return filteredDaySchedule.slice(startIdx, startIdx + dailyPageSize);
+  }, [filteredDaySchedule, safeDailyPage, dailyPageSize]);
+
+  const toggleDailySort = useCallback((field: DailySortField) => {
+    setDailySortField((prevField) => {
+      if (prevField === field) {
+        setDailySortDir((prevDir) => (prevDir === 'asc' ? 'desc' : 'asc'));
+        return prevField;
+      }
+      setDailySortDir('asc');
+      return field;
+    });
+  }, []);
 
   const weeklyClassMatrix = useMemo(() => {
     const classEntries = entries.filter((e) => e.classId === selectedClassId);
     return activeDays.map((day) => ({
       dayOfWeek: day,
-      dayName: getDayLabel(day, isId),
+      dayName: getLocalizedDay(day),
       items: classEntries
         .filter((e) => e.dayOfWeek === day)
         .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)),
     }));
-  }, [entries, selectedClassId, activeDays, isId]);
+  }, [entries, selectedClassId, activeDays, getLocalizedDay]);
 
+  // Filtered + Sorted Teacher Load
   const teacherLoadList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const sortLocale = isId ? 'id' : 'en';
+    const mult = teacherSortDir === 'asc' ? 1 : -1;
+
     return teachers
-      .filter((t) => {
+      .filter((tch) => {
         if (!q) return true;
         return (
-          t.fullName.toLowerCase().includes(q) ||
-          (t.subjects ?? '').toLowerCase().includes(q)
+          tch.fullName.toLowerCase().includes(q) ||
+          (tch.subjects ?? '').toLowerCase().includes(q)
         );
       })
       .map((teacher) => {
@@ -218,12 +324,57 @@ export function useSchedulesData(options?: boolean | UseSchedulesOptions) {
         return {
           teacher,
           sessionCount: teacherSessions.length,
+          totalMinutes,
           totalHoursFormatted: (totalMinutes / 60).toFixed(1),
           uniqueClasses,
         };
       })
-      .sort((a, b) => b.sessionCount - a.sessionCount);
-  }, [teachers, entries, searchQuery]);
+      .sort((a, b) => {
+        if (teacherSortField === 'fullName') {
+          return a.teacher.fullName.localeCompare(b.teacher.fullName, sortLocale) * mult;
+        }
+        if (teacherSortField === 'subjects') {
+          return (
+            (a.teacher.subjects ?? '').localeCompare(
+              b.teacher.subjects ?? '',
+              sortLocale
+            ) * mult
+          );
+        }
+        if (teacherSortField === 'sessionCount') {
+          return (a.sessionCount - b.sessionCount) * mult;
+        }
+        return (a.totalMinutes - b.totalMinutes) * mult;
+      });
+  }, [teachers, entries, searchQuery, teacherSortField, teacherSortDir, isId]);
+
+  useEffect(() => {
+    setTeacherPage(1);
+  }, [searchQuery, teacherSortField, teacherSortDir, teacherPageSize]);
+
+  const teacherTotalPages = useMemo(() => {
+    if (teacherPageSize <= 0) return 1;
+    return Math.max(1, Math.ceil(teacherLoadList.length / teacherPageSize));
+  }, [teacherLoadList.length, teacherPageSize]);
+
+  const safeTeacherPage = Math.min(Math.max(1, teacherPage), teacherTotalPages);
+
+  const paginatedTeacherLoadList = useMemo(() => {
+    if (teacherPageSize <= 0) return teacherLoadList;
+    const startIdx = (safeTeacherPage - 1) * teacherPageSize;
+    return teacherLoadList.slice(startIdx, startIdx + teacherPageSize);
+  }, [teacherLoadList, safeTeacherPage, teacherPageSize]);
+
+  const toggleTeacherSort = useCallback((field: TeacherLoadSortField) => {
+    setTeacherSortField((prevField) => {
+      if (prevField === field) {
+        setTeacherSortDir((prevDir) => (prevDir === 'asc' ? 'desc' : 'asc'));
+        return prevField;
+      }
+      setTeacherSortDir('asc');
+      return field;
+    });
+  }, []);
 
   const removeEntry = useCallback(
     async (entry: ScheduleEntryItem) => {
@@ -244,7 +395,28 @@ export function useSchedulesData(options?: boolean | UseSchedulesOptions) {
     [context, reload]
   );
 
+  const runAutoGenerate = useCallback(
+    async (genOptions: AutoScheduleOptions): Promise<AutoScheduleResult> => {
+      if (!context) {
+        throw new Error('Konteks sekolah belum siap.');
+      }
+      const result = await schedulesService.autoGenerateSchedule({
+        context,
+        classes,
+        subjects,
+        teachers,
+        existingEntries: entries,
+        options: genOptions,
+      });
+      await reload();
+      return result;
+    },
+    [context, classes, subjects, teachers, entries, reload]
+  );
+
   return {
+    isId,
+    getLocalizedDay,
     context,
     classes,
     subjects,
@@ -266,10 +438,36 @@ export function useSchedulesData(options?: boolean | UseSchedulesOptions) {
     setOnlyMySchedule,
     kpiSummary,
     weeklyOverview,
+
+    // Daily table + sorting + pagination
     filteredDaySchedule,
+    paginatedDaySchedule,
+    dailySortField,
+    dailySortDir,
+    toggleDailySort,
+    dailyPage: safeDailyPage,
+    setDailyPage,
+    dailyPageSize,
+    setDailyPageSize,
+    dailyTotalPages,
+
+    // Matrix
     weeklyClassMatrix,
+
+    // Teacher load + sorting + pagination
     teacherLoadList,
+    paginatedTeacherLoadList,
+    teacherSortField,
+    teacherSortDir,
+    toggleTeacherSort,
+    teacherPage: safeTeacherPage,
+    setTeacherPage,
+    teacherPageSize,
+    setTeacherPageSize,
+    teacherTotalPages,
+
     reload,
     removeEntry,
+    runAutoGenerate,
   };
 }

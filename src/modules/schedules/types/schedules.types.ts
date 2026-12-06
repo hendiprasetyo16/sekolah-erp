@@ -4,6 +4,28 @@ export type DayOfWeekNumber = 1 | 2 | 3 | 4 | 5 | 6;
 
 export type ScheduleViewTab = 'TODAY' | 'WEEKLY_CLASS' | 'TEACHER_LOAD';
 
+export type DailySortField = 'time' | 'subjectName' | 'className' | 'teacherName';
+
+export type TeacherLoadSortField = 'fullName' | 'subjects' | 'sessionCount' | 'totalMinutes';
+
+export type SortDirection = 'asc' | 'desc';
+
+export type AutoScheduleMode = 'FILL_EMPTY' | 'REPLACE_ALL';
+
+export interface AutoScheduleOptions {
+  mode: AutoScheduleMode;
+  sessionDurationMinutes: number; // misal 90 (2 JP) atau 45 (1 JP)
+  sessionsPerSubjectPerWeek: number; // default 1
+  includeUnmatchedSubjects: boolean;
+  autoAssignRoom: boolean;
+}
+
+export interface AutoScheduleResult {
+  createdCount: number;
+  skippedCount: number;
+  unassignedTeacherCount: number;
+}
+
 export interface ScheduleSchoolContext {
   schoolId: string;
   schoolName: string;

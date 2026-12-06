@@ -1,5 +1,7 @@
 import { supabase } from '@/services/supabase.client';
 import type {
+  AutoScheduleOptions,
+  AutoScheduleResult,
   DayOfWeekNumber,
   ScheduleBundleData,
   ScheduleClassOption,
@@ -11,6 +13,15 @@ import type {
   ScheduleTeacherOption,
   WorkDaysMode,
 } from '../types/schedules.types';
+
+export interface TeacherSubjectAssignmentRecord {
+  id: string;
+  teacherId: string;
+  subjectId: string;
+  classId: string;
+  weeklyHours: number;
+  isPrimary: boolean;
+}
 
 export const DAY_LABELS_ID: Record<DayOfWeekNumber, string> = {
   1: 'Senin',
@@ -53,6 +64,13 @@ export function normalizeTimeHHMM(rawTime: string | null | undefined): string {
 export function timeToMinutes(hhmm: string): number {
   const [h, m] = normalizeTimeHHMM(hhmm).split(':').map(Number);
   return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+export function minutesToHHMM(totalMinutes: number): string {
+  const safe = Math.max(0, Math.floor(totalMinutes));
+  const hh = String(Math.floor(safe / 60)).padStart(2, '0');
+  const mm = String(safe % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 export function getJakartaNowInfo(): {
@@ -100,7 +118,18 @@ export function detectScheduleConflicts(
     endTime: string;
     room: string;
   },
-  existingEntries: ScheduleEntryItem[],
+  existingEntries: Array<{
+    id?: string;
+    isActive: boolean;
+    dayOfWeek: DayOfWeekNumber;
+    startTime: string;
+    endTime: string;
+    classId: string;
+    className: string;
+    subjectName: string;
+    teacherId: string | null;
+    room: string | null;
+  }>,
   isId = true
 ): ScheduleConflictInfo[] {
   const conflicts: ScheduleConflictInfo[] = [];
@@ -157,6 +186,90 @@ export function detectScheduleConflicts(
   }
 
   return conflicts;
+}
+
+/**
+ * Membangun slot jam pelajaran harian berdasarkan jam kerja sekolah,
+ * melewati jeda istirahat pagi (10:00-10:15) & siang/Dzuhur (12:00-12:30),
+ * serta membatasi hari Jumat maksimal pukul 11:30.
+ */
+function buildDailyTimeSlots(
+  day: DayOfWeekNumber,
+  workStartTime: string,
+  workEndTime: string,
+  durationMinutes: number
+): Array<{ startTime: string; endTime: string }> {
+  const startMin = Math.max(360, timeToMinutes(workStartTime)); // minimal 06:00
+  const rawEndMin = Math.max(startMin + durationMinutes, timeToMinutes(workEndTime));
+  const dayEndMin = day === 5 ? Math.min(rawEndMin, 11 * 60 + 30) : rawEndMin;
+
+  const breaks: Array<{ start: number; end: number }> = [
+    { start: 10 * 60, end: 10 * 60 + 15 }, // Istirahat 1 (10:00 - 10:15)
+    { start: 12 * 60, end: 12 * 60 + 30 }, // Istirahat 2 / Dzuhur (12:00 - 12:30)
+  ];
+
+  const slots: Array<{ startTime: string; endTime: string }> = [];
+  let cursor = startMin;
+  let guard = 0;
+
+  while (cursor + durationMinutes <= dayEndMin && guard < 40) {
+    guard += 1;
+    const candidateEnd = cursor + durationMinutes;
+
+    const overlappingBreak = breaks.find(
+      (b) => cursor < b.end && candidateEnd > b.start
+    );
+
+    if (overlappingBreak) {
+      cursor = overlappingBreak.end;
+      continue;
+    }
+
+    slots.push({
+      startTime: minutesToHHMM(cursor),
+      endTime: minutesToHHMM(candidateEnd),
+    });
+
+    cursor = candidateEnd;
+  }
+
+  return slots;
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Mencocokkan daftar guru aktif dengan mata pelajaran berdasarkan kolom `teacher.subjects`
+ */
+export function matchTeachersForSubject(
+  subject: ScheduleSubjectOption,
+  teachers: ScheduleTeacherOption[]
+): ScheduleTeacherOption[] {
+  const activeTeachers = teachers.filter((t) => t.isActive);
+  const subjNameNorm = subject.name.trim().toLowerCase();
+  const subjCodeNorm = (subject.code ?? '').trim().toLowerCase();
+
+  return activeTeachers.filter((teacher) => {
+    if (!teacher.subjects) return false;
+    const tokens = teacher.subjects
+      .split(/[,;/|\n]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+    return tokens.some((token) => {
+      if (token === subjNameNorm) return true;
+      if (subjCodeNorm && token === subjCodeNorm) return true;
+      if (token.length >= 4 && subjNameNorm.includes(token)) return true;
+      if (subjNameNorm.length >= 4 && token.includes(subjNameNorm)) return true;
+      if (token.length === 3) {
+        const wordRegex = new RegExp(`\\b${escapeRegExp(token)}\\b`, 'i');
+        return wordRegex.test(subjNameNorm);
+      }
+      return false;
+    });
+  });
 }
 
 export const schedulesService = {
@@ -280,6 +393,37 @@ export const schedulesService = {
       currentTeacherId: (teacherRes.data?.id as string | undefined) ?? null,
       linkedClassIds,
     };
+  },
+
+  /**
+   * Mengambil data resmi penugasan guru per mapel & kelas dari `teacher_subject_assignments`.
+   * Mengembalikan array kosong secara aman jika migrasi tabel belum dijalankan.
+   */
+  async getSubjectAssignments(
+    schoolId: string,
+    academicYearId: string
+  ): Promise<TeacherSubjectAssignmentRecord[]> {
+    const { data, error } = await supabase
+      .from('teacher_subject_assignments')
+      .select('id, teacherId, subjectId, classId, weeklyHours, isPrimary')
+      .eq('schoolId', schoolId)
+      .eq('academicYearId', academicYearId)
+      .eq('isActive', true)
+      .order('isPrimary', { ascending: false })
+      .order('createdAt', { ascending: true });
+
+    if (error || !data) {
+      return [];
+    }
+
+    return data.map((row) => ({
+      id: String(row.id),
+      teacherId: String(row.teacherId),
+      subjectId: String(row.subjectId),
+      classId: String(row.classId),
+      weeklyHours: Number(row.weeklyHours ?? 2),
+      isPrimary: row.isPrimary !== false,
+    }));
   },
 
   async getBundle(schoolId: string, academicYearId: string): Promise<ScheduleBundleData> {
@@ -438,5 +582,341 @@ export const schedulesService = {
     if (error) {
       throw new Error(error.message || 'Gagal menghapus sesi jadwal.');
     }
+  },
+
+  /**
+   * Generator Jadwal Otomatis Sekali Klik dengan jaminan 0 bentrok:
+   * - Memprioritaskan pemetaan guru resmi dari `teacher_subject_assignments` per kelas & mapel.
+   * - Fallback ke pencocokan `teachers.subjects` jika suatu kelas/mapel belum memiliki penugasan.
+   */
+  async autoGenerateSchedule(params: {
+    context: ScheduleSchoolContext;
+    classes: ScheduleClassOption[];
+    subjects: ScheduleSubjectOption[];
+    teachers: ScheduleTeacherOption[];
+    existingEntries: ScheduleEntryItem[];
+    options: AutoScheduleOptions;
+  }): Promise<AutoScheduleResult> {
+    const { context, classes, subjects, teachers, existingEntries, options } = params;
+
+    if (classes.length === 0 || subjects.length === 0) {
+      throw new Error('Data kelas dan mata pelajaran aktif wajib tersedia.');
+    }
+
+    const officialAssignments = await this.getSubjectAssignments(
+      context.schoolId,
+      context.academicYearId
+    );
+
+    const activeTeacherMap = new Map<string, ScheduleTeacherOption>();
+    for (const tch of teachers) {
+      if (tch.isActive) {
+        activeTeacherMap.set(tch.id, tch);
+      }
+    }
+
+    // Peta penugasan resmi per `classId:subjectId`
+    const explicitClassSubjectTeachers = new Map<string, ScheduleTeacherOption[]>();
+    for (const assign of officialAssignments) {
+      const tch = activeTeacherMap.get(assign.teacherId);
+      if (!tch) continue;
+      const key = `${assign.classId}:${assign.subjectId}`;
+      const list = explicitClassSubjectTeachers.get(key) ?? [];
+      if (!list.some((item) => item.id === tch.id)) {
+        list.push(tch);
+      }
+      explicitClassSubjectTeachers.set(key, list);
+    }
+
+    const allowedDays: DayOfWeekNumber[] =
+      context.workDaysMode === 'FIVE_DAYS' ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6];
+
+    const slotsByDay = new Map<DayOfWeekNumber, Array<{ startTime: string; endTime: string }>>();
+    for (const day of allowedDays) {
+      slotsByDay.set(
+        day,
+        buildDailyTimeSlots(
+          day,
+          context.workStartTime,
+          context.workEndTime,
+          options.sessionDurationMinutes
+        )
+      );
+    }
+
+    const workingEntries: Array<{
+      id?: string;
+      isActive: boolean;
+      dayOfWeek: DayOfWeekNumber;
+      startTime: string;
+      endTime: string;
+      classId: string;
+      className: string;
+      subjectId: string | null;
+      subjectName: string;
+      teacherId: string | null;
+      room: string | null;
+    }> =
+      options.mode === 'REPLACE_ALL'
+        ? []
+        : existingEntries
+            .filter((e) => e.isActive)
+            .map((e) => ({
+              id: e.id,
+              isActive: true,
+              dayOfWeek: e.dayOfWeek,
+              startTime: e.startTime,
+              endTime: e.endTime,
+              classId: e.classId,
+              className: e.className,
+              subjectId: e.subjectId,
+              subjectName: e.subjectName,
+              teacherId: e.teacherId,
+              room: e.room,
+            }));
+
+    // Fallback kandidat guru berbasis kolom `teachers.subjects`
+    const fallbackSubjectTeacherPool = new Map<string, ScheduleTeacherOption[]>();
+    for (const subj of subjects) {
+      fallbackSubjectTeacherPool.set(subj.id, matchTeachersForSubject(subj, teachers));
+    }
+
+    const orderedSubjects = [...subjects].sort((a, b) => {
+      const poolA = fallbackSubjectTeacherPool.get(a.id)?.length ?? 0;
+      const poolB = fallbackSubjectTeacherPool.get(b.id)?.length ?? 0;
+      if (poolA !== poolB) return poolA - poolB;
+      return a.sortOrder - b.sortOrder;
+    });
+
+    interface ScheduleTask {
+      cls: ScheduleClassOption;
+      subj: ScheduleSubjectOption;
+      candidateTeachers: ScheduleTeacherOption[];
+    }
+
+    const tasks: ScheduleTask[] = [];
+    let skippedCount = 0;
+
+    for (let round = 0; round < options.sessionsPerSubjectPerWeek; round++) {
+      const rotatedClasses =
+        round % 2 === 0 ? classes : [...classes].reverse();
+
+      for (const cls of rotatedClasses) {
+        for (const subj of orderedSubjects) {
+          const explicitPool = explicitClassSubjectTeachers.get(`${cls.id}:${subj.id}`);
+          const candidateTeachers =
+            explicitPool && explicitPool.length > 0
+              ? explicitPool
+              : (fallbackSubjectTeacherPool.get(subj.id) ?? []);
+
+          if (candidateTeachers.length === 0 && !options.includeUnmatchedSubjects) {
+            skippedCount += 1;
+            continue;
+          }
+
+          const alreadyScheduledCount = workingEntries.filter(
+            (e) => e.classId === cls.id && e.subjectId === subj.id
+          ).length;
+
+          if (alreadyScheduledCount > round) {
+            skippedCount += 1;
+            continue;
+          }
+
+          tasks.push({ cls, subj, candidateTeachers });
+        }
+      }
+    }
+
+    const newDbRecords: Array<{
+      schoolId: string;
+      academicYearId: string;
+      classId: string;
+      subjectId: string;
+      teacherId: string | null;
+      dayOfWeek: DayOfWeekNumber;
+      startTime: string;
+      endTime: string;
+      room: string | null;
+      notes: string | null;
+      isActive: boolean;
+    }> = [];
+
+    let unassignedTeacherCount = 0;
+
+    for (const task of tasks) {
+      const { cls, subj, candidateTeachers } = task;
+      const defaultRoom = options.autoAssignRoom ? `R. ${cls.name}` : '';
+
+      const existingClassSubjTeacherId = workingEntries.find(
+        (e) => e.classId === cls.id && e.subjectId === subj.id && e.teacherId
+      )?.teacherId;
+
+      const sortedTeachers: Array<ScheduleTeacherOption | null> =
+        candidateTeachers.length > 0
+          ? [...candidateTeachers].sort((a, b) => {
+              if (existingClassSubjTeacherId) {
+                if (a.id === existingClassSubjTeacherId) return -1;
+                if (b.id === existingClassSubjTeacherId) return 1;
+              }
+              if (cls.homeroomTeacherId) {
+                if (a.id === cls.homeroomTeacherId) return -1;
+                if (b.id === cls.homeroomTeacherId) return 1;
+              }
+              const loadA = workingEntries.filter((e) => e.teacherId === a.id).length;
+              const loadB = workingEntries.filter((e) => e.teacherId === b.id).length;
+              return loadA - loadB;
+            })
+          : [null];
+
+      const sortedDays = [...allowedDays].sort((dayA, dayB) => {
+        const sameSubjA = workingEntries.some(
+          (e) => e.classId === cls.id && e.dayOfWeek === dayA && e.subjectId === subj.id
+        )
+          ? 1
+          : 0;
+        const sameSubjB = workingEntries.some(
+          (e) => e.classId === cls.id && e.dayOfWeek === dayB && e.subjectId === subj.id
+        )
+          ? 1
+          : 0;
+        if (sameSubjA !== sameSubjB) return sameSubjA - sameSubjB;
+
+        const classDayLoadA = workingEntries.filter(
+          (e) => e.classId === cls.id && e.dayOfWeek === dayA
+        ).length;
+        const classDayLoadB = workingEntries.filter(
+          (e) => e.classId === cls.id && e.dayOfWeek === dayB
+        ).length;
+        return classDayLoadA - classDayLoadB;
+      });
+
+      let placed = false;
+
+      for (const teacherCandidate of sortedTeachers) {
+        if (placed) break;
+
+        const teacherBalancedDays = [...sortedDays].sort((dayA, dayB) => {
+          const sameSubjA = workingEntries.some(
+            (e) => e.classId === cls.id && e.dayOfWeek === dayA && e.subjectId === subj.id
+          )
+            ? 1
+            : 0;
+          const sameSubjB = workingEntries.some(
+            (e) => e.classId === cls.id && e.dayOfWeek === dayB && e.subjectId === subj.id
+          )
+            ? 1
+            : 0;
+          if (sameSubjA !== sameSubjB) return sameSubjA - sameSubjB;
+
+          const classDayLoadA = workingEntries.filter(
+            (e) => e.classId === cls.id && e.dayOfWeek === dayA
+          ).length;
+          const classDayLoadB = workingEntries.filter(
+            (e) => e.classId === cls.id && e.dayOfWeek === dayB
+          ).length;
+          if (classDayLoadA !== classDayLoadB) return classDayLoadA - classDayLoadB;
+
+          if (teacherCandidate) {
+            const tLoadA = workingEntries.filter(
+              (e) => e.teacherId === teacherCandidate.id && e.dayOfWeek === dayA
+            ).length;
+            const tLoadB = workingEntries.filter(
+              (e) => e.teacherId === teacherCandidate.id && e.dayOfWeek === dayB
+            ).length;
+            return tLoadA - tLoadB;
+          }
+          return 0;
+        });
+
+        for (const day of teacherBalancedDays) {
+          if (placed) break;
+          const daySlots = slotsByDay.get(day) ?? [];
+
+          for (const slot of daySlots) {
+            const conflicts = detectScheduleConflicts(
+              {
+                classId: cls.id,
+                teacherId: teacherCandidate?.id ?? null,
+                dayOfWeek: day,
+                startTime: slot.startTime,
+                endTime: slot.endTime,
+                room: defaultRoom,
+              },
+              workingEntries,
+              true
+            );
+
+            if (conflicts.length === 0) {
+              workingEntries.push({
+                isActive: true,
+                dayOfWeek: day,
+                startTime: slot.startTime,
+                endTime: slot.endTime,
+                classId: cls.id,
+                className: cls.name,
+                subjectId: subj.id,
+                subjectName: subj.name,
+                teacherId: teacherCandidate?.id ?? null,
+                room: defaultRoom || null,
+              });
+
+              newDbRecords.push({
+                schoolId: context.schoolId,
+                academicYearId: context.academicYearId,
+                classId: cls.id,
+                subjectId: subj.id,
+                teacherId: teacherCandidate?.id ?? null,
+                dayOfWeek: day,
+                startTime: `${slot.startTime}:00`,
+                endTime: `${slot.endTime}:00`,
+                room: defaultRoom || null,
+                notes: null,
+                isActive: true,
+              });
+
+              if (!teacherCandidate) {
+                unassignedTeacherCount += 1;
+              }
+
+              placed = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (!placed) {
+        skippedCount += 1;
+      }
+    }
+
+    if (options.mode === 'REPLACE_ALL') {
+      const { error: delError } = await supabase
+        .from('schedule_entries')
+        .delete()
+        .eq('schoolId', context.schoolId)
+        .eq('academicYearId', context.academicYearId);
+
+      if (delError) {
+        throw new Error(`Gagal membersihkan jadwal lama: ${delError.message}`);
+      }
+    }
+
+    if (newDbRecords.length > 0) {
+      const { error: insertError } = await supabase
+        .from('schedule_entries')
+        .insert(newDbRecords);
+
+      if (insertError) {
+        throw new Error(`Gagal menyimpan jadwal otomatis: ${insertError.message}`);
+      }
+    }
+
+    return {
+      createdCount: newDbRecords.length,
+      skippedCount,
+      unassignedTeacherCount,
+    };
   },
 };

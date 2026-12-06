@@ -163,15 +163,173 @@ export const en = {
     totalExpense: 'Total Expense',
     balance: 'Balance',
   },
-  schedules: {
-    title: 'Scheduling',
-    byClass: 'Class Schedule',
-    byTeacher: 'Teacher Schedule',
+schedules: {
+    title: 'Class Schedule',
+    byClass: 'Class Weekly Matrix',
+    byTeacher: 'Teacher Workload',
     byRoom: 'Room Schedule',
     generate: 'Auto Generate',
     subjects: 'Subjects',
     rooms: 'Classrooms',
     conflicts: 'Schedule Conflicts',
+
+    // Header & Actions
+    defaultSchoolName: 'School',
+    academicYearPrefix: 'AY {year}',
+    mySchedule: 'My Schedule',
+    allSchedules: 'All Schedules',
+    refresh: 'Refresh',
+    addSchedule: 'Add Schedule',
+    errorTitle: 'Error Occurred',
+
+    // KPI Cards
+    kpiScheduledClasses: 'Scheduled Classes',
+    kpiActiveClassesSub: 'Active classes this academic year',
+    kpiWeeklySessions: 'Total Weekly Sessions',
+    kpiActiveSubjectsSub: '{count} active subjects',
+    kpiTeachersToday: 'Teachers Teaching Today',
+    kpiTodaySessionsSub: '{count} sessions on {day}',
+
+    // Tabs & Search
+    tabListAria: 'Schedule Views',
+    tabDaily: 'Daily Schedule',
+    tabWeeklyClass: 'Class Weekly Matrix',
+    tabTeacherLoad: 'Teacher Workload',
+    searchDailyPlaceholder: 'Search subject, class, teacher, room...',
+    searchTeacherPlaceholder: 'Search teacher / subject...',
+    clearSearchAria: 'Clear search',
+
+    // Daily Schedule Table
+    dailyHeaderTitle: '{day} Schedule',
+    todayBadge: 'Today',
+    showingSessionsCount: 'Showing {count} scheduled sessions',
+    addOnDayBtn: 'Add on {day}',
+    emptyDayTitle: 'No schedule entries for {day}',
+    emptyDaySearchDesc: 'No sessions matched your search query.',
+    emptyDayDefaultDesc:
+      'Add a new session or select another day from the weekly summary.',
+    addLessonSessionBtn: 'Add Lesson Session',
+    colNo: 'No.',
+    colTime: 'Time',
+    colSubject: 'Subject',
+    colClass: 'Class',
+    colTeacher: 'Teacher',
+    colRoom: 'Room',
+    colActions: 'Actions',
+    inProgressBadge: 'In Progress',
+    editSessionTitle: 'Edit session',
+    deleteSessionTitle: 'Delete session',
+    confirmDeleteSession:
+      'Delete "{subject}" for class {className} ({day}, {start}-{end})?',
+
+    // Weekly Sidebar
+    weeklySummaryTitle: 'Weekly Summary',
+    weeklySummarySub: 'Click a day for details ({mode})',
+    workDays5: '5 Workdays',
+    workDays6: '6 Workdays',
+    sessionsUnit: '{count} Sessions',
+
+    // Weekly Matrix Tab
+    classFilterLabel: 'Class:',
+    noClassesOption: 'No classes available',
+    addSessionToClassBtn: 'Add Session to Class',
+    addScheduleOnDayTitle: 'Add schedule on {day}',
+    emptyMatrixSlot: 'Empty / No sessions',
+    editShort: 'Edit',
+    deleteShort: 'Delete',
+
+    // Teacher Load Tab
+    teacherLoadTitle: 'Teacher Workload Summary',
+    teacherLoadSubtitle:
+      'Weekly session and teaching duration distribution per teacher in the active academic year',
+    activeTeachersBadge: '{count} Active Teachers',
+    colTeacherName: 'Teacher Name',
+    colTeacherSubjects: 'Subjects',
+    colAssignedClasses: 'Assigned Classes',
+    colTotalSessions: 'Total Sessions',
+    colWeeklyHours: 'Hours / Week',
+    notScheduledYet: 'Not scheduled',
+    hoursUnit: '{hours} Hrs',
+    emptyTeacherLoad: 'No teacher records matched your search.',
+
+    // Pagination
+    paginationSummary: 'Showing {start}–{end} of {total} records',
+    rowsPerPageAria: 'Rows per page',
+    rowsPerPageOption: '{count} / page',
+    showAllOption: 'All',
+    prevPageBtn: 'Previous',
+    nextPageBtn: 'Next',
+    pageLabel: 'Page',
+    pageOfTotal: '/ {total}',
+    manualPageInputAria: 'Enter page number',
+
+    // Form Modal
+    modalEditTitle: 'Edit Schedule Session',
+    modalCreateTitle: 'Add New Schedule Session',
+    modalSubtitle:
+      'Automatic validation prevents class, teacher, and room conflicts.',
+    closeModalAria: 'Close modal',
+    conflictDetectedTitle: 'Schedule Conflict Detected:',
+    labelClass: 'Class *',
+    selectClassPlaceholder: 'Select Class',
+    labelDay: 'Day *',
+    labelSubject: 'Subject *',
+    selectSubjectPlaceholder: 'Select Subject',
+    labelTeacher: 'Assigned Teacher',
+    teacherTotalScheduled: 'Total scheduled:',
+    teacherSessionsPerWeek: '{count} sessions/week',
+    unassignedTeacherOption: '-- Unassigned --',
+    labelStartTime: 'Start Time *',
+    labelEndTime: 'End Time *',
+    errEndBeforeStart: 'End time must be later than start time.',
+    labelRoom: 'Room / Lab',
+    placeholderRoom: 'e.g. Room 01, Computer Lab',
+    labelNotes: 'Notes (Optional)',
+    placeholderNotes: 'e.g. Lab session / 2 periods',
+    btnCancel: 'Cancel',
+    btnSaveChanges: 'Save Changes',
+    btnSaveSchedule: 'Save Schedule',
+    errSaveGeneric: 'An error occurred while saving the schedule.',
+
+    // Auto-Generate Modal & Engine
+    autoGenTitle: 'Auto-Generate Conflict-Free Schedule',
+    autoGenSubtitle:
+      'Automatically build schedules across all classes with strict teacher, class, and room conflict prevention.',
+    autoGenModeLabel: 'Generation Mode',
+    autoGenModeFillTitle: 'Fill Remaining Slots (Safe Merge)',
+    autoGenModeFillDesc:
+      'Keeps all existing sessions intact and only schedules remaining unscheduled subjects without conflicts.',
+    autoGenModeReplaceTitle: 'Reset & Regenerate All',
+    autoGenModeReplaceDesc:
+      'Clears existing sessions in this academic year and rebuilds a balanced schedule from scratch.',
+    autoGenDurationLabel: 'Session Duration (Minutes)',
+    autoGenDurationOption: '{minutes} Minutes ({jp} Periods)',
+    autoGenSessionsPerWeekLabel: 'Target Sessions / Subject / Week',
+    autoGenSessionsOption: '{count}x sessions / week',
+    autoGenIncludeUnmatchedLabel:
+      'Include subjects even if no matching teacher is assigned in staff profiles (marked as Unassigned)',
+    autoGenAutoRoomLabel:
+      'Auto-assign default classroom name (R. ClassName) when room is empty',
+    autoGenRulesNote:
+      'Built-in Rules: Fits within school hours ({start}–{end}), skips breaks (10:00–10:15 & 12:00–12:30), ends Friday by 11:30, and guarantees no teacher teaches two classes simultaneously.',
+    btnRunAutoGen: 'Generate Schedule Now',
+    btnGenerating: 'Generating Schedule...',
+    autoGenSuccessTitle: 'Schedule Generated Successfully!',
+    autoGenSuccessSummary:
+      'Created {created} conflict-free sessions ({skipped} skipped as already scheduled or slots full).',
+    autoGenUnassignedWarning:
+      '{count} sessions were scheduled without a teacher due to unmatched subject assignments.',
+    btnCloseAndView: 'Close & View Schedule',
+    errAutoGenNoData:
+      'Please ensure active Classes and Subjects exist before running the auto-generator.',  
+      days: {
+      1: 'Monday',
+      2: 'Tuesday',
+      3: 'Wednesday',
+      4: 'Thursday',
+      5: 'Friday',
+      6: 'Saturday',
+    },
   },
   inventory: {
     title: 'Facilities & Infrastructure',

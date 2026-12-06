@@ -163,17 +163,176 @@ export const id = {
     totalExpense: 'Total Pengeluaran',
     balance: 'Saldo',
   },
-  schedules: {
-    title: 'Penjadwalan',
-    byClass: 'Jadwal Kelas',
-    byTeacher: 'Jadwal Guru',
-    byRoom: 'Jadwal Ruang',
+schedules: {
+    title: 'Jadwal Pelajaran',
+    byClass: 'Matriks per Kelas',
+    byTeacher: 'Beban Mengajar Guru',
+    byRoom: 'Jadwal Ruangan',
     generate: 'Generate Otomatis',
     subjects: 'Mata Pelajaran',
     rooms: 'Ruang Kelas',
     conflicts: 'Konflik Jadwal',
+
+    // Header & Actions
+    defaultSchoolName: 'Sekolah',
+    academicYearPrefix: 'TA {year}',
+    mySchedule: 'Jadwal Saya',
+    allSchedules: 'Semua Jadwal',
+    refresh: 'Muat Ulang',
+    addSchedule: 'Tambah Jadwal',
+    errorTitle: 'Terjadi Kendala',
+
+    // KPI Cards
+    kpiScheduledClasses: 'Kelas Terjadwal',
+    kpiActiveClassesSub: 'Kelas aktif tahun ajaran ini',
+    kpiWeeklySessions: 'Total Sesi Mingguan',
+    kpiActiveSubjectsSub: '{count} mata pelajaran aktif',
+    kpiTeachersToday: 'Guru Mengajar Hari Ini',
+    kpiTodaySessionsSub: '{count} sesi pada {day}',
+
+    // Tabs & Search
+    tabListAria: 'Tampilan Jadwal',
+    tabDaily: 'Jadwal Harian',
+    tabWeeklyClass: 'Matriks per Kelas',
+    tabTeacherLoad: 'Beban Mengajar Guru',
+    searchDailyPlaceholder: 'Cari mapel, kelas, guru, ruang...',
+    searchTeacherPlaceholder: 'Cari nama guru / mapel...',
+    clearSearchAria: 'Hapus pencarian',
+
+    // Daily Schedule Table
+    dailyHeaderTitle: 'Jadwal Hari {day}',
+    todayBadge: 'Hari Ini',
+    showingSessionsCount: 'Menampilkan {count} sesi pelajaran terjadwal',
+    addOnDayBtn: 'Tambah di {day}',
+    emptyDayTitle: 'Belum ada jadwal pada hari {day}',
+    emptyDaySearchDesc:
+      'Tidak ditemukan sesi yang cocok dengan kata kunci pencarian Anda.',
+    emptyDayDefaultDesc:
+      'Tambahkan sesi pelajaran baru atau pilih hari lain pada ringkasan mingguan.',
+    addLessonSessionBtn: 'Tambah Sesi Pelajaran',
+    colNo: 'No.',
+    colTime: 'Waktu',
+    colSubject: 'Mata Pelajaran',
+    colClass: 'Kelas',
+    colTeacher: 'Guru Pengampu',
+    colRoom: 'Ruangan',
+    colActions: 'Aksi',
+    inProgressBadge: 'Berlangsung',
+    editSessionTitle: 'Edit sesi',
+    deleteSessionTitle: 'Hapus sesi',
+    confirmDeleteSession:
+      'Hapus jadwal "{subject}" untuk kelas {className} ({day}, {start}-{end})?',
+
+    // Weekly Sidebar
+    weeklySummaryTitle: 'Ringkasan Mingguan',
+    weeklySummarySub: 'Klik hari untuk rincian ({mode})',
+    workDays5: '5 Hari Kerja',
+    workDays6: '6 Hari Kerja',
+    sessionsUnit: '{count} Sesi',
+
+    // Weekly Matrix Tab
+    classFilterLabel: 'Rombel / Kelas:',
+    noClassesOption: 'Belum ada kelas',
+    addSessionToClassBtn: 'Tambah Sesi ke Kelas Ini',
+    addScheduleOnDayTitle: 'Tambah jadwal hari {day}',
+    emptyMatrixSlot: 'Kosong / Tidak ada jadwal',
+    editShort: 'Edit',
+    deleteShort: 'Hapus',
+
+    // Teacher Load Tab
+    teacherLoadTitle: 'Rekap Beban Mengajar PTK',
+    teacherLoadSubtitle:
+      'Distribusi sesi dan durasi mengajar mingguan per guru pada tahun ajaran aktif',
+    activeTeachersBadge: '{count} PTK Aktif',
+    colTeacherName: 'Nama Guru',
+    colTeacherSubjects: 'Mapel Ampuan',
+    colAssignedClasses: 'Kelas Diajar',
+    colTotalSessions: 'Total Sesi',
+    colWeeklyHours: 'Durasi / Minggu',
+    notScheduledYet: 'Belum terjadwal',
+    hoursUnit: '{hours} Jam',
+    emptyTeacherLoad: 'Tidak ada data guru yang sesuai dengan pencarian.',
+
+    // Pagination
+    paginationSummary: 'Menampilkan {start}–{end} dari {total} data',
+    rowsPerPageAria: 'Jumlah baris per halaman',
+    rowsPerPageOption: '{count} / hal',
+    showAllOption: 'Semua',
+    prevPageBtn: 'Sebelumnya',
+    nextPageBtn: 'Berikutnya',
+    pageLabel: 'Hal',
+    pageOfTotal: '/ {total}',
+    manualPageInputAria: 'Masukkan nomor halaman',
+
+    // Form Modal
+    modalEditTitle: 'Edit Sesi Jadwal',
+    modalCreateTitle: 'Tambah Sesi Jadwal Baru',
+    modalSubtitle:
+      'Validasi otomatis mencegah bentrok kelas, guru, dan ruangan.',
+    closeModalAria: 'Tutup modal',
+    conflictDetectedTitle: 'Terdeteksi Bentrok Jadwal:',
+    labelClass: 'Kelas *',
+    selectClassPlaceholder: 'Pilih Kelas',
+    labelDay: 'Hari *',
+    labelSubject: 'Mata Pelajaran *',
+    selectSubjectPlaceholder: 'Pilih Mata Pelajaran',
+    labelTeacher: 'Guru Pengampu',
+    teacherTotalScheduled: 'Total terjadwal:',
+    teacherSessionsPerWeek: '{count} sesi/minggu',
+    unassignedTeacherOption: '-- Belum Ditentukan --',
+    labelStartTime: 'Jam Mulai *',
+    labelEndTime: 'Jam Selesai *',
+    errEndBeforeStart: 'Jam selesai harus lebih akhir daripada jam mulai.',
+    labelRoom: 'Ruangan / Lab',
+    placeholderRoom: 'Contoh: Ruang 01, Lab Komputer',
+    labelNotes: 'Catatan (Opsional)',
+    placeholderNotes: 'Misal: Praktikum / Blok 2 JP',
+    btnCancel: 'Batal',
+    btnSaveChanges: 'Simpan Perubahan',
+    btnSaveSchedule: 'Simpan Jadwal',
+    errSaveGeneric: 'Terjadi kesalahan saat menyimpan jadwal.',
+
+    // Auto-Generate Modal & Engine
+    autoGenTitle: 'Generate Jadwal Otomatis (Bebas Bentrok)',
+    autoGenSubtitle:
+      'Susun jadwal pelajaran seluruh kelas secara otomatis dengan validasi anti-tabrakan guru, kelas, dan ruangan.',
+    autoGenModeLabel: 'Mode Penyusunan Jadwal',
+    autoGenModeFillTitle: 'Lengkapi Slot Kosong (Aman)',
+    autoGenModeFillDesc:
+      'Mempertahankan jadwal yang sudah ada, hanya menambahkan sesi yang belum terjadwal tanpa menabrak jadwal lama.',
+    autoGenModeReplaceTitle: 'Reset & Susun Ulang Total',
+    autoGenModeReplaceDesc:
+      'Menghapus seluruh jadwal lama pada tahun ajaran ini lalu menyusun ulang jadwal baru dari awal secara merata.',
+    autoGenDurationLabel: 'Durasi per Sesi (Menit)',
+    autoGenDurationOption: '{minutes} Menit ({jp} JP)',
+    autoGenSessionsPerWeekLabel: 'Target Sesi / Mapel / Minggu',
+    autoGenSessionsOption: '{count}x pertemuan / minggu',
+    autoGenIncludeUnmatchedLabel:
+      'Tetap jadwalkan mata pelajaran meskipun belum ada guru yang cocok di profil PTK (status guru: Belum Ditentukan)',
+    autoGenAutoRoomLabel:
+      'Isi nama ruangan otomatis (R. NamaKelas) jika kelas belum memiliki jadwal ruangan',
+    autoGenRulesNote:
+      'Aturan Otomatis: Jam pelajaran mengikuti jam kerja sekolah ({start}–{end}), melewati jeda istirahat (10:00–10:15 & 12:00–12:30), hari Jumat selesai maksimal 11:30, dan satu guru tidak pernah mengajar di 2 kelas bersamaan.',
+    btnRunAutoGen: 'Generate Jadwal Sekarang',
+    btnGenerating: 'Menyusun Jadwal...',
+    autoGenSuccessTitle: 'Jadwal Berhasil Disusun!',
+    autoGenSuccessSummary:
+      'Berhasil membuat {created} sesi baru tanpa konflik guru maupun kelas ({skipped} dilewati karena sudah terjadwal atau slot penuh).',
+    autoGenUnassignedWarning:
+      '{count} sesi dijadwalkan tanpa guru karena belum ada PTK dengan mapel yang sesuai.',
+    btnCloseAndView: 'Tutup & Lihat Jadwal',
+    errAutoGenNoData:
+      'Pastikan data Kelas dan Mata Pelajaran aktif sudah tersedia sebelum menjalankan generator otomatis.',
+      days: {
+      1: 'Senin',
+      2: 'Selasa',
+      3: 'Rabu',
+      4: 'Kamis',
+      5: 'Jumat',
+      6: 'Sabtu',
+    },
   },
-  inventory: {
+    inventory: {
     title: 'Sarana & Prasarana',
     list: 'Daftar Inventaris',
     addItem: 'Tambah Barang',
