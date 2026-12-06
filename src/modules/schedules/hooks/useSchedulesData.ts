@@ -1,3 +1,4 @@
+// src/modules/schedules/hooks/useSchedulesData.ts
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { useTeacherScope } from '@/hooks/useTeacherScope';

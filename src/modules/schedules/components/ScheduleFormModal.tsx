@@ -1,10 +1,13 @@
+// src/modules/schedules/components/ScheduleFormModal.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     AlertTriangle,
+    BookCheck,
     ChevronDown,
     Clock,
     Loader2,
     MapPin,
+    RotateCcw,
     Save,
     X,
 } from 'lucide-react';
@@ -16,6 +19,7 @@ import {
     detectScheduleConflicts,
     getDayLabel,
     matchTeachersForSubject,
+    minutesToHHMM,
     schedulesService,
     timeToMinutes,
     type TeacherSubjectAssignmentRecord,
@@ -48,6 +52,43 @@ interface ScheduleFormModalProps {
 
 const SELECT_FIELD_CLASS =
     'appearance-none w-full h-10 rounded-lg border border-input bg-background text-foreground pl-3 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 transition-colors';
+
+const MINUTES_PER_JP = 45;
+const DEFAULT_FALLBACK_DURATION_MINUTES = 90;
+const MAX_DAY_MINUTES = 23 * 60 + 59;
+
+function computeEndTimeFromDuration(startHHMM: string, durationMinutes: number): string {
+    const startMin = timeToMinutes(startHHMM);
+    const safeDuration = Math.max(15, Math.trunc(durationMinutes));
+    const endMin = Math.min(MAX_DAY_MINUTES, startMin + safeDuration);
+    return minutesToHHMM(endMin);
+}
+
+function findAssignmentForSelection(
+    assignments: TeacherSubjectAssignmentRecord[],
+    targetClassId: string,
+    targetSubjectId: string,
+    targetTeacherId?: string
+): TeacherSubjectAssignmentRecord | null {
+    if (!targetClassId || !targetSubjectId || assignments.length === 0) {
+        return null;
+    }
+
+    const pairMatches = assignments.filter(
+        (a) => a.classId === targetClassId && a.subjectId === targetSubjectId
+    );
+    if (pairMatches.length === 0) return null;
+
+    if (targetTeacherId) {
+        const teacherMatch = pairMatches.find((a) => a.teacherId === targetTeacherId);
+        if (teacherMatch) return teacherMatch;
+    }
+
+    return (
+        [...pairMatches].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))[0] ??
+        null
+    );
+}
 
 export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     isOpen,
@@ -92,6 +133,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     const [dayOfWeek, setDayOfWeek] = useState<DayOfWeekNumber>(1);
     const [startTime, setStartTime] = useState<string>('07:30');
     const [endTime, setEndTime] = useState<string>('09:00');
+    const [isEndTimeManual, setIsEndTimeManual] = useState<boolean>(false);
     const [room, setRoom] = useState<string>('');
     const [notes, setNotes] = useState<string>('');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -195,34 +237,46 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
             setDayOfWeek(editingEntry.dayOfWeek);
             setStartTime(editingEntry.startTime);
             setEndTime(editingEntry.endTime);
+            setIsEndTimeManual(true);
             setRoom(editingEntry.room ?? '');
             setNotes(editingEntry.notes ?? '');
         } else {
             const initialClassId = defaultClassId || classes[0]?.id || '';
             const initialSubjectId = subjects[0]?.id || '';
+            const initialTeacherId = resolveDefaultTeacherId(
+                initialClassId,
+                initialSubjectId,
+                subjectAssignments
+            );
+            const initialAssignment = findAssignmentForSelection(
+                subjectAssignments,
+                initialClassId,
+                initialSubjectId,
+                initialTeacherId
+            );
+            const initialStart = '07:30';
+            const initialDuration = initialAssignment
+                ? initialAssignment.weeklyHours * MINUTES_PER_JP
+                : DEFAULT_FALLBACK_DURATION_MINUTES;
+
             setClassId(initialClassId);
             setSubjectId(initialSubjectId);
-            setTeacherId(
-                resolveDefaultTeacherId(
-                    initialClassId,
-                    initialSubjectId,
-                    subjectAssignments
-                )
-            );
+            setTeacherId(initialTeacherId);
             setDayOfWeek(
                 defaultDayOfWeek && allowedDays.includes(defaultDayOfWeek)
                     ? defaultDayOfWeek
                     : 1
             );
-            setStartTime('07:30');
-            setEndTime('09:00');
+            setStartTime(initialStart);
+            setEndTime(computeEndTimeFromDuration(initialStart, initialDuration));
+            setIsEndTimeManual(false);
             setRoom('');
             setNotes('');
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, editingEntry]);
 
-    // Muat penugasan resmi guru-mapel-kelas dan selaraskan pilihan awal form
+    // Muat penugasan resmi guru-mapel-kelas dan selaraskan pilihan awal form + durasi JP
     useEffect(() => {
         if (!isOpen || !schoolId || !academicYearId) return;
         let cancelled = false;
@@ -280,15 +334,30 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 firstAssignedClass?.id ?? validRecords[0].classId;
                         }
 
+                        const resolvedTeacherId = resolveDefaultTeacherId(
+                            resolvedClassId,
+                            resolvedSubjectId,
+                            validRecords
+                        );
+                        const matchedAssign = findAssignmentForSelection(
+                            validRecords,
+                            resolvedClassId,
+                            resolvedSubjectId,
+                            resolvedTeacherId
+                        );
+
                         setSubjectId(resolvedSubjectId);
                         setClassId(resolvedClassId);
-                        setTeacherId(
-                            resolveDefaultTeacherId(
-                                resolvedClassId,
-                                resolvedSubjectId,
-                                validRecords
-                            )
-                        );
+                        setTeacherId(resolvedTeacherId);
+
+                        if (matchedAssign && !isEndTimeManual) {
+                            setEndTime(
+                                computeEndTimeFromDuration(
+                                    startTime,
+                                    matchedAssign.weeklyHours * MINUTES_PER_JP
+                                )
+                            );
+                        }
                     }
                 }
             })
@@ -301,6 +370,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         return () => {
             cancelled = true;
         };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
         isOpen,
         schoolId,
@@ -311,6 +381,25 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         subjects,
         resolveDefaultTeacherId,
     ]);
+
+    const matchedAssignment = useMemo(
+        () =>
+            findAssignmentForSelection(
+                subjectAssignments,
+                classId,
+                subjectId,
+                teacherId
+            ),
+        [subjectAssignments, classId, subjectId, teacherId]
+    );
+
+    const recommendedEndTimeFromJp = useMemo(() => {
+        if (!matchedAssignment) return null;
+        return computeEndTimeFromDuration(
+            startTime,
+            matchedAssignment.weeklyHours * MINUTES_PER_JP
+        );
+    }, [matchedAssignment, startTime]);
 
     const assignedClassIdsForSelectedSubject = useMemo(() => {
         const set = new Set<string>();
@@ -357,17 +446,44 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         return [...withAssign, ...withoutAssign];
     }, [subjects, subjectAssignments]);
 
+    const applyAutoEndTimeForSelection = (
+        targetClassId: string,
+        targetSubjectId: string,
+        targetTeacherId: string,
+        baseStartTime: string
+    ) => {
+        const assign = findAssignmentForSelection(
+            subjectAssignments,
+            targetClassId,
+            targetSubjectId,
+            targetTeacherId
+        );
+        const durationMinutes = assign
+            ? assign.weeklyHours * MINUTES_PER_JP
+            : DEFAULT_FALLBACK_DURATION_MINUTES;
+
+        setIsEndTimeManual(false);
+        setEndTime(computeEndTimeFromDuration(baseStartTime, durationMinutes));
+    };
+
     const handleClassChange = (nextClassId: string) => {
         setClassId(nextClassId);
         if (!editingEntry) {
-            const recommended = resolveDefaultTeacherId(
+            const recommendedTeacher = resolveDefaultTeacherId(
                 nextClassId,
                 subjectId,
                 subjectAssignments
             );
-            if (recommended) {
-                setTeacherId(recommended);
+            const effectiveTeacher = recommendedTeacher || teacherId;
+            if (recommendedTeacher) {
+                setTeacherId(recommendedTeacher);
             }
+            applyAutoEndTimeForSelection(
+                nextClassId,
+                subjectId,
+                effectiveTeacher,
+                startTime
+            );
         }
     };
 
@@ -395,14 +511,67 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         }
 
         if (!editingEntry) {
-            setTeacherId(
-                resolveDefaultTeacherId(
-                    effectiveClassId,
-                    nextSubjectId,
-                    subjectAssignments
-                )
+            const nextTeacherId = resolveDefaultTeacherId(
+                effectiveClassId,
+                nextSubjectId,
+                subjectAssignments
+            );
+            setTeacherId(nextTeacherId);
+            applyAutoEndTimeForSelection(
+                effectiveClassId,
+                nextSubjectId,
+                nextTeacherId,
+                startTime
             );
         }
+    };
+
+    const handleTeacherChange = (nextTeacherId: string) => {
+        setTeacherId(nextTeacherId);
+        if (!editingEntry && !isEndTimeManual) {
+            const assign = findAssignmentForSelection(
+                subjectAssignments,
+                classId,
+                subjectId,
+                nextTeacherId
+            );
+            if (assign) {
+                setEndTime(
+                    computeEndTimeFromDuration(
+                        startTime,
+                        assign.weeklyHours * MINUTES_PER_JP
+                    )
+                );
+            }
+        }
+    };
+
+    const handleStartTimeChange = (nextStartTime: string) => {
+        const prevDuration = Math.max(
+            15,
+            timeToMinutes(endTime) - timeToMinutes(startTime)
+        );
+        setStartTime(nextStartTime);
+
+        if (!nextStartTime) return;
+
+        if (!isEndTimeManual) {
+            const duration = matchedAssignment
+                ? matchedAssignment.weeklyHours * MINUTES_PER_JP
+                : prevDuration;
+            setEndTime(computeEndTimeFromDuration(nextStartTime, duration));
+        }
+    };
+
+    const handleEndTimeChange = (nextEndTime: string) => {
+        setEndTime(nextEndTime);
+        setIsEndTimeManual(true);
+    };
+
+    const handleApplyWeeklyHoursEndTime = () => {
+        if (!recommendedEndTimeFromJp) return;
+        setEndTime(recommendedEndTimeFromJp);
+        setIsEndTimeManual(false);
     };
 
     const { assignedTeachers, matchedTeachers, otherTeachers } = useMemo(() => {
@@ -515,6 +684,10 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
             setIsSubmitting(false);
         }
     };
+
+    const expectedTotalMinutes = matchedAssignment
+        ? matchedAssignment.weeklyHours * MINUTES_PER_JP
+        : 0;
 
     return (
         <div
@@ -697,7 +870,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                             <select
                                 id="sched-teacher"
                                 value={teacherId}
-                                onChange={(e) => setTeacherId(e.target.value)}
+                                onChange={(e) => handleTeacherChange(e.target.value)}
                                 className={SELECT_FIELD_CLASS}
                             >
                                 <option value="">{t('schedules.unassignedTeacherOption')}</option>
@@ -721,40 +894,82 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                            <label
-                                htmlFor="sched-start"
-                                className="text-sm font-medium flex items-center gap-1.5"
-                            >
-                                <Clock className="w-3.5 h-3.5 text-muted-foreground" />
-                                {t('schedules.labelStartTime')}
-                            </label>
-                            <Input
-                                id="sched-start"
-                                type="time"
-                                value={startTime}
-                                onChange={(e) => setStartTime(e.target.value)}
-                                required
-                            />
+                    <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                                <label
+                                    htmlFor="sched-start"
+                                    className="text-sm font-medium flex items-center gap-1.5"
+                                >
+                                    <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+                                    {t('schedules.labelStartTime')}
+                                </label>
+                                <Input
+                                    id="sched-start"
+                                    type="time"
+                                    value={startTime}
+                                    onChange={(e) => handleStartTimeChange(e.target.value)}
+                                    required
+                                />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <label
+                                    htmlFor="sched-end"
+                                    className="text-sm font-medium flex items-center gap-1.5"
+                                >
+                                    <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+                                    {t('schedules.labelEndTime')}
+                                </label>
+                                <Input
+                                    id="sched-end"
+                                    type="time"
+                                    value={endTime}
+                                    onChange={(e) => handleEndTimeChange(e.target.value)}
+                                    required
+                                />
+                            </div>
                         </div>
 
-                        <div className="space-y-1.5">
-                            <label
-                                htmlFor="sched-end"
-                                className="text-sm font-medium flex items-center gap-1.5"
-                            >
-                                <Clock className="w-3.5 h-3.5 text-muted-foreground" />
-                                {t('schedules.labelEndTime')}
-                            </label>
-                            <Input
-                                id="sched-end"
-                                type="time"
-                                value={endTime}
-                                onChange={(e) => setEndTime(e.target.value)}
-                                required
-                            />
-                        </div>
+                        {matchedAssignment && recommendedEndTimeFromJp && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 text-xs">
+                                <div className="flex items-center gap-1.5 text-muted-foreground">
+                                    <BookCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                    <span>
+                                        {isId ? (
+                                            <>
+                                                Penugasan resmi:{' '}
+                                                <strong className="text-foreground">
+                                                    {matchedAssignment.weeklyHours} JP
+                                                </strong>{' '}
+                                                ({expectedTotalMinutes} menit)
+                                            </>
+                                        ) : (
+                                            <>
+                                                Official assignment:{' '}
+                                                <strong className="text-foreground">
+                                                    {matchedAssignment.weeklyHours} JP
+                                                </strong>{' '}
+                                                ({expectedTotalMinutes} mins)
+                                            </>
+                                        )}
+                                    </span>
+                                </div>
+
+                                {endTime !== recommendedEndTimeFromJp && (
+                                    <button
+                                        type="button"
+                                        onClick={handleApplyWeeklyHoursEndTime}
+                                        className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                                    >
+                                        <RotateCcw className="w-3 h-3" />
+                                        {isId
+                                            ? `Atur ke ${recommendedEndTimeFromJp}`
+                                            : `Set to ${recommendedEndTimeFromJp}`}
+                                    </button>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     {timeInvalid && (

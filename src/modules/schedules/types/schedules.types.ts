@@ -1,3 +1,4 @@
+// src/modules/schedules/types/schedules.types.ts
 export type WorkDaysMode = 'FIVE_DAYS' | 'SIX_DAYS';
 
 export type DayOfWeekNumber = 1 | 2 | 3 | 4 | 5 | 6;
@@ -15,15 +16,18 @@ export type AutoScheduleMode = 'FILL_EMPTY' | 'REPLACE_ALL';
 export interface AutoScheduleOptions {
   mode: AutoScheduleMode;
   sessionDurationMinutes: number; // misal 90 (2 JP) atau 45 (1 JP)
-  sessionsPerSubjectPerWeek: number; // default 1
+  sessionsPerSubjectPerWeek: number; // default 1 (fallback jika belum ada penugasan JP resmi)
   includeUnmatchedSubjects: boolean;
   autoAssignRoom: boolean;
+  useAssignmentWeeklyHours?: boolean; // default true: gunakan weeklyHours dari teacher_subject_assignments
 }
 
 export interface AutoScheduleResult {
   createdCount: number;
   skippedCount: number;
   unassignedTeacherCount: number;
+  assignedByWeeklyHoursCount?: number;
+  fallbackSubjectCount?: number;
 }
 
 export interface ScheduleSchoolContext {
@@ -67,6 +71,7 @@ export interface ScheduleTeacherOption {
   tugasTambahan: string | null;
   photoUrl: string | null;
   isActive: boolean;
+  maxHoursPerWeek?: number;
 }
 
 export interface ScheduleEntryItem {

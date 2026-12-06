@@ -1,3 +1,4 @@
+// src/modules/schedules/pages/ScheduleDashboardPage.tsx
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -388,8 +389,8 @@ export default function ScheduleDashboardPage({
               size="sm"
               onClick={() => setOnlyMySchedule((v) => !v)}
               className={`gap-1.5 ${onlyMySchedule
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  : ''
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                : ''
                 }`}
             >
               <UserCheck className="w-4 h-4" />
@@ -485,8 +486,8 @@ export default function ScheduleDashboardPage({
             aria-selected={activeTab === 'TODAY'}
             onClick={() => setActiveTab('TODAY')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-all ${activeTab === 'TODAY'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
               }`}
           >
             <Calendar className="w-4 h-4 shrink-0" />
@@ -499,8 +500,8 @@ export default function ScheduleDashboardPage({
             aria-selected={activeTab === 'WEEKLY_CLASS'}
             onClick={() => setActiveTab('WEEKLY_CLASS')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-all ${activeTab === 'WEEKLY_CLASS'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
               }`}
           >
             <LayoutGrid className="w-4 h-4 shrink-0" />
@@ -513,8 +514,8 @@ export default function ScheduleDashboardPage({
             aria-selected={activeTab === 'TEACHER_LOAD'}
             onClick={() => setActiveTab('TEACHER_LOAD')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-all ${activeTab === 'TEACHER_LOAD'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
               }`}
           >
             <ListChecks className="w-4 h-4 shrink-0" />
@@ -714,8 +715,8 @@ export default function ScheduleDashboardPage({
                           <tr
                             key={item.id}
                             className={`border-b last:border-0 transition-colors ${isLiveNow
-                                ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
-                                : 'hover:bg-muted/30'
+                              ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+                              : 'hover:bg-muted/30'
                               }`}
                           >
                             <td className="px-3.5 py-3.5 text-center text-xs font-medium text-muted-foreground whitespace-nowrap">
@@ -835,24 +836,24 @@ export default function ScheduleDashboardPage({
                   type="button"
                   onClick={() => setSelectedDay(day.dayOfWeek)}
                   className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl border text-left transition-all ${day.isSelected
-                      ? 'bg-emerald-500/8 border-emerald-600/40 shadow-xs ring-1 ring-emerald-600/20'
-                      : 'bg-card border-border hover:bg-muted/50'
+                    ? 'bg-emerald-500/8 border-emerald-600/40 shadow-xs ring-1 ring-emerald-600/20'
+                    : 'bg-card border-border hover:bg-muted/50'
                     }`}
                 >
                   <div className="flex items-center gap-3">
                     <span
                       className={`w-2.5 h-2.5 rounded-full shrink-0 ${day.isToday
-                          ? 'bg-emerald-500 animate-pulse'
-                          : day.isSelected
-                            ? 'bg-emerald-600'
-                            : 'bg-muted-foreground/30'
+                        ? 'bg-emerald-500 animate-pulse'
+                        : day.isSelected
+                          ? 'bg-emerald-600'
+                          : 'bg-muted-foreground/30'
                         }`}
                     />
                     <div>
                       <span
                         className={`text-sm font-medium block ${day.isSelected
-                            ? 'text-emerald-700 dark:text-emerald-300'
-                            : 'text-foreground'
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-foreground'
                           }`}
                       >
                         {day.label}

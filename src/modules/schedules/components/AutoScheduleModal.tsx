@@ -1,7 +1,8 @@
 // src/modules/schedules/components/AutoScheduleModal.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     AlertTriangle,
+    BookCheck,
     CheckCircle2,
     ChevronDown,
     Loader2,
@@ -10,6 +11,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
+import {
+    schedulesService,
+    type TeacherSubjectAssignmentRecord,
+} from '../services/schedules.service';
 import type {
     AutoScheduleMode,
     AutoScheduleOptions,
@@ -35,17 +40,70 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
     hasClassesAndSubjects,
     onGenerate,
 }) => {
-    const { t } = useTranslation();
+    const { t, locale } = useTranslation();
+    const isId = locale ? !locale.toLowerCase().startsWith('en') : true;
 
     const [mode, setMode] = useState<AutoScheduleMode>('FILL_EMPTY');
     const [sessionDurationMinutes, setSessionDurationMinutes] = useState<number>(90);
     const [sessionsPerSubjectPerWeek, setSessionsPerSubjectPerWeek] = useState<number>(1);
+    const [useAssignmentWeeklyHours, setUseAssignmentWeeklyHours] = useState<boolean>(true);
     const [includeUnmatchedSubjects, setIncludeUnmatchedSubjects] = useState<boolean>(true);
     const [autoAssignRoom, setAutoAssignRoom] = useState<boolean>(true);
+
+    const [assignments, setAssignments] = useState<TeacherSubjectAssignmentRecord[]>([]);
+    const [isLoadingAssignments, setIsLoadingAssignments] = useState<boolean>(false);
 
     const [isGenerating, setIsGenerating] = useState<boolean>(false);
     const [errorText, setErrorText] = useState<string | null>(null);
     const [result, setResult] = useState<AutoScheduleResult | null>(null);
+
+    useEffect(() => {
+        if (!isOpen || !context.schoolId || !context.academicYearId) return;
+        let cancelled = false;
+
+        setIsLoadingAssignments(true);
+        schedulesService
+            .getSubjectAssignments(context.schoolId, context.academicYearId)
+            .then((records) => {
+                if (!cancelled) {
+                    setAssignments(records);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setAssignments([]);
+                }
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setIsLoadingAssignments(false);
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [isOpen, context.schoolId, context.academicYearId]);
+
+    const assignmentStats = useMemo(() => {
+        const pairJpMap = new Map<string, number>();
+        for (const item of assignments) {
+            const key = `${item.classId}:${item.subjectId}`;
+            if (!pairJpMap.has(key)) {
+                pairJpMap.set(key, Math.max(1, Math.trunc(item.weeklyHours || 2)));
+            }
+        }
+
+        let totalWeeklyJp = 0;
+        for (const jp of pairJpMap.values()) {
+            totalWeeklyJp += jp;
+        }
+
+        return {
+            assignedPairCount: pairJpMap.size,
+            totalWeeklyJp,
+        };
+    }, [assignments]);
 
     if (!isOpen) return null;
 
@@ -72,6 +130,7 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                 sessionsPerSubjectPerWeek,
                 includeUnmatchedSubjects,
                 autoAssignRoom,
+                useAssignmentWeeklyHours,
             });
             setResult(res);
         } catch (err) {
@@ -137,6 +196,16 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                         skipped: result.skippedCount,
                                     })}
                                 </p>
+
+                                {(result.assignedByWeeklyHoursCount !== undefined ||
+                                    result.fallbackSubjectCount !== undefined) && (
+                                        <p className="text-xs text-emerald-800/90 dark:text-emerald-300/90 pt-0.5">
+                                            {isId
+                                                ? `Rincian alokasi: ${result.assignedByWeeklyHoursCount ?? 0} kombinasi kelas–mapel menggunakan JP/minggu penugasan resmi, ${result.fallbackSubjectCount ?? 0} menggunakan frekuensi bawaan.`
+                                                : `Allocation breakdown: ${result.assignedByWeeklyHoursCount ?? 0} class–subject pairs used official weekly JP assignments, ${result.fallbackSubjectCount ?? 0} used default frequency.`}
+                                        </p>
+                                    )}
+
                                 {result.unassignedTeacherCount > 0 && (
                                     <p className="text-xs text-amber-700 dark:text-amber-300 font-medium pt-1">
                                         {t('schedules.autoGenUnassignedWarning', {
@@ -158,6 +227,59 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                         </div>
                     ) : (
                         <>
+                            {/* Status Sinkronisasi Penugasan Guru & Mapel (weeklyHours) */}
+                            <div className="p-3.5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 flex items-start gap-3">
+                                <BookCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                                <div className="text-xs leading-relaxed space-y-0.5">
+                                    <p className="font-semibold text-foreground">
+                                        {isId
+                                            ? 'Integrasi Penugasan Mengajar Guru (JP / Minggu)'
+                                            : 'Teacher Subject Assignment Integration (Weekly JP)'}
+                                    </p>
+                                    {isLoadingAssignments ? (
+                                        <p className="text-muted-foreground">
+                                            {isId
+                                                ? 'Memeriksa data penugasan guru & alokasi JP tahun ajaran aktif...'
+                                                : 'Checking teacher assignments and weekly JP allocations...'}
+                                        </p>
+                                    ) : assignmentStats.assignedPairCount > 0 ? (
+                                        <p className="text-muted-foreground">
+                                            {isId ? (
+                                                <>
+                                                    Terdeteksi{' '}
+                                                    <strong className="text-foreground">
+                                                        {assignmentStats.assignedPairCount} kombinasi kelas–mapel
+                                                    </strong>{' '}
+                                                    dengan total{' '}
+                                                    <strong className="text-foreground">
+                                                        {assignmentStats.totalWeeklyJp} JP/minggu
+                                                    </strong>{' '}
+                                                    pada Tahun Ajaran {context.academicYearName}.
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Detected{' '}
+                                                    <strong className="text-foreground">
+                                                        {assignmentStats.assignedPairCount} class–subject pairs
+                                                    </strong>{' '}
+                                                    totaling{' '}
+                                                    <strong className="text-foreground">
+                                                        {assignmentStats.totalWeeklyJp} weekly JP
+                                                    </strong>{' '}
+                                                    for Academic Year {context.academicYearName}.
+                                                </>
+                                            )}
+                                        </p>
+                                    ) : (
+                                        <p className="text-muted-foreground">
+                                            {isId
+                                                ? 'Belum ada data penugasan resmi di tabel Penugasan Mengajar. Generator akan memakai pengaturan frekuensi sesi bawaan di bawah.'
+                                                : 'No official subject assignments found yet. Generator will use the default weekly session frequency below.'}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+
                             <div className="space-y-2">
                                 <label className="text-sm font-medium block">
                                     {t('schedules.autoGenModeLabel')}
@@ -225,7 +347,11 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
 
                                 <div className="space-y-1.5">
                                     <label htmlFor="autogen-frequency" className="text-sm font-medium block">
-                                        {t('schedules.autoGenSessionsPerWeekLabel')}
+                                        {useAssignmentWeeklyHours && assignmentStats.assignedPairCount > 0
+                                            ? isId
+                                                ? 'Sesi / Minggu (Fallback Non-Penugasan)'
+                                                : 'Sessions / Week (Unassigned Fallback)'
+                                            : t('schedules.autoGenSessionsPerWeekLabel')}
                                     </label>
                                     <div className="relative">
                                         <select
@@ -252,6 +378,20 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                 <label className="flex items-start gap-2.5 text-sm cursor-pointer">
                                     <input
                                         type="checkbox"
+                                        checked={useAssignmentWeeklyHours}
+                                        onChange={(e) => setUseAssignmentWeeklyHours(e.target.checked)}
+                                        className="mt-1 rounded border-input text-emerald-600 focus:ring-emerald-500"
+                                    />
+                                    <span className="text-foreground/90">
+                                        {isId
+                                            ? 'Gunakan beban JP/minggu resmi dari Penugasan Mengajar Guru (otomatis memecah alokasi JP menjadi blok sesi bebas istirahat)'
+                                            : 'Use official weekly JP allocations from Teacher Subject Assignments (automatically splits JP into break-safe blocks)'}
+                                    </span>
+                                </label>
+
+                                <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+                                    <input
+                                        type="checkbox"
                                         checked={includeUnmatchedSubjects}
                                         onChange={(e) => setIncludeUnmatchedSubjects(e.target.checked)}
                                         className="mt-1 rounded border-input text-emerald-600 focus:ring-emerald-500"
@@ -274,11 +414,20 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                 </label>
                             </div>
 
-                            <div className="p-3 rounded-xl bg-muted/50 border text-xs text-muted-foreground leading-relaxed">
-                                {t('schedules.autoGenRulesNote', {
-                                    start: context.workStartTime,
-                                    end: context.workEndTime,
-                                })}
+                            <div className="p-3 rounded-xl bg-muted/50 border text-xs text-muted-foreground leading-relaxed space-y-1">
+                                <p>
+                                    {t('schedules.autoGenRulesNote', {
+                                        start: context.workStartTime,
+                                        end: context.workEndTime,
+                                    })}
+                                </p>
+                                {useAssignmentWeeklyHours && sessionDurationMinutes >= 90 && (
+                                    <p className="text-foreground/80">
+                                        {isId
+                                            ? 'Catatan JP ganjil: dengan durasi maks. 2 JP (90 menit) per sesi, mapel dengan alokasi 3 JP otomatis dijadwalkan sebagai 1 sesi 90 menit + 1 sesi 45 menit.'
+                                            : 'Odd JP note: with a 2-JP (90 min) max session block, a 3-JP subject is automatically split into one 90-min session + one 45-min session.'}
+                                    </p>
+                                )}
                             </div>
 
                             <div className="flex items-center justify-end gap-2 pt-3 border-t">

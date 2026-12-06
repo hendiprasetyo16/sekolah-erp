@@ -1,3 +1,4 @@
+// src/modules/schedules/services/schedules.service.ts
 import { supabase } from '@/services/supabase.client';
 import type {
   AutoScheduleOptions,
@@ -21,6 +22,33 @@ export interface TeacherSubjectAssignmentRecord {
   classId: string;
   weeklyHours: number;
   isPrimary: boolean;
+}
+
+interface WorkingScheduleEntry {
+  id?: string;
+  isActive: boolean;
+  dayOfWeek: DayOfWeekNumber;
+  startTime: string;
+  endTime: string;
+  classId: string;
+  className: string;
+  subjectId: string | null;
+  subjectName: string;
+  teacherId: string | null;
+  room: string | null;
+}
+
+interface ClassSubjectAssignmentSpec {
+  teachers: ScheduleTeacherOption[];
+  weeklyHours: number;
+}
+
+interface ScheduleTask {
+  cls: ScheduleClassOption;
+  subj: ScheduleSubjectOption;
+  candidateTeachers: ScheduleTeacherOption[];
+  blockJp: number;
+  isExplicitAssignment: boolean;
 }
 
 export const DAY_LABELS_ID: Record<DayOfWeekNumber, string> = {
@@ -212,7 +240,7 @@ function buildDailyTimeSlots(
   let cursor = startMin;
   let guard = 0;
 
-  while (cursor + durationMinutes <= dayEndMin && guard < 40) {
+  while (cursor + durationMinutes <= dayEndMin && guard < 60) {
     guard += 1;
     const candidateEnd = cursor + durationMinutes;
 
@@ -270,6 +298,75 @@ export function matchTeachersForSubject(
       return false;
     });
   });
+}
+
+/**
+ * Memecah kebutuhan `totalJp` menjadi daftar ukuran blok sesi per minggu
+ * (misal 4 JP dengan `maxBlockJp = 2` -> [2, 2]; 3 JP -> [2, 1]).
+ */
+function splitWeeklyJpIntoBlocks(totalJp: number, maxBlockJp: number): number[] {
+  const safeTotal = Math.max(0, Math.trunc(totalJp));
+  const safeMax = Math.max(1, Math.trunc(maxBlockJp));
+  const blocks: number[] = [];
+  let remaining = safeTotal;
+
+  while (remaining > 0) {
+    const chunk = Math.min(safeMax, remaining);
+    blocks.push(chunk);
+    remaining -= chunk;
+  }
+
+  return blocks;
+}
+
+/**
+ * Mencari `blockJp` slot harian yang berurutan (tanpa terpotong jeda istirahat)
+ * dan bebas bentrok kelas, guru, maupun ruangan.
+ */
+function findContiguousConflictFreeSlot(params: {
+  day: DayOfWeekNumber;
+  daySlots: Array<{ startTime: string; endTime: string }>;
+  blockJp: number;
+  classId: string;
+  teacherId: string | null;
+  room: string;
+  workingEntries: WorkingScheduleEntry[];
+}): { startTime: string; endTime: string } | null {
+  const { day, daySlots, blockJp, classId, teacherId, room, workingEntries } = params;
+  if (blockJp < 1 || daySlots.length < blockJp) return null;
+
+  for (let i = 0; i <= daySlots.length - blockJp; i++) {
+    let isContiguous = true;
+    for (let k = 0; k < blockJp - 1; k++) {
+      if (daySlots[i + k].endTime !== daySlots[i + k + 1].startTime) {
+        isContiguous = false;
+        break;
+      }
+    }
+    if (!isContiguous) continue;
+
+    const startTime = daySlots[i].startTime;
+    const endTime = daySlots[i + blockJp - 1].endTime;
+
+    const conflicts = detectScheduleConflicts(
+      {
+        classId,
+        teacherId,
+        dayOfWeek: day,
+        startTime,
+        endTime,
+        room,
+      },
+      workingEntries,
+      true
+    );
+
+    if (conflicts.length === 0) {
+      return { startTime, endTime };
+    }
+  }
+
+  return null;
 }
 
 export const schedulesService = {
@@ -416,14 +513,17 @@ export const schedulesService = {
       return [];
     }
 
-    return data.map((row) => ({
-      id: String(row.id),
-      teacherId: String(row.teacherId),
-      subjectId: String(row.subjectId),
-      classId: String(row.classId),
-      weeklyHours: Number(row.weeklyHours ?? 2),
-      isPrimary: row.isPrimary !== false,
-    }));
+    return data.map((row) => {
+      const parsedHours = Math.trunc(Number(row.weeklyHours));
+      return {
+        id: String(row.id),
+        teacherId: String(row.teacherId),
+        subjectId: String(row.subjectId),
+        classId: String(row.classId),
+        weeklyHours: Number.isFinite(parsedHours) && parsedHours >= 1 ? parsedHours : 2,
+        isPrimary: row.isPrimary !== false,
+      };
+    });
   },
 
   async getBundle(schoolId: string, academicYearId: string): Promise<ScheduleBundleData> {
@@ -490,6 +590,10 @@ export const schedulesService = {
       tugasTambahan: t.tugasTambahan ?? null,
       photoUrl: t.photoUrl ?? null,
       isActive: t.isActive,
+      maxHoursPerWeek:
+        typeof t.maxHoursPerWeek === 'number' && t.maxHoursPerWeek > 0
+          ? t.maxHoursPerWeek
+          : undefined,
     }));
 
     const classMap = new Map(classes.map((c) => [c.id, c]));
@@ -586,8 +690,9 @@ export const schedulesService = {
 
   /**
    * Generator Jadwal Otomatis Sekali Klik dengan jaminan 0 bentrok:
-   * - Memprioritaskan pemetaan guru resmi dari `teacher_subject_assignments` per kelas & mapel.
-   * - Fallback ke pencocokan `teachers.subjects` jika suatu kelas/mapel belum memiliki penugasan.
+   * - Memprioritaskan pemetaan guru & beban `weeklyHours` (JP/minggu) dari `teacher_subject_assignments`.
+   * - Memecah alokasi JP menjadi blok sesi yang tidak terpotong jam istirahat.
+   * - Fallback ke `teachers.subjects` & `options.sessionsPerSubjectPerWeek` bila belum ada penugasan resmi.
    */
   async autoGenerateSchedule(params: {
     context: ScheduleSchoolContext;
@@ -603,6 +708,12 @@ export const schedulesService = {
       throw new Error('Data kelas dan mata pelajaran aktif wajib tersedia.');
     }
 
+    const useWeeklyHours = options.useAssignmentWeeklyHours !== false;
+    const rawDuration = Math.max(15, Math.trunc(options.sessionDurationMinutes || 45));
+    const preferredBlockJp =
+      rawDuration >= 60 ? Math.max(2, Math.round(rawDuration / 45)) : 1;
+    const baseJpMinutes = Math.max(15, Math.round(rawDuration / preferredBlockJp));
+
     const officialAssignments = await this.getSubjectAssignments(
       context.schoolId,
       context.academicYearId
@@ -615,17 +726,22 @@ export const schedulesService = {
       }
     }
 
-    // Peta penugasan resmi per `classId:subjectId`
-    const explicitClassSubjectTeachers = new Map<string, ScheduleTeacherOption[]>();
+    // Peta penugasan resmi per `classId:subjectId` (diurutkan isPrimary DESC)
+    const explicitClassSubjectMap = new Map<string, ClassSubjectAssignmentSpec>();
     for (const assign of officialAssignments) {
       const tch = activeTeacherMap.get(assign.teacherId);
       if (!tch) continue;
+
       const key = `${assign.classId}:${assign.subjectId}`;
-      const list = explicitClassSubjectTeachers.get(key) ?? [];
-      if (!list.some((item) => item.id === tch.id)) {
-        list.push(tch);
+      const existingSpec = explicitClassSubjectMap.get(key);
+      if (!existingSpec) {
+        explicitClassSubjectMap.set(key, {
+          teachers: [tch],
+          weeklyHours: Math.max(1, Math.trunc(assign.weeklyHours)),
+        });
+      } else if (!existingSpec.teachers.some((item) => item.id === tch.id)) {
+        existingSpec.teachers.push(tch);
       }
-      explicitClassSubjectTeachers.set(key, list);
     }
 
     const allowedDays: DayOfWeekNumber[] =
@@ -639,24 +755,12 @@ export const schedulesService = {
           day,
           context.workStartTime,
           context.workEndTime,
-          options.sessionDurationMinutes
+          baseJpMinutes
         )
       );
     }
 
-    const workingEntries: Array<{
-      id?: string;
-      isActive: boolean;
-      dayOfWeek: DayOfWeekNumber;
-      startTime: string;
-      endTime: string;
-      classId: string;
-      className: string;
-      subjectId: string | null;
-      subjectName: string;
-      teacherId: string | null;
-      room: string | null;
-    }> =
+    const workingEntries: WorkingScheduleEntry[] =
       options.mode === 'REPLACE_ALL'
         ? []
         : existingEntries
@@ -681,52 +785,90 @@ export const schedulesService = {
       fallbackSubjectTeacherPool.set(subj.id, matchTeachersForSubject(subj, teachers));
     }
 
-    const orderedSubjects = [...subjects].sort((a, b) => {
-      const poolA = fallbackSubjectTeacherPool.get(a.id)?.length ?? 0;
-      const poolB = fallbackSubjectTeacherPool.get(b.id)?.length ?? 0;
-      if (poolA !== poolB) return poolA - poolB;
-      return a.sortOrder - b.sortOrder;
-    });
+    // Susun antrean blok JP per (kelas, mapel) lalu rotasi antar-putaran agar tersebar merata
+    const roundBuckets: ScheduleTask[][] = [];
+    let skippedCount = 0;
+    let assignedByWeeklyHoursCount = 0;
+    let fallbackSubjectCount = 0;
 
-    interface ScheduleTask {
-      cls: ScheduleClassOption;
-      subj: ScheduleSubjectOption;
-      candidateTeachers: ScheduleTeacherOption[];
+    for (const cls of classes) {
+      for (const subj of subjects) {
+        const pairKey = `${cls.id}:${subj.id}`;
+        const explicitSpec = explicitClassSubjectMap.get(pairKey);
+        const hasExplicitSpec = Boolean(explicitSpec && explicitSpec.teachers.length > 0);
+
+        const candidateTeachers = hasExplicitSpec
+          ? explicitSpec!.teachers
+          : (fallbackSubjectTeacherPool.get(subj.id) ?? []);
+
+        if (candidateTeachers.length === 0 && !options.includeUnmatchedSubjects) {
+          skippedCount += 1;
+          continue;
+        }
+
+        const existingPairEntries = workingEntries.filter(
+          (e) => e.classId === cls.id && e.subjectId === subj.id
+        );
+
+        let blockPlan: number[] = [];
+
+        if (useWeeklyHours && hasExplicitSpec && explicitSpec) {
+          assignedByWeeklyHoursCount += 1;
+          const existingMinutes = existingPairEntries.reduce(
+            (sum, entry) =>
+              sum + Math.max(0, timeToMinutes(entry.endTime) - timeToMinutes(entry.startTime)),
+            0
+          );
+          const alreadyScheduledJp = Math.floor(existingMinutes / baseJpMinutes);
+          const remainingJp = Math.max(0, explicitSpec.weeklyHours - alreadyScheduledJp);
+
+          if (remainingJp === 0) {
+            continue;
+          }
+
+          blockPlan = splitWeeklyJpIntoBlocks(remainingJp, preferredBlockJp);
+        } else {
+          fallbackSubjectCount += 1;
+          const remainingSessions = Math.max(
+            0,
+            options.sessionsPerSubjectPerWeek - existingPairEntries.length
+          );
+
+          if (remainingSessions === 0) {
+            continue;
+          }
+
+          blockPlan = Array.from({ length: remainingSessions }, () => preferredBlockJp);
+        }
+
+        blockPlan.forEach((blockJp, roundIdx) => {
+          if (!roundBuckets[roundIdx]) {
+            roundBuckets[roundIdx] = [];
+          }
+          roundBuckets[roundIdx].push({
+            cls,
+            subj,
+            candidateTeachers,
+            blockJp,
+            isExplicitAssignment: hasExplicitSpec,
+          });
+        });
+      }
     }
 
     const tasks: ScheduleTask[] = [];
-    let skippedCount = 0;
-
-    for (let round = 0; round < options.sessionsPerSubjectPerWeek; round++) {
-      const rotatedClasses =
-        round % 2 === 0 ? classes : [...classes].reverse();
-
-      for (const cls of rotatedClasses) {
-        for (const subj of orderedSubjects) {
-          const explicitPool = explicitClassSubjectTeachers.get(`${cls.id}:${subj.id}`);
-          const candidateTeachers =
-            explicitPool && explicitPool.length > 0
-              ? explicitPool
-              : (fallbackSubjectTeacherPool.get(subj.id) ?? []);
-
-          if (candidateTeachers.length === 0 && !options.includeUnmatchedSubjects) {
-            skippedCount += 1;
-            continue;
-          }
-
-          const alreadyScheduledCount = workingEntries.filter(
-            (e) => e.classId === cls.id && e.subjectId === subj.id
-          ).length;
-
-          if (alreadyScheduledCount > round) {
-            skippedCount += 1;
-            continue;
-          }
-
-          tasks.push({ cls, subj, candidateTeachers });
-        }
-      }
-    }
+    roundBuckets.forEach((bucket, roundIdx) => {
+      const sortedBucket = [...bucket].sort((a, b) => {
+        // Prioritaskan pasangan dengan pilihan guru paling sedikit & durasi blok lebih panjang
+        const poolDiff = a.candidateTeachers.length - b.candidateTeachers.length;
+        if (poolDiff !== 0) return poolDiff;
+        if (a.blockJp !== b.blockJp) return b.blockJp - a.blockJp;
+        if (a.subj.sortOrder !== b.subj.sortOrder) return a.subj.sortOrder - b.subj.sortOrder;
+        const classCmp = a.cls.name.localeCompare(b.cls.name, 'id', { numeric: true });
+        return roundIdx % 2 === 0 ? classCmp : -classCmp;
+      });
+      tasks.push(...sortedBucket);
+    });
 
     const newDbRecords: Array<{
       schoolId: string;
@@ -744,8 +886,13 @@ export const schedulesService = {
 
     let unassignedTeacherCount = 0;
 
-    for (const task of tasks) {
-      const { cls, subj, candidateTeachers } = task;
+    const placeSingleBlock = (
+      cls: ScheduleClassOption,
+      subj: ScheduleSubjectOption,
+      candidateTeachers: ScheduleTeacherOption[],
+      blockJp: number,
+      isExplicitAssignment: boolean
+    ): boolean => {
       const defaultRoom = options.autoAssignRoom ? `R. ${cls.name}` : '';
 
       const existingClassSubjTeacherId = workingEntries.find(
@@ -755,48 +902,42 @@ export const schedulesService = {
       const sortedTeachers: Array<ScheduleTeacherOption | null> =
         candidateTeachers.length > 0
           ? [...candidateTeachers].sort((a, b) => {
+              // 1. Pertahankan konsistensi guru pengampu pada kelas & mapel yang sama
               if (existingClassSubjTeacherId) {
                 if (a.id === existingClassSubjTeacherId) return -1;
                 if (b.id === existingClassSubjTeacherId) return 1;
               }
-              if (cls.homeroomTeacherId) {
+              // 2. Untuk penugasan resmi, hormati urutan guru utama (`isPrimary`)
+              if (isExplicitAssignment) {
+                const idxA = candidateTeachers.findIndex((item) => item.id === a.id);
+                const idxB = candidateTeachers.findIndex((item) => item.id === b.id);
+                if (idxA !== idxB) return idxA - idxB;
+              }
+              // 3. Fallback wali kelas bila relevan
+              if (!isExplicitAssignment && cls.homeroomTeacherId) {
                 if (a.id === cls.homeroomTeacherId) return -1;
                 if (b.id === cls.homeroomTeacherId) return 1;
               }
-              const loadA = workingEntries.filter((e) => e.teacherId === a.id).length;
-              const loadB = workingEntries.filter((e) => e.teacherId === b.id).length;
+              // 4. Seimbangkan total beban mengajar (menit/JP) antar guru
+              const loadA = workingEntries
+                .filter((e) => e.teacherId === a.id)
+                .reduce(
+                  (sum, e) => sum + Math.max(0, timeToMinutes(e.endTime) - timeToMinutes(e.startTime)),
+                  0
+                );
+              const loadB = workingEntries
+                .filter((e) => e.teacherId === b.id)
+                .reduce(
+                  (sum, e) => sum + Math.max(0, timeToMinutes(e.endTime) - timeToMinutes(e.startTime)),
+                  0
+                );
               return loadA - loadB;
             })
           : [null];
 
-      const sortedDays = [...allowedDays].sort((dayA, dayB) => {
-        const sameSubjA = workingEntries.some(
-          (e) => e.classId === cls.id && e.dayOfWeek === dayA && e.subjectId === subj.id
-        )
-          ? 1
-          : 0;
-        const sameSubjB = workingEntries.some(
-          (e) => e.classId === cls.id && e.dayOfWeek === dayB && e.subjectId === subj.id
-        )
-          ? 1
-          : 0;
-        if (sameSubjA !== sameSubjB) return sameSubjA - sameSubjB;
-
-        const classDayLoadA = workingEntries.filter(
-          (e) => e.classId === cls.id && e.dayOfWeek === dayA
-        ).length;
-        const classDayLoadB = workingEntries.filter(
-          (e) => e.classId === cls.id && e.dayOfWeek === dayB
-        ).length;
-        return classDayLoadA - classDayLoadB;
-      });
-
-      let placed = false;
-
       for (const teacherCandidate of sortedTeachers) {
-        if (placed) break;
-
-        const teacherBalancedDays = [...sortedDays].sort((dayA, dayB) => {
+        const balancedDays = [...allowedDays].sort((dayA, dayB) => {
+          // Hindari menumpuk mapel yang sama di hari yang sama bila masih ada hari lain
           const sameSubjA = workingEntries.some(
             (e) => e.classId === cls.id && e.dayOfWeek === dayA && e.subjectId === subj.id
           )
@@ -829,65 +970,85 @@ export const schedulesService = {
           return 0;
         });
 
-        for (const day of teacherBalancedDays) {
-          if (placed) break;
+        for (const day of balancedDays) {
           const daySlots = slotsByDay.get(day) ?? [];
+          const foundSlot = findContiguousConflictFreeSlot({
+            day,
+            daySlots,
+            blockJp,
+            classId: cls.id,
+            teacherId: teacherCandidate?.id ?? null,
+            room: defaultRoom,
+            workingEntries,
+          });
 
-          for (const slot of daySlots) {
-            const conflicts = detectScheduleConflicts(
-              {
-                classId: cls.id,
-                teacherId: teacherCandidate?.id ?? null,
-                dayOfWeek: day,
-                startTime: slot.startTime,
-                endTime: slot.endTime,
-                room: defaultRoom,
-              },
-              workingEntries,
-              true
-            );
+          if (foundSlot) {
+            workingEntries.push({
+              isActive: true,
+              dayOfWeek: day,
+              startTime: foundSlot.startTime,
+              endTime: foundSlot.endTime,
+              classId: cls.id,
+              className: cls.name,
+              subjectId: subj.id,
+              subjectName: subj.name,
+              teacherId: teacherCandidate?.id ?? null,
+              room: defaultRoom || null,
+            });
 
-            if (conflicts.length === 0) {
-              workingEntries.push({
-                isActive: true,
-                dayOfWeek: day,
-                startTime: slot.startTime,
-                endTime: slot.endTime,
-                classId: cls.id,
-                className: cls.name,
-                subjectId: subj.id,
-                subjectName: subj.name,
-                teacherId: teacherCandidate?.id ?? null,
-                room: defaultRoom || null,
-              });
+            newDbRecords.push({
+              schoolId: context.schoolId,
+              academicYearId: context.academicYearId,
+              classId: cls.id,
+              subjectId: subj.id,
+              teacherId: teacherCandidate?.id ?? null,
+              dayOfWeek: day,
+              startTime: `${foundSlot.startTime}:00`,
+              endTime: `${foundSlot.endTime}:00`,
+              room: defaultRoom || null,
+              notes: null,
+              isActive: true,
+            });
 
-              newDbRecords.push({
-                schoolId: context.schoolId,
-                academicYearId: context.academicYearId,
-                classId: cls.id,
-                subjectId: subj.id,
-                teacherId: teacherCandidate?.id ?? null,
-                dayOfWeek: day,
-                startTime: `${slot.startTime}:00`,
-                endTime: `${slot.endTime}:00`,
-                room: defaultRoom || null,
-                notes: null,
-                isActive: true,
-              });
-
-              if (!teacherCandidate) {
-                unassignedTeacherCount += 1;
-              }
-
-              placed = true;
-              break;
+            if (!teacherCandidate) {
+              unassignedTeacherCount += 1;
             }
+
+            return true;
           }
         }
       }
 
+      return false;
+    };
+
+    for (const task of tasks) {
+      const placed = placeSingleBlock(
+        task.cls,
+        task.subj,
+        task.candidateTeachers,
+        task.blockJp,
+        task.isExplicitAssignment
+      );
+
       if (!placed) {
-        skippedCount += 1;
+        // Jika blok multi-JP (mis. 2 JP) tidak menemukan slot berurutan, pecah ke slot 1 JP
+        if (task.blockJp > 1) {
+          for (let unit = 0; unit < task.blockJp; unit++) {
+            const unitPlaced = placeSingleBlock(
+              task.cls,
+              task.subj,
+              task.candidateTeachers,
+              1,
+              task.isExplicitAssignment
+            );
+            if (!unitPlaced) {
+              skippedCount += 1;
+            }
+          }
+        } else {
+          skippedCount += 1;
+        }
       }
     }
 
@@ -917,6 +1078,8 @@ export const schedulesService = {
       createdCount: newDbRecords.length,
       skippedCount,
       unassignedTeacherCount,
+      assignedByWeeklyHoursCount,
+      fallbackSubjectCount,
     };
   },
 };
