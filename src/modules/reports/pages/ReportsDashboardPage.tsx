@@ -33,6 +33,8 @@ import {
 } from 'recharts';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { getEffectiveRoles } from '@/modules/admin/types/user-management.types';
+import { useTranslation } from '@/hooks/useTranslation';
+import { getEnumKey } from '@/constants/translations';
 import { reportsService } from '../services/reports.service';
 
 function getCurrentYearMonth(): string {
@@ -42,18 +44,21 @@ function getCurrentYearMonth(): string {
   return `${y}-${m}`;
 }
 
-function formatMonthLabel(monthStr: string): string {
+function formatMonthLabel(monthStr: string, locale: string): string {
   const [yearPart, monthPart] = monthStr.split('-');
   const year = Number(yearPart);
   const month = Number(monthPart);
   if (!year || !month) return monthStr;
-  return new Date(year, month - 1, 1).toLocaleDateString('id-ID', {
+  return new Date(year, month - 1, 1).toLocaleDateString(locale, {
     month: 'long',
     year: 'numeric',
   });
 }
 
 export default function ReportsDashboardPage() {
+  const { t, locale } = useTranslation();
+  const dateLocale = locale === 'en' ? 'en-US' : 'id-ID';
+
   const { user, getEffectiveRoles: storeGetEffectiveRoles } = useAuthStore();
   const combinedRoles = useMemo(
     () => Array.from(new Set([...getEffectiveRoles(user), ...storeGetEffectiveRoles()])),
@@ -121,9 +126,14 @@ export default function ReportsDashboardPage() {
     [semesters, selectedSemesterId]
   );
 
+  const formatSemesterType = (type: string) => {
+    const key = getEnumKey('semester', type.toUpperCase());
+    return key ? t(key) : type;
+  };
+
   const semesterLabel = activeSemesterObj
-    ? `${activeSemesterObj.academicYearName} (${activeSemesterObj.type})`
-    : 'Belum ada semester';
+    ? `${activeSemesterObj.academicYearName} (${formatSemesterType(activeSemesterObj.type)})`
+    : t('reports.noSemesterLabel');
 
   const {
     data: report,
@@ -143,26 +153,56 @@ export default function ReportsDashboardPage() {
     enabled: Boolean(selectedSchoolId),
   });
 
+  // Terjemahkan label status siswa pada Pie Chart jika service mengembalikan kode enum atau label baku
+  const localizedStudentStatuses = useMemo(() => {
+    if (!report) return [];
+    const labelToEnumMap: Record<string, string> = {
+      AKTIF: 'AKTIF',
+      Aktif: 'AKTIF',
+      LULUS: 'LULUS',
+      Lulus: 'LULUS',
+      MUTASI_KELUAR: 'MUTASI_KELUAR',
+      'Mutasi Keluar': 'MUTASI_KELUAR',
+      Mutasi: 'MUTASI_KELUAR',
+      DROPOUT: 'DROPOUT',
+      Dropout: 'DROPOUT',
+      NONAKTIF: 'NONAKTIF',
+      Nonaktif: 'NONAKTIF',
+    };
+    return report.studentStatuses.map((item) => {
+      const enumCode = labelToEnumMap[item.name] ?? item.name.toUpperCase();
+      const enumKey = getEnumKey('studentStatus', enumCode);
+      return {
+        ...item,
+        displayName: enumKey ? t(enumKey) : item.name,
+      };
+    });
+  }, [report, t]);
+
   const statCards = useMemo(
     () => [
       {
-        label: 'Siswa Aktif',
+        label: t('reports.kpiActiveStudents'),
         value: report ? String(report.stats.totalActiveStudents) : '-',
-        sub: report ? `Total terdaftar: ${report.stats.totalAllStudents}` : '',
+        sub: report
+          ? t('reports.kpiTotalRegistered', { count: report.stats.totalAllStudents })
+          : '',
         icon: Users,
         color: 'text-emerald-600',
         bg: 'bg-emerald-500/10',
       },
       {
-        label: 'Kehadiran Rata-rata',
+        label: t('reports.kpiAverageAttendance'),
         value: report ? `${report.stats.averageAttendanceRate}%` : '-',
-        sub: report ? `${report.stats.totalAttendanceRecords} catatan presensi` : '',
+        sub: report
+          ? t('reports.kpiAttendanceRecords', { count: report.stats.totalAttendanceRecords })
+          : '',
         icon: TrendingUp,
         color: 'text-teal-600',
         bg: 'bg-teal-500/10',
       },
       {
-        label: 'Rata-rata Nilai',
+        label: t('reports.kpiAverageScore'),
         value: report ? String(report.stats.averageAcademicScore) : '-',
         sub: semesterLabel,
         icon: Award,
@@ -170,15 +210,15 @@ export default function ReportsDashboardPage() {
         bg: 'bg-amber-500/10',
       },
       {
-        label: 'Guru & Staf',
+        label: t('reports.kpiTeachersStaff'),
         value: report ? String(report.stats.totalTeachers) : '-',
-        sub: 'Tenaga pendidik & kependidikan',
+        sub: t('reports.kpiTeachersSub'),
         icon: UserCheck,
         color: 'text-sky-600',
         bg: 'bg-sky-500/10',
       },
     ],
-    [report, semesterLabel]
+    [report, semesterLabel, t]
   );
 
   const handleExportPdf = async () => {
@@ -192,39 +232,63 @@ export default function ReportsDashboardPage() {
       ]);
 
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const monthText = formatMonthLabel(report.month);
+      const monthText = formatMonthLabel(report.month, dateLocale);
 
       doc.setFontSize(14);
       doc.setFont('helvetica', 'bold');
-      doc.text(`LAPORAN ANALITIK AKADEMIK & PRESENSI`, 14, 18);
+      doc.text(t('reports.pdfTitle'), 14, 18);
 
       doc.setFontSize(10);
       doc.setFont('helvetica', 'normal');
-      doc.text(`Sekolah : ${report.schoolName}`, 14, 25);
-      doc.text(`Periode Presensi : ${monthText} | Semester : ${report.semesterLabel}`, 14, 30);
+      doc.text(t('reports.pdfSchoolLabel', { name: report.schoolName }), 14, 25);
+      doc.text(
+        t('reports.pdfPeriodLabel', { period: monthText, semester: semesterLabel }),
+        14,
+        30
+      );
 
       autoTable(doc, {
         startY: 36,
-        head: [['Indikator', 'Nilai']],
+        head: [[t('reports.pdfColIndicator'), t('reports.pdfColValue')]],
         body: [
-          ['Siswa Aktif / Total Terdaftar', `${report.stats.totalActiveStudents} / ${report.stats.totalAllStudents}`],
-          ['Guru & Staf Terdaftar', String(report.stats.totalTeachers)],
-          ['Kehadiran Rata-rata Bulan Ini', `${report.stats.averageAttendanceRate}% (${report.stats.totalAttendanceRecords} log)`],
-          ['Rata-rata Nilai Semester', `${report.stats.averageAcademicScore} (${report.semesterLabel})`],
+          [
+            t('reports.pdfRowActiveStudents'),
+            `${report.stats.totalActiveStudents} / ${report.stats.totalAllStudents}`,
+          ],
+          [t('reports.pdfRowTeachers'), String(report.stats.totalTeachers)],
+          [
+            t('reports.pdfRowAvgAttendance'),
+            `${report.stats.averageAttendanceRate}% (${report.stats.totalAttendanceRecords} log)`,
+          ],
+          [
+            t('reports.pdfRowAvgScore'),
+            `${report.stats.averageAcademicScore} (${semesterLabel})`,
+          ],
         ],
         theme: 'grid',
         headStyles: { fillColor: [5, 150, 105] },
       });
 
-      const afterSummaryY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 75;
+      const afterSummaryY =
+        (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 75;
 
       doc.setFontSize(11);
       doc.setFont('helvetica', 'bold');
-      doc.text('Rekap Kehadiran Siswa Per Kelas', 14, afterSummaryY + 10);
+      doc.text(t('reports.pdfSectionClassAttendance'), 14, afterSummaryY + 10);
 
       autoTable(doc, {
         startY: afterSummaryY + 14,
-        head: [['Kelas', 'Siswa', 'Hadir', 'Terlambat', 'Izin/Sakit', 'Alpa', '% Hadir']],
+        head: [
+          [
+            t('reports.pdfColClass'),
+            t('reports.pdfColStudents'),
+            t('reports.pdfColPresent'),
+            t('reports.pdfColLate'),
+            t('reports.pdfColPermSick'),
+            t('reports.pdfColAlpha'),
+            t('reports.pdfColPresentPct'),
+          ],
+        ],
         body:
           report.attendanceByClass.length > 0
             ? report.attendanceByClass.map((row) => [
@@ -236,20 +300,30 @@ export default function ReportsDashboardPage() {
               String(row.alpaCount),
               `${row.hadir}%`,
             ])
-            : [['Belum ada data presensi pada periode ini', '-', '-', '-', '-', '-', '-']],
+            : [[t('reports.pdfEmptyClassAttendance'), '-', '-', '-', '-', '-', '-']],
         theme: 'striped',
         headStyles: { fillColor: [5, 150, 105] },
       });
 
-      const afterClassY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 140;
+      const afterClassY =
+        (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 140;
 
       doc.setFontSize(11);
       doc.setFont('helvetica', 'bold');
-      doc.text('Top 5 Siswa Berprestasi', 14, afterClassY + 10);
+      doc.text(t('reports.pdfSectionTopStudents'), 14, afterClassY + 10);
 
       autoTable(doc, {
         startY: afterClassY + 14,
-        head: [['Peringkat', 'NIS', 'Nama Siswa', 'Kelas', 'Mapel Dinilai', 'Rata-rata']],
+        head: [
+          [
+            t('reports.pdfColRank'),
+            t('reports.pdfColNis'),
+            t('reports.pdfColStudentName'),
+            t('reports.pdfColClass'),
+            t('reports.pdfColGradedSubjects'),
+            t('reports.pdfColAverage'),
+          ],
+        ],
         body:
           report.topStudents.length > 0
             ? report.topStudents.map((st, i) => [
@@ -260,16 +334,16 @@ export default function ReportsDashboardPage() {
               String(st.subjectCount),
               String(st.averageScore),
             ])
-            : [['-', '-', 'Belum ada data nilai pada semester ini', '-', '-', '-']],
+            : [['-', '-', t('reports.pdfEmptyTopStudents'), '-', '-', '-']],
         theme: 'striped',
         headStyles: { fillColor: [13, 148, 136] },
       });
 
       const safeSchool = report.schoolName.replace(/[^a-zA-Z0-9_-]+/g, '_');
-      doc.save(`Laporan_Sekolah_${safeSchool}_${report.month}.pdf`);
-      setExportMessage({ type: 'success', text: 'File laporan PDF berhasil diunduh.' });
+      doc.save(`${t('reports.pdfFilePrefix')}_${safeSchool}_${report.month}.pdf`);
+      setExportMessage({ type: 'success', text: t('reports.toastPdfSuccess') });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal membuat file PDF.';
+      const msg = err instanceof Error ? err.message : t('reports.errPdfFailed');
       setExportMessage({ type: 'error', text: msg });
     } finally {
       setIsExportingPdf(false);
@@ -284,51 +358,72 @@ export default function ReportsDashboardPage() {
       const XLSX = await import('xlsx');
       const wb = XLSX.utils.book_new();
 
+      const colIndicator = t('reports.pdfColIndicator');
+      const colValue = t('reports.pdfColValue');
+
       const summarySheet = XLSX.utils.json_to_sheet([
-        { Indikator: 'Nama Sekolah', Nilai: report.schoolName },
-        { Indikator: 'Periode Presensi', Nilai: formatMonthLabel(report.month) },
-        { Indikator: 'Semester', Nilai: report.semesterLabel },
-        { Indikator: 'Siswa Aktif', Nilai: report.stats.totalActiveStudents },
-        { Indikator: 'Total Siswa Terdaftar', Nilai: report.stats.totalAllStudents },
-        { Indikator: 'Guru & Staf', Nilai: report.stats.totalTeachers },
-        { Indikator: 'Kehadiran Rata-rata (%)', Nilai: report.stats.averageAttendanceRate },
-        { Indikator: 'Total Catatan Presensi', Nilai: report.stats.totalAttendanceRecords },
-        { Indikator: 'Rata-rata Nilai Semester', Nilai: report.stats.averageAcademicScore },
+        { [colIndicator]: t('reports.excelIndSchoolName'), [colValue]: report.schoolName },
+        {
+          [colIndicator]: t('reports.excelIndPeriod'),
+          [colValue]: formatMonthLabel(report.month, dateLocale),
+        },
+        { [colIndicator]: t('reports.excelIndSemester'), [colValue]: semesterLabel },
+        {
+          [colIndicator]: t('reports.excelIndActiveStudents'),
+          [colValue]: report.stats.totalActiveStudents,
+        },
+        {
+          [colIndicator]: t('reports.excelIndTotalStudents'),
+          [colValue]: report.stats.totalAllStudents,
+        },
+        { [colIndicator]: t('reports.excelIndTeachers'), [colValue]: report.stats.totalTeachers },
+        {
+          [colIndicator]: t('reports.excelIndAvgAttendance'),
+          [colValue]: report.stats.averageAttendanceRate,
+        },
+        {
+          [colIndicator]: t('reports.excelIndTotalRecords'),
+          [colValue]: report.stats.totalAttendanceRecords,
+        },
+        {
+          [colIndicator]: t('reports.excelIndAvgScore'),
+          [colValue]: report.stats.averageAcademicScore,
+        },
       ]);
-      XLSX.utils.book_append_sheet(wb, summarySheet, 'Ringkasan');
+      XLSX.utils.book_append_sheet(wb, summarySheet, t('reports.excelSheetSummary'));
 
       const classSheet = XLSX.utils.json_to_sheet(
         report.attendanceByClass.map((row) => ({
-          Kelas: row.className,
-          Tingkat: row.gradeLevel,
-          'Siswa Aktif': row.totalStudents,
-          Hadir: row.hadirCount,
-          Terlambat: row.terlambatCount,
-          'Izin / Sakit': row.izinSakitCount,
-          Alpa: row.alpaCount,
-          'Total Log': row.totalLogs,
-          'Persentase Hadir (%)': row.hadir,
+          [t('reports.pdfColClass')]: row.className,
+          [t('reports.excelColGradeLevel')]: row.gradeLevel,
+          [t('reports.kpiActiveStudents')]: row.totalStudents,
+          [t('reports.pdfColPresent')]: row.hadirCount,
+          [t('reports.pdfColLate')]: row.terlambatCount,
+          [t('reports.pdfColPermSick')]: row.izinSakitCount,
+          [t('reports.pdfColAlpha')]: row.alpaCount,
+          [t('reports.excelColTotalLogs')]: row.totalLogs,
+          [t('reports.excelColPresentPct')]: row.hadir,
         }))
       );
-      XLSX.utils.book_append_sheet(wb, classSheet, 'Kehadiran Per Kelas');
+      XLSX.utils.book_append_sheet(wb, classSheet, t('reports.excelSheetClassAttendance'));
 
       const topSheet = XLSX.utils.json_to_sheet(
         report.topStudents.map((st, idx) => ({
-          Peringkat: idx + 1,
-          NIS: st.nis,
-          'Nama Siswa': st.name,
-          Kelas: st.className,
-          'Jumlah Mapel': st.subjectCount,
-          'Nilai Rata-rata': st.averageScore,
+          [t('reports.pdfColRank')]: idx + 1,
+          [t('reports.pdfColNis')]: st.nis,
+          [t('reports.pdfColStudentName')]: st.name,
+          [t('reports.pdfColClass')]: st.className,
+          [t('reports.excelColSubjectCount')]: st.subjectCount,
+          [t('reports.excelColAvgScore')]: st.averageScore,
         }))
       );
-      XLSX.utils.book_append_sheet(wb, topSheet, 'Siswa Berprestasi');
+      XLSX.utils.book_append_sheet(wb, topSheet, t('reports.excelSheetTopStudents'));
 
       const safeSchool = report.schoolName.replace(/[^a-zA-Z0-9_-]+/g, '_');
-      XLSX.writeFile(wb, `Laporan_Sekolah_${safeSchool}_${report.month}.xlsx`);
-      setExportMessage({ type: 'success', text: 'File laporan Excel (.xlsx) berhasil diunduh.' });
+      XLSX.writeFile(wb, `${t('reports.pdfFilePrefix')}_${safeSchool}_${report.month}.xlsx`);
+      setExportMessage({ type: 'success', text: t('reports.toastExcelSuccess') });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal membuat file Excel.';
+      const msg = err instanceof Error ? err.message : t('reports.errExcelFailed');
       setExportMessage({ type: 'error', text: msg });
     } finally {
       setIsExportingExcel(false);
@@ -341,11 +436,9 @@ export default function ReportsDashboardPage() {
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-            Laporan & Analitik
+            {t('reports.pageTitle')}
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Statistik presensi dan performa akademik nyata per unit sekolah
-          </p>
+          <p className="text-sm text-muted-foreground mt-1">{t('reports.pageSubtitle')}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
@@ -353,7 +446,7 @@ export default function ReportsDashboardPage() {
             <div className="flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-sm">
               <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
               <select
-                aria-label="Pilih Sekolah"
+                aria-label={t('reports.ariaSelectSchool')}
                 value={selectedSchoolId}
                 onChange={(e) => setSelectedSchoolId(e.target.value)}
                 className="bg-transparent text-sm font-medium focus:outline-none"
@@ -371,7 +464,7 @@ export default function ReportsDashboardPage() {
             <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
             <input
               type="month"
-              aria-label="Pilih Bulan Laporan"
+              aria-label={t('reports.ariaSelectMonth')}
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="bg-transparent text-sm font-medium focus:outline-none"
@@ -380,14 +473,14 @@ export default function ReportsDashboardPage() {
 
           {semesters.length > 0 && (
             <select
-              aria-label="Pilih Semester"
+              aria-label={t('reports.ariaSelectSemester')}
               value={selectedSemesterId}
               onChange={(e) => setSelectedSemesterId(e.target.value)}
               className="rounded-lg border bg-background px-3 py-2 text-sm font-medium focus:outline-none"
             >
               {semesters.map((sem) => (
                 <option key={sem.id} value={sem.id}>
-                  {sem.academicYearName} - {sem.type}
+                  {sem.academicYearName} - {formatSemesterType(sem.type)}
                 </option>
               ))}
             </select>
@@ -399,7 +492,7 @@ export default function ReportsDashboardPage() {
             size="icon"
             onClick={() => refetch()}
             disabled={isFetching}
-            title="Muat ulang data"
+            title={t('reports.titleRefresh')}
           >
             <RefreshCw className={cn('w-4 h-4', isFetching && 'animate-spin')} />
           </Button>
@@ -412,7 +505,7 @@ export default function ReportsDashboardPage() {
             className="gap-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/50 dark:text-emerald-400"
           >
             <FileText className="w-4 h-4" />
-            {isExportingPdf ? 'Menyiapkan...' : 'PDF'}
+            {isExportingPdf ? t('reports.btnPreparing') : t('reports.btnPdf')}
           </Button>
 
           <Button
@@ -422,7 +515,7 @@ export default function ReportsDashboardPage() {
             className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            {isExportingExcel ? 'Menyiapkan...' : 'Excel'}
+            {isExportingExcel ? t('reports.btnPreparing') : t('reports.btnExcel')}
           </Button>
         </div>
       </div>
@@ -448,8 +541,8 @@ export default function ReportsDashboardPage() {
         >
           <AlertCircle className="w-5 h-5 shrink-0" />
           <span>
-            Gagal memuat laporan sekolah:{' '}
-            {error instanceof Error ? error.message : 'Terjadi kesalahan jaringan.'}
+            {t('reports.errLoadReportPrefix')}{' '}
+            {error instanceof Error ? error.message : t('reports.errNetworkFallback')}
           </span>
         </div>
       )}
@@ -487,22 +580,22 @@ export default function ReportsDashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="border-none shadow-sm lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-lg">Rekap Kehadiran Per Kelas</CardTitle>
+            <CardTitle className="text-lg">{t('reports.chartAttendanceTitle')}</CardTitle>
             <CardDescription>
-              Persentase kehadiran siswa periode {formatMonthLabel(selectedMonth)}
+              {t('reports.chartAttendanceDesc', {
+                period: formatMonthLabel(selectedMonth, dateLocale),
+              })}
             </CardDescription>
           </CardHeader>
           <CardContent>
             {isLoading ? (
               <div className="h-75 flex items-center justify-center text-sm text-muted-foreground">
-                Memuat grafik kehadiran...
+                {t('reports.chartAttendanceLoading')}
               </div>
             ) : !report || report.attendanceByClass.length === 0 ? (
               <div className="h-75 flex flex-col items-center justify-center text-center text-sm text-muted-foreground">
-                <p className="font-medium">Belum ada catatan presensi siswa pada bulan ini</p>
-                <p className="text-xs mt-1">
-                  Data otomatis muncul setelah siswa melakukan scan Kiosk atau presensi kelas.
-                </p>
+                <p className="font-medium">{t('reports.chartAttendanceEmptyTitle')}</p>
+                <p className="text-xs mt-1">{t('reports.chartAttendanceEmptyDesc')}</p>
               </div>
             ) : (
               <div className="h-75 w-full">
@@ -539,15 +632,20 @@ export default function ReportsDashboardPage() {
                     <Legend iconType="circle" />
                     <Bar
                       dataKey="hadir"
-                      name="Hadir & Terlambat (%)"
+                      name={t('reports.legendPresentLate')}
                       stackId="a"
                       fill="#10b981"
                       radius={[0, 0, 4, 4]}
                     />
-                    <Bar dataKey="izin" name="Izin & Sakit (%)" stackId="a" fill="#f59e0b" />
+                    <Bar
+                      dataKey="izin"
+                      name={t('reports.legendPermissionSick')}
+                      stackId="a"
+                      fill="#f59e0b"
+                    />
                     <Bar
                       dataKey="alpa"
-                      name="Alpa (%)"
+                      name={t('reports.legendAlpha')}
                       stackId="a"
                       fill="#ef4444"
                       radius={[4, 4, 0, 0]}
@@ -561,17 +659,17 @@ export default function ReportsDashboardPage() {
 
         <Card className="border-none shadow-sm">
           <CardHeader>
-            <CardTitle className="text-lg">Distribusi Status Siswa</CardTitle>
-            <CardDescription>Komposisi data induk siswa sekolah</CardDescription>
+            <CardTitle className="text-lg">{t('reports.chartStatusTitle')}</CardTitle>
+            <CardDescription>{t('reports.chartStatusDesc')}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col items-center justify-center">
             {isLoading ? (
               <div className="h-60 flex items-center justify-center text-sm text-muted-foreground">
-                Memuat distribusi siswa...
+                {t('reports.chartStatusLoading')}
               </div>
-            ) : !report || report.studentStatuses.length === 0 ? (
+            ) : !report || localizedStudentStatuses.length === 0 ? (
               <div className="h-60 flex items-center justify-center text-sm text-muted-foreground">
-                Belum ada data siswa terdaftar
+                {t('reports.chartStatusEmpty')}
               </div>
             ) : (
               <>
@@ -579,15 +677,16 @@ export default function ReportsDashboardPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
-                        data={report.studentStatuses}
+                        data={localizedStudentStatuses}
                         cx="50%"
                         cy="50%"
                         innerRadius={56}
                         outerRadius={80}
                         paddingAngle={4}
                         dataKey="value"
+                        nameKey="displayName"
                       >
-                        {report.studentStatuses.map((entry) => (
+                        {localizedStudentStatuses.map((entry) => (
                           <Cell key={entry.name} fill={entry.color} />
                         ))}
                       </Pie>
@@ -602,14 +701,16 @@ export default function ReportsDashboardPage() {
                   </ResponsiveContainer>
                 </div>
                 <div className="grid grid-cols-2 gap-3 w-full mt-4">
-                  {report.studentStatuses.map((item) => (
+                  {localizedStudentStatuses.map((item) => (
                     <div key={item.name} className="flex items-center gap-2">
                       <div
                         className="w-3 h-3 rounded-full shrink-0"
                         style={{ backgroundColor: item.color }}
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs text-muted-foreground truncate">{item.name}</p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {item.displayName}
+                        </p>
                         <p className="font-semibold text-sm">{item.value}</p>
                       </div>
                     </div>
@@ -625,15 +726,17 @@ export default function ReportsDashboardPage() {
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
               <Award className="w-5 h-5 text-amber-500" />
-              Top 5 Siswa Berprestasi ({semesterLabel})
+              {t('reports.topStudentsTitle', { semester: semesterLabel })}
             </CardTitle>
           </CardHeader>
           <CardContent>
             {isLoading ? (
-              <p className="text-sm text-muted-foreground py-4">Menghitung peringkat nilai...</p>
+              <p className="text-sm text-muted-foreground py-4">
+                {t('reports.topStudentsLoading')}
+              </p>
             ) : !report || report.topStudents.length === 0 ? (
               <p className="text-sm text-muted-foreground py-4">
-                Belum ada nilai akademik yang diinput untuk semester terpilih.
+                {t('reports.topStudentsEmpty')}
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
@@ -665,7 +768,8 @@ export default function ReportsDashboardPage() {
                       {student.name}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {student.className} • {student.subjectCount} mapel
+                      {student.className} •{' '}
+                      {t('reports.subjectCountUnit', { count: student.subjectCount })}
                     </p>
                   </div>
                 ))}
