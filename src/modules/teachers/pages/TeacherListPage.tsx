@@ -69,6 +69,7 @@ import { TeacherSubjectAssignmentSection } from '../components/TeacherSubjectAss
 // ==========================================
 type ExcelRow = Record<string, unknown>;
 type SortConfig = { key: string; direction: 'asc' | 'desc' } | null;
+type AuditSortField = 'user' | 'lastLogin' | null;
 type DeleteModalState = { isOpen: boolean; type: 'single' | 'bulk' | 'all'; id?: string };
 type DiffFilterTab = 'all' | 'new' | 'updated' | 'unchanged';
 type DetectedExcelType = 'teacher' | 'student' | 'unknown';
@@ -327,6 +328,12 @@ const extractFriendlyErrorMessage = (
 // ==========================================
 // HELPERS FORMAT TANGGAL, DEVICE AUDIT & SANITASI EXCEL
 // ==========================================
+const parseAuditTimestamp = (iso?: string | null): number | null => {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+};
+
 const formatAuditDateTime = (
   iso?: string | null,
   locale = 'id'
@@ -1120,6 +1127,7 @@ export function TeacherListPage() {
   const [auditFilterMode, setAuditFilterMode] = useState<
     'all' | 'logged_in' | 'never_logged_in' | 'password_changed'
   >('all');
+  const [auditSortField, setAuditSortField] = useState<AuditSortField>(null);
   const [auditSortDirection, setAuditSortDirection] = useState<'asc' | 'desc' | null>(null);
   const [auditPage, setAuditPage] = useState(1);
   const [auditPageSize, setAuditPageSize] = useState<number>(10);
@@ -1343,13 +1351,34 @@ export function TeacherListPage() {
       return true;
     });
 
-    if (!auditSortDirection) return filtered;
+    if (!auditSortField || !auditSortDirection) return filtered;
 
     const factor = auditSortDirection === 'asc' ? 1 : -1;
     return [...filtered].sort((a, b) => {
       const nameCmp = (a.fullName || '').localeCompare(b.fullName || '', 'id', {
         sensitivity: 'base',
       });
+
+      if (auditSortField === 'lastLogin') {
+        const timeA = parseAuditTimestamp(a.lastLogin);
+        const timeB = parseAuditTimestamp(b.lastLogin);
+
+        if (timeA === null && timeB === null) {
+          if (nameCmp !== 0) return nameCmp;
+          return (a.schoolName || '').localeCompare(b.schoolName || '', 'id', {
+            sensitivity: 'base',
+          });
+        }
+        // Selalu tempatkan akun yang belum pernah login di bagian bawah
+        if (timeA === null) return 1;
+        if (timeB === null) return -1;
+
+        if (timeA !== timeB) {
+          return (timeA - timeB) * factor;
+        }
+        return nameCmp;
+      }
+
       if (nameCmp !== 0) return nameCmp * factor;
 
       return (
@@ -1358,7 +1387,13 @@ export function TeacherListPage() {
         }) * factor
       );
     });
-  }, [securityAuditItems, auditRoleFilter, auditFilterMode, auditSortDirection]);
+  }, [
+    securityAuditItems,
+    auditRoleFilter,
+    auditFilterMode,
+    auditSortField,
+    auditSortDirection,
+  ]);
 
   // Pagination calculation untuk Audit Login & Password
   const auditTotalItems = filteredSecurityAuditItems.length;
@@ -1382,7 +1417,13 @@ export function TeacherListPage() {
     [filteredSecurityAuditItems, auditPageStartIndex, auditPageSize]
   );
 
-  const toggleAuditUserSort = () => {
+  const toggleAuditSort = (field: 'user' | 'lastLogin') => {
+    if (auditSortField !== field) {
+      setAuditSortField(field);
+      setAuditSortDirection(field === 'lastLogin' ? 'desc' : 'asc');
+      setAuditPage(1);
+      return;
+    }
     setAuditSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     setAuditPage(1);
   };
@@ -2435,17 +2476,17 @@ export function TeacherListPage() {
                       scope="col"
                       tabIndex={0}
                       aria-sort={
-                        auditSortDirection === 'asc'
-                          ? 'ascending'
-                          : auditSortDirection === 'desc'
-                            ? 'descending'
-                            : 'none'
+                        auditSortField === 'user'
+                          ? auditSortDirection === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
                       }
-                      onClick={toggleAuditUserSort}
+                      onClick={() => toggleAuditSort('user')}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          toggleAuditUserSort();
+                          toggleAuditSort('user');
                         }
                       }}
                       title={tr(
@@ -2456,9 +2497,9 @@ export function TeacherListPage() {
                     >
                       <div className="inline-flex items-center gap-1.5">
                         <span>{tr('Pengguna & Sekolah', 'User & School')}</span>
-                        {auditSortDirection === 'asc' ? (
+                        {auditSortField === 'user' && auditSortDirection === 'asc' ? (
                           <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                        ) : auditSortDirection === 'desc' ? (
+                        ) : auditSortField === 'user' && auditSortDirection === 'desc' ? (
                           <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                         ) : (
                           <ArrowUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
@@ -2468,8 +2509,39 @@ export function TeacherListPage() {
                     <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
                       {tr('Akun & Peran', 'Account & Role')}
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                      {tr('Login Terakhir (Tgl & Jam)', 'Last Login (Date & Time)')}
+                    <th
+                      scope="col"
+                      tabIndex={0}
+                      aria-sort={
+                        auditSortField === 'lastLogin'
+                          ? auditSortDirection === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
+                      }
+                      onClick={() => toggleAuditSort('lastLogin')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleAuditSort('lastLogin');
+                        }
+                      }}
+                      title={tr(
+                        'Klik untuk mengurutkan waktu login terakhir (Terbaru / Terlama)',
+                        'Click to sort last login time (Newest / Oldest)'
+                      )}
+                      className="whitespace-nowrap px-4 py-3.5 font-semibold cursor-pointer select-none transition-colors hover:bg-muted/80 hover:text-foreground focus:bg-muted/80 focus:outline-none"
+                    >
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{tr('Login Terakhir (Tgl & Jam)', 'Last Login (Date & Time)')}</span>
+                        {auditSortField === 'lastLogin' && auditSortDirection === 'asc' ? (
+                          <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        ) : auditSortField === 'lastLogin' && auditSortDirection === 'desc' ? (
+                          <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        ) : (
+                          <ArrowUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
+                        )}
+                      </div>
                     </th>
                     <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
                       {tr('Alamat IP & Perangkat', 'IP Address & Device')}
@@ -2508,7 +2580,9 @@ export function TeacherListPage() {
                         item.passwordChangeCount > 0 || Boolean(item.passwordChangedAt);
                       const isAdminAccount = isSchoolAdminAuditAccount(item);
                       const rowKey =
-                        item.userId ?? item.teacherId ?? `${item.schoolId}-${item.fullName}`;
+                        item.userId ??
+                        item.teacherId ??
+                        `${item.schoolId}-${item.fullName}-${rowNumber}`;
                       const avatarId = item.teacherId ?? item.userId ?? item.fullName;
                       const deviceLabel = resolveAuditDeviceLabel(
                         item.primaryDeviceName,
