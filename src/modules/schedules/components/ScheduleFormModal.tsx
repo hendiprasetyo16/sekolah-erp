@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     AlertTriangle,
     ChevronDown,
@@ -96,32 +96,18 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     const [notes, setNotes] = useState<string>('');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
+    const [showAllClasses, setShowAllClasses] = useState<boolean>(false);
     const [subjectAssignments, setSubjectAssignments] = useState<
         TeacherSubjectAssignmentRecord[]
     >([]);
 
-    // Muat pemetaan resmi guru-mapel-kelas dari teacher_subject_assignments saat modal dibuka
+    const hasSyncedAssignmentsRef = useRef<boolean>(false);
+
     useEffect(() => {
-        if (!isOpen || !schoolId || !academicYearId) return;
-        let cancelled = false;
-
-        schedulesService
-            .getSubjectAssignments(schoolId, academicYearId)
-            .then((records) => {
-                if (!cancelled) {
-                    setSubjectAssignments(records);
-                }
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    setSubjectAssignments([]);
-                }
-            });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [isOpen, schoolId, academicYearId]);
+        if (!isOpen) {
+            hasSyncedAssignmentsRef.current = false;
+        }
+    }, [isOpen]);
 
     /**
      * Menentukan guru pengampu otomatis berdasarkan:
@@ -200,6 +186,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     useEffect(() => {
         if (!isOpen) return;
         setSubmitError(null);
+        setShowAllClasses(false);
 
         if (editingEntry) {
             setClassId(editingEntry.classId);
@@ -232,17 +219,143 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
             setRoom('');
             setNotes('');
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen, editingEntry]);
+
+    // Muat penugasan resmi guru-mapel-kelas dan selaraskan pilihan awal form
+    useEffect(() => {
+        if (!isOpen || !schoolId || !academicYearId) return;
+        let cancelled = false;
+
+        schedulesService
+            .getSubjectAssignments(schoolId, academicYearId)
+            .then((records) => {
+                if (cancelled) return;
+                setSubjectAssignments(records);
+
+                if (!editingEntry && !hasSyncedAssignmentsRef.current && records.length > 0) {
+                    hasSyncedAssignmentsRef.current = true;
+
+                    const activeClassIds = new Set(classes.map((c) => c.id));
+                    const activeSubjectIds = new Set(subjects.map((s) => s.id));
+                    const validRecords = records.filter(
+                        (r) => activeClassIds.has(r.classId) && activeSubjectIds.has(r.subjectId)
+                    );
+
+                    if (validRecords.length > 0) {
+                        const recordsForDefaultClass = defaultClassId
+                            ? validRecords.filter((r) => r.classId === defaultClassId)
+                            : [];
+
+                        let resolvedSubjectId = subjects[0]?.id || '';
+                        let resolvedClassId = defaultClassId || classes[0]?.id || '';
+
+                        if (recordsForDefaultClass.length > 0 && defaultClassId) {
+                            const assignedSubjIdsForClass = new Set(
+                                recordsForDefaultClass.map((r) => r.subjectId)
+                            );
+                            const firstAssignedSubj = subjects.find((s) =>
+                                assignedSubjIdsForClass.has(s.id)
+                            );
+                            resolvedSubjectId =
+                                firstAssignedSubj?.id ?? recordsForDefaultClass[0].subjectId;
+                            resolvedClassId = defaultClassId;
+                        } else {
+                            const assignedSubjIds = new Set(validRecords.map((r) => r.subjectId));
+                            const firstAssignedSubj = subjects.find((s) =>
+                                assignedSubjIds.has(s.id)
+                            );
+                            resolvedSubjectId =
+                                firstAssignedSubj?.id ?? validRecords[0].subjectId;
+
+                            const assignedClassIdsForSubj = new Set(
+                                validRecords
+                                    .filter((r) => r.subjectId === resolvedSubjectId)
+                                    .map((r) => r.classId)
+                            );
+                            const firstAssignedClass = classes.find((c) =>
+                                assignedClassIdsForSubj.has(c.id)
+                            );
+                            resolvedClassId =
+                                firstAssignedClass?.id ?? validRecords[0].classId;
+                        }
+
+                        setSubjectId(resolvedSubjectId);
+                        setClassId(resolvedClassId);
+                        setTeacherId(
+                            resolveDefaultTeacherId(
+                                resolvedClassId,
+                                resolvedSubjectId,
+                                validRecords
+                            )
+                        );
+                    }
+                }
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setSubjectAssignments([]);
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
     }, [
         isOpen,
+        schoolId,
+        academicYearId,
         editingEntry,
         defaultClassId,
-        defaultDayOfWeek,
-        allowedDays,
         classes,
         subjects,
-        subjectAssignments,
         resolveDefaultTeacherId,
     ]);
+
+    const assignedClassIdsForSelectedSubject = useMemo(() => {
+        const set = new Set<string>();
+        if (!subjectId || subjectAssignments.length === 0) return set;
+        for (const item of subjectAssignments) {
+            if (item.subjectId === subjectId) {
+                set.add(item.classId);
+            }
+        }
+        return set;
+    }, [subjectId, subjectAssignments]);
+
+    const hasClassFilterAvailable =
+        subjectAssignments.length > 0 && assignedClassIdsForSelectedSubject.size > 0;
+
+    const displayedClasses = useMemo(() => {
+        if (showAllClasses || !hasClassFilterAvailable) {
+            return classes;
+        }
+        return classes.filter(
+            (cls) =>
+                assignedClassIdsForSelectedSubject.has(cls.id) ||
+                editingEntry?.classId === cls.id
+        );
+    }, [
+        classes,
+        showAllClasses,
+        hasClassFilterAvailable,
+        assignedClassIdsForSelectedSubject,
+        editingEntry?.classId,
+    ]);
+
+    const orderedSubjects = useMemo(() => {
+        if (subjectAssignments.length === 0) {
+            return subjects.map((s) => ({ ...s, hasAssignments: false }));
+        }
+        const assignedSubjectIds = new Set(subjectAssignments.map((a) => a.subjectId));
+        const withAssign = subjects
+            .filter((s) => assignedSubjectIds.has(s.id))
+            .map((s) => ({ ...s, hasAssignments: true }));
+        const withoutAssign = subjects
+            .filter((s) => !assignedSubjectIds.has(s.id))
+            .map((s) => ({ ...s, hasAssignments: false }));
+        return [...withAssign, ...withoutAssign];
+    }, [subjects, subjectAssignments]);
 
     const handleClassChange = (nextClassId: string) => {
         setClassId(nextClassId);
@@ -260,10 +373,31 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
 
     const handleSubjectChange = (nextSubjectId: string) => {
         setSubjectId(nextSubjectId);
+
+        const assignedIdsForNext = new Set(
+            subjectAssignments
+                .filter((a) => a.subjectId === nextSubjectId)
+                .map((a) => a.classId)
+        );
+
+        let effectiveClassId = classId;
+        if (
+            !editingEntry &&
+            !showAllClasses &&
+            assignedIdsForNext.size > 0 &&
+            !assignedIdsForNext.has(classId)
+        ) {
+            const firstValidClass = classes.find((c) => assignedIdsForNext.has(c.id));
+            if (firstValidClass) {
+                effectiveClassId = firstValidClass.id;
+                setClassId(effectiveClassId);
+            }
+        }
+
         if (!editingEntry) {
             setTeacherId(
                 resolveDefaultTeacherId(
-                    classId,
+                    effectiveClassId,
                     nextSubjectId,
                     subjectAssignments
                 )
@@ -433,11 +567,70 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                         </div>
                     )}
 
+                    <div className="space-y-1.5">
+                        <label htmlFor="sched-subject" className="text-sm font-medium block">
+                            {t('schedules.labelSubject')}
+                        </label>
+                        <div className="relative">
+                            <select
+                                id="sched-subject"
+                                value={subjectId}
+                                onChange={(e) => handleSubjectChange(e.target.value)}
+                                required
+                                className={SELECT_FIELD_CLASS}
+                            >
+                                <option value="" disabled>
+                                    {t('schedules.selectSubjectPlaceholder')}
+                                </option>
+                                {orderedSubjects.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                        {s.hasAssignments ? '✓ ' : ''}
+                                        {s.code ? `[${s.code}] ` : ''}
+                                        {s.name}
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-1.5">
-                            <label htmlFor="sched-class" className="text-sm font-medium block">
-                                {t('schedules.labelClass')}
-                            </label>
+                            <div className="flex items-center justify-between gap-2">
+                                <label htmlFor="sched-class" className="text-sm font-medium">
+                                    {t('schedules.labelClass')}
+                                </label>
+                                {hasClassFilterAvailable &&
+                                    classes.length > assignedClassIdsForSelectedSubject.size && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const nextShowAll = !showAllClasses;
+                                                setShowAllClasses(nextShowAll);
+                                                if (
+                                                    !nextShowAll &&
+                                                    !assignedClassIdsForSelectedSubject.has(classId)
+                                                ) {
+                                                    const firstAssigned = classes.find((c) =>
+                                                        assignedClassIdsForSelectedSubject.has(c.id)
+                                                    );
+                                                    if (firstAssigned) {
+                                                        handleClassChange(firstAssigned.id);
+                                                    }
+                                                }
+                                            }}
+                                            className="text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                                        >
+                                            {showAllClasses
+                                                ? isId
+                                                    ? `Filter penugasan (${assignedClassIdsForSelectedSubject.size})`
+                                                    : `Assigned only (${assignedClassIdsForSelectedSubject.size})`
+                                                : isId
+                                                    ? `Semua kelas (${classes.length})`
+                                                    : `All classes (${classes.length})`}
+                                        </button>
+                                    )}
+                            </div>
                             <div className="relative">
                                 <select
                                     id="sched-class"
@@ -449,7 +642,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                     <option value="" disabled>
                                         {t('schedules.selectClassPlaceholder')}
                                     </option>
-                                    {classes.map((cls) => (
+                                    {displayedClasses.map((cls) => (
                                         <option key={cls.id} value={cls.id}>
                                             {cls.name} {cls.major ? `(${cls.major})` : ''}
                                         </option>
@@ -467,7 +660,9 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 <select
                                     id="sched-day"
                                     value={dayOfWeek}
-                                    onChange={(e) => setDayOfWeek(Number(e.target.value) as DayOfWeekNumber)}
+                                    onChange={(e) =>
+                                        setDayOfWeek(Number(e.target.value) as DayOfWeekNumber)
+                                    }
                                     required
                                     className={SELECT_FIELD_CLASS}
                                 >
@@ -479,32 +674,6 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 </select>
                                 <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                             </div>
-                        </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                        <label htmlFor="sched-subject" className="text-sm font-medium block">
-                            {t('schedules.labelSubject')}
-                        </label>
-                        <div className="relative">
-                            <select
-                                id="sched-subject"
-                                value={subjectId}
-                                onChange={(e) => handleSubjectChange(e.target.value)}
-                                required
-                                className={SELECT_FIELD_CLASS}
-                            >
-                                <option value="" disabled>
-                                    {t('schedules.selectSubjectPlaceholder')}
-                                </option>
-                                {subjects.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                        {s.code ? `[${s.code}] ` : ''}
-                                        {s.name}
-                                    </option>
-                                ))}
-                            </select>
-                            <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
                     </div>
 
@@ -634,7 +803,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                 isSubmitting ||
                                 timeInvalid ||
                                 liveConflicts.length > 0 ||
-                                classes.length === 0 ||
+                                displayedClasses.length === 0 ||
                                 subjects.length === 0
                             }
                             className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"

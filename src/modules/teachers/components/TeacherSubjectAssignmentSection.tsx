@@ -1,5 +1,5 @@
 // src/modules/teachers/components/TeacherSubjectAssignmentSection.tsx
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -765,6 +765,11 @@ export function TeacherSubjectAssignmentSection({
         return map;
     }, [assignments, formTeacherId, formSubjectId]);
 
+    const existingFormClassIds = useMemo(
+        () => Array.from(existingClassAssignmentsForForm.keys()),
+        [existingClassAssignmentsForForm]
+    );
+
     // Live workload projection in create modal
     const createModalHoursPreview = useMemo(() => {
         if (!formTeacherId) return null;
@@ -1098,15 +1103,67 @@ export function TeacherSubjectAssignmentSection({
         isCreateOpen,
     ]);
 
+    /**
+     * Sinkronisasi otomatis centang kelas, JP, peran, dan catatan apabila pasangan
+     * (guru + mata pelajaran) sudah pernah diatur sebelumnya pada tahun ajaran ini.
+     */
+    const syncFormWithExistingAssignments = useCallback(
+        (targetTeacherId: string, targetSubjectId: string) => {
+            const selectedTeacher = targetTeacherId
+                ? teachers.find((t) => t.id === targetTeacherId)
+                : undefined;
+            const shouldAutoSelectHomeroom = isHomeroomTeacherPosition(
+                selectedTeacher?.position
+            );
+            const fallbackHomeroomIds =
+                targetTeacherId && shouldAutoSelectHomeroom
+                    ? (homeroomClassIdsByTeacherMap.get(targetTeacherId) ?? [])
+                    : [];
+
+            if (!targetTeacherId || !targetSubjectId) {
+                setFormClassIds(fallbackHomeroomIds);
+                return;
+            }
+
+            const existingItems = assignments.filter(
+                (item) =>
+                    item.teacherId === targetTeacherId &&
+                    item.subjectId === targetSubjectId
+            );
+
+            if (existingItems.length > 0) {
+                const activeClassIdSet = new Set(classes.map((c) => c.id));
+                const matchedClassIds = Array.from(
+                    new Set(
+                        existingItems
+                            .map((item) => item.classId)
+                            .filter((cid) => activeClassIdSet.has(cid))
+                    )
+                );
+
+                setFormClassIds(matchedClassIds);
+                setFormWeeklyHours(String(existingItems[0].weeklyHours ?? 2));
+                setFormIsPrimary(existingItems[0].isPrimary ? 'primary' : 'secondary');
+                setFormNotes(existingItems[0].notes ?? '');
+                return;
+            }
+
+            setFormClassIds(fallbackHomeroomIds);
+            setFormWeeklyHours('2');
+            setFormIsPrimary('primary');
+            setFormNotes('');
+        },
+        [assignments, classes, teachers, homeroomClassIdsByTeacherMap]
+    );
+
     const handleFormTeacherChange = (teacherId: string) => {
         setFormTeacherId(teacherId);
-        const selectedTeacher = teachers.find((t) => t.id === teacherId);
-        const shouldAutoSelectHomeroom = isHomeroomTeacherPosition(selectedTeacher?.position);
-        const homeroomIds =
-            teacherId && shouldAutoSelectHomeroom
-                ? (homeroomClassIdsByTeacherMap.get(teacherId) ?? [])
-                : [];
-        setFormClassIds(homeroomIds);
+        syncFormWithExistingAssignments(teacherId, formSubjectId);
+    };
+
+    const handleFormSubjectChange = (subjectId: string) => {
+        setFormSubjectId(subjectId);
+        syncFormWithExistingAssignments(formTeacherId, subjectId);
     };
 
     const openCreateModal = (preselectedTeacherId?: string) => {
@@ -2510,7 +2567,7 @@ export function TeacherSubjectAssignmentSection({
                                     </label>
                                     <Select
                                         value={formSubjectId || undefined}
-                                        onValueChange={setFormSubjectId}
+                                        onValueChange={handleFormSubjectChange}
                                     >
                                         <SelectTrigger>
                                             <SelectValue
@@ -2543,6 +2600,22 @@ export function TeacherSubjectAssignmentSection({
                                     </span>
                                     {classes.length > 0 && (
                                         <div className="flex flex-wrap items-center gap-2 text-xs">
+                                            {existingFormClassIds.length > 0 && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setFormClassIds(existingFormClassIds)
+                                                        }
+                                                        className="font-medium text-amber-600 hover:underline dark:text-amber-400"
+                                                    >
+                                                        {isId
+                                                            ? `Sudah Terpasang (${existingFormClassIds.length})`
+                                                            : `Assigned (${existingFormClassIds.length})`}
+                                                    </button>
+                                                    <span className="text-muted-foreground">|</span>
+                                                </>
+                                            )}
                                             {selectedTeacherHomeroomIds.length > 0 && (
                                                 <>
                                                     <button
