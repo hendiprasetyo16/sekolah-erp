@@ -5,6 +5,7 @@ import {
     BookCheck,
     CheckCircle2,
     ChevronDown,
+    Clock,
     Loader2,
     Sparkles,
     X,
@@ -12,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
+    sanitizeJpMinutes,
     schedulesService,
     type TeacherSubjectAssignmentRecord,
 } from '../services/schedules.service';
@@ -33,6 +35,8 @@ interface AutoScheduleModalProps {
 const SELECT_CLASS =
     'appearance-none w-full h-10 rounded-lg border border-input bg-background text-foreground pl-3 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 transition-colors';
 
+const JP_MINUTE_PRESETS = [30, 35, 40, 45, 50, 60];
+
 export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
     isOpen,
     onClose,
@@ -43,8 +47,11 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
     const { t, locale } = useTranslation();
     const isId = locale ? !locale.toLowerCase().startsWith('en') : true;
 
+    const defaultSchoolJp = sanitizeJpMinutes(context.jpDurationMinutes, 45);
+
     const [mode, setMode] = useState<AutoScheduleMode>('FILL_EMPTY');
-    const [sessionDurationMinutes, setSessionDurationMinutes] = useState<number>(90);
+    const [jpDurationMinutes, setJpDurationMinutes] = useState<number>(defaultSchoolJp);
+    const [preferredBlockJp, setPreferredBlockJp] = useState<number>(2);
     const [sessionsPerSubjectPerWeek, setSessionsPerSubjectPerWeek] = useState<number>(1);
     const [useAssignmentWeeklyHours, setUseAssignmentWeeklyHours] = useState<boolean>(true);
     const [includeUnmatchedSubjects, setIncludeUnmatchedSubjects] = useState<boolean>(true);
@@ -56,6 +63,11 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
     const [isGenerating, setIsGenerating] = useState<boolean>(false);
     const [errorText, setErrorText] = useState<string | null>(null);
     const [result, setResult] = useState<AutoScheduleResult | null>(null);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        setJpDurationMinutes(sanitizeJpMinutes(context.jpDurationMinutes, 45));
+    }, [isOpen, context.jpDurationMinutes]);
 
     useEffect(() => {
         if (!isOpen || !context.schoolId || !context.academicYearId) return;
@@ -105,7 +117,14 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
         };
     }, [assignments]);
 
+    const jpPresetOptions = useMemo(() => {
+        const set = new Set<number>([...JP_MINUTE_PRESETS, defaultSchoolJp]);
+        return Array.from(set).sort((a, b) => a - b);
+    }, [defaultSchoolJp]);
+
     if (!isOpen) return null;
+
+    const sessionDurationMinutes = preferredBlockJp * jpDurationMinutes;
 
     const handleClose = () => {
         if (isGenerating) return;
@@ -127,6 +146,7 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
             const res = await onGenerate({
                 mode,
                 sessionDurationMinutes,
+                jpDurationMinutes,
                 sessionsPerSubjectPerWeek,
                 includeUnmatchedSubjects,
                 autoAssignRoom,
@@ -140,6 +160,14 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
         } finally {
             setIsGenerating(false);
         }
+    };
+
+    const formatJpLevelHint = (mins: number): string => {
+        if (mins === 30) return isId ? '30 menit (TK / Ramadan)' : '30 mins (Kindergarten / Ramadan)';
+        if (mins === 35) return isId ? '35 menit (Standar SD/MI)' : '35 mins (Elementary Standard)';
+        if (mins === 40) return isId ? '40 menit (Standar SMP/MTs)' : '40 mins (Junior High Standard)';
+        if (mins === 45) return isId ? '45 menit (Standar SMA/SMK)' : '45 mins (Senior High Standard)';
+        return isId ? `${mins} menit / JP` : `${mins} mins / JP`;
     };
 
     return (
@@ -201,8 +229,8 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                     result.fallbackSubjectCount !== undefined) && (
                                         <p className="text-xs text-emerald-800/90 dark:text-emerald-300/90 pt-0.5">
                                             {isId
-                                                ? `Rincian alokasi: ${result.assignedByWeeklyHoursCount ?? 0} kombinasi kelas–mapel menggunakan JP/minggu penugasan resmi, ${result.fallbackSubjectCount ?? 0} menggunakan frekuensi bawaan.`
-                                                : `Allocation breakdown: ${result.assignedByWeeklyHoursCount ?? 0} class–subject pairs used official weekly JP assignments, ${result.fallbackSubjectCount ?? 0} used default frequency.`}
+                                                ? `Rincian alokasi: ${result.assignedByWeeklyHoursCount ?? 0} kombinasi kelas–mapel menggunakan JP/minggu penugasan resmi (1 JP = ${jpDurationMinutes} menit), ${result.fallbackSubjectCount ?? 0} menggunakan frekuensi bawaan.`
+                                                : `Allocation breakdown: ${result.assignedByWeeklyHoursCount ?? 0} class–subject pairs used official weekly JP assignments (1 JP = ${jpDurationMinutes} mins), ${result.fallbackSubjectCount ?? 0} used default frequency.`}
                                         </p>
                                     )}
 
@@ -289,8 +317,8 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                         type="button"
                                         onClick={() => setMode('FILL_EMPTY')}
                                         className={`p-3.5 rounded-xl border text-left transition-all ${mode === 'FILL_EMPTY'
-                                                ? 'border-emerald-600 bg-emerald-500/8 ring-1 ring-emerald-600/30'
-                                                : 'border-border hover:bg-muted/40'
+                                            ? 'border-emerald-600 bg-emerald-500/8 ring-1 ring-emerald-600/30'
+                                            : 'border-border hover:bg-muted/40'
                                             }`}
                                     >
                                         <p className="text-sm font-semibold text-foreground">
@@ -305,8 +333,8 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                         type="button"
                                         onClick={() => setMode('REPLACE_ALL')}
                                         className={`p-3.5 rounded-xl border text-left transition-all ${mode === 'REPLACE_ALL'
-                                                ? 'border-amber-600 bg-amber-500/8 ring-1 ring-amber-600/30'
-                                                : 'border-border hover:bg-muted/40'
+                                            ? 'border-amber-600 bg-amber-500/8 ring-1 ring-amber-600/30'
+                                            : 'border-border hover:bg-muted/40'
                                             }`}
                                     >
                                         <p className="text-sm font-semibold text-foreground">
@@ -319,6 +347,32 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                 </div>
                             </div>
 
+                            {/* Pengaturan Standar 1 JP (Menit) */}
+                            <div className="space-y-1.5">
+                                <label
+                                    htmlFor="autogen-jp-minutes"
+                                    className="text-sm font-medium flex items-center gap-1.5"
+                                >
+                                    <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                                    {isId ? 'Durasi Standar 1 JP (Menit)' : 'Standard 1 JP Duration (Minutes)'}
+                                </label>
+                                <div className="relative">
+                                    <select
+                                        id="autogen-jp-minutes"
+                                        value={jpDurationMinutes}
+                                        onChange={(e) => setJpDurationMinutes(Number(e.target.value))}
+                                        className={SELECT_CLASS}
+                                    >
+                                        {jpPresetOptions.map((mins) => (
+                                            <option key={mins} value={mins}>
+                                                {formatJpLevelHint(mins)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                </div>
+                            </div>
+
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div className="space-y-1.5">
                                     <label htmlFor="autogen-duration" className="text-sm font-medium block">
@@ -327,19 +381,18 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                     <div className="relative">
                                         <select
                                             id="autogen-duration"
-                                            value={sessionDurationMinutes}
-                                            onChange={(e) => setSessionDurationMinutes(Number(e.target.value))}
+                                            value={preferredBlockJp}
+                                            onChange={(e) => setPreferredBlockJp(Number(e.target.value))}
                                             className={SELECT_CLASS}
                                         >
-                                            <option value={45}>
-                                                {t('schedules.autoGenDurationOption', { minutes: 45, jp: 1 })}
-                                            </option>
-                                            <option value={90}>
-                                                {t('schedules.autoGenDurationOption', { minutes: 90, jp: 2 })}
-                                            </option>
-                                            <option value={135}>
-                                                {t('schedules.autoGenDurationOption', { minutes: 135, jp: 3 })}
-                                            </option>
+                                            {[1, 2, 3].map((jpCount) => (
+                                                <option key={jpCount} value={jpCount}>
+                                                    {t('schedules.autoGenDurationOption', {
+                                                        minutes: jpCount * jpDurationMinutes,
+                                                        jp: jpCount,
+                                                    })}
+                                                </option>
+                                            ))}
                                         </select>
                                         <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                                     </div>
@@ -421,11 +474,11 @@ export const AutoScheduleModal: React.FC<AutoScheduleModalProps> = ({
                                         end: context.workEndTime,
                                     })}
                                 </p>
-                                {useAssignmentWeeklyHours && sessionDurationMinutes >= 90 && (
+                                {useAssignmentWeeklyHours && preferredBlockJp >= 2 && (
                                     <p className="text-foreground/80">
                                         {isId
-                                            ? 'Catatan JP ganjil: dengan durasi maks. 2 JP (90 menit) per sesi, mapel dengan alokasi 3 JP otomatis dijadwalkan sebagai 1 sesi 90 menit + 1 sesi 45 menit.'
-                                            : 'Odd JP note: with a 2-JP (90 min) max session block, a 3-JP subject is automatically split into one 90-min session + one 45-min session.'}
+                                            ? `Catatan JP ganjil: dengan durasi maks. ${preferredBlockJp} JP (${preferredBlockJp * jpDurationMinutes} menit) per sesi, mapel 3 JP otomatis dijadwalkan sebagai 1 sesi ${2 * jpDurationMinutes} menit + 1 sesi ${jpDurationMinutes} menit.`
+                                            : `Odd JP note: with a ${preferredBlockJp}-JP (${preferredBlockJp * jpDurationMinutes} min) max session block, a 3-JP subject is automatically split into one ${2 * jpDurationMinutes}-min session + one ${jpDurationMinutes}-min session.`}
                                     </p>
                                 )}
                             </div>

@@ -15,7 +15,8 @@ export type AutoScheduleMode = 'FILL_EMPTY' | 'REPLACE_ALL';
 
 export interface AutoScheduleOptions {
   mode: AutoScheduleMode;
-  sessionDurationMinutes: number; // misal 90 (2 JP) atau 45 (1 JP)
+  sessionDurationMinutes: number; // misal 2 JP (70 mnt untuk SD, 80 mnt untuk SMP, 90 mnt untuk SMA)
+  jpDurationMinutes?: number; // durasi 1 JP (menit) yang dipakai saat generate
   sessionsPerSubjectPerWeek: number; // default 1 (fallback jika belum ada penugasan JP resmi)
   includeUnmatchedSubjects: boolean;
   autoAssignRoom: boolean;
@@ -36,6 +37,7 @@ export interface ScheduleSchoolContext {
   workDaysMode: WorkDaysMode;
   workStartTime: string;
   workEndTime: string;
+  jpDurationMinutes: number; // durasi standar 1 JP sekolah (menit), misal 35 (SD), 40 (SMP), 45 (SMA)
   academicYearId: string;
   academicYearName: string;
   userId: string;

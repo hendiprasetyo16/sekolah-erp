@@ -20,6 +20,8 @@ import {
     getDayLabel,
     matchTeachersForSubject,
     minutesToHHMM,
+    resolveClassJpMinutes,
+    sanitizeJpMinutes,
     schedulesService,
     timeToMinutes,
     type TeacherSubjectAssignmentRecord,
@@ -40,6 +42,7 @@ interface ScheduleFormModalProps {
     schoolId: string;
     academicYearId: string;
     workDaysMode: WorkDaysMode;
+    jpDurationMinutes?: number;
     classes: ScheduleClassOption[];
     subjects: ScheduleSubjectOption[];
     teachers: ScheduleTeacherOption[];
@@ -53,8 +56,6 @@ interface ScheduleFormModalProps {
 const SELECT_FIELD_CLASS =
     'appearance-none w-full h-10 rounded-lg border border-input bg-background text-foreground pl-3 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 transition-colors';
 
-const MINUTES_PER_JP = 45;
-const DEFAULT_FALLBACK_DURATION_MINUTES = 90;
 const MAX_DAY_MINUTES = 23 * 60 + 59;
 
 function computeEndTimeFromDuration(startHHMM: string, durationMinutes: number): string {
@@ -97,6 +98,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     schoolId,
     academicYearId,
     workDaysMode,
+    jpDurationMinutes,
     classes,
     subjects,
     teachers,
@@ -127,6 +129,29 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         [workDaysMode]
     );
 
+    const hasMixedGradeLevels = useMemo(() => {
+        const stageBands = new Set<string>();
+        for (const c of classes) {
+            if (c.gradeLevel <= 6) stageBands.add('SD');
+            else if (c.gradeLevel <= 9) stageBands.add('SMP');
+            else stageBands.add('SMA');
+        }
+        return stageBands.size > 1;
+    }, [classes]);
+
+    const getMinutesPerJpForClass = useCallback(
+        (targetClassId: string): number => {
+            const baseSchoolJp = sanitizeJpMinutes(jpDurationMinutes, 45);
+            const targetClass = classes.find((c) => c.id === targetClassId);
+            return resolveClassJpMinutes(
+                baseSchoolJp,
+                targetClass?.gradeLevel,
+                hasMixedGradeLevels
+            );
+        },
+        [jpDurationMinutes, classes, hasMixedGradeLevels]
+    );
+
     const [classId, setClassId] = useState<string>('');
     const [subjectId, setSubjectId] = useState<string>('');
     const [teacherId, setTeacherId] = useState<string>('');
@@ -151,12 +176,6 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         }
     }, [isOpen]);
 
-    /**
-     * Menentukan guru pengampu otomatis berdasarkan:
-     * 1. Penugasan resmi dari tabel `teacher_subject_assignments` untuk kelas & mapel terpilih
-     * 2. Guru yang sudah mengajar mapel & kelas yang sama di jadwal berjalan
-     * 3. Guru aktif yang kolom `subjects`-nya cocok dengan mata pelajaran terpilih
-     */
     const resolveDefaultTeacherId = useCallback(
         (
             targetClassId: string,
@@ -169,7 +188,6 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                 teachers.filter((tch) => tch.isActive).map((tch) => tch.id)
             );
 
-            // Prioritas 1: Penugasan resmi di tabel teacher_subject_assignments (Pengampu Utama didahulukan)
             if (targetClassId && assignmentsList.length > 0) {
                 const classMatches = assignmentsList
                     .filter(
@@ -185,7 +203,6 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                 }
             }
 
-            // Prioritas 2: Guru yang sudah terdaftar pada jadwal berjalan di kelas & mapel yang sama
             const sameClassSubjTeacher = existingEntries.find(
                 (e) =>
                     e.isActive &&
@@ -198,7 +215,6 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                 return sameClassSubjTeacher;
             }
 
-            // Prioritas 3: Fallback ke profil `teachers.subjects`
             const subj = subjects.find((s) => s.id === targetSubjectId);
             if (!subj) return '';
 
@@ -254,10 +270,11 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                 initialSubjectId,
                 initialTeacherId
             );
+            const minsPerJp = getMinutesPerJpForClass(initialClassId);
             const initialStart = '07:30';
             const initialDuration = initialAssignment
-                ? initialAssignment.weeklyHours * MINUTES_PER_JP
-                : DEFAULT_FALLBACK_DURATION_MINUTES;
+                ? initialAssignment.weeklyHours * minsPerJp
+                : 2 * minsPerJp;
 
             setClassId(initialClassId);
             setSubjectId(initialSubjectId);
@@ -276,7 +293,6 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, editingEntry]);
 
-    // Muat penugasan resmi guru-mapel-kelas dan selaraskan pilihan awal form + durasi JP
     useEffect(() => {
         if (!isOpen || !schoolId || !academicYearId) return;
         let cancelled = false;
@@ -345,6 +361,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                             resolvedSubjectId,
                             resolvedTeacherId
                         );
+                        const minsPerJp = getMinutesPerJpForClass(resolvedClassId);
 
                         setSubjectId(resolvedSubjectId);
                         setClassId(resolvedClassId);
@@ -354,7 +371,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                             setEndTime(
                                 computeEndTimeFromDuration(
                                     startTime,
-                                    matchedAssign.weeklyHours * MINUTES_PER_JP
+                                    matchedAssign.weeklyHours * minsPerJp
                                 )
                             );
                         }
@@ -380,7 +397,13 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         classes,
         subjects,
         resolveDefaultTeacherId,
+        getMinutesPerJpForClass,
     ]);
+
+    const currentMinutesPerJp = useMemo(
+        () => getMinutesPerJpForClass(classId),
+        [getMinutesPerJpForClass, classId]
+    );
 
     const matchedAssignment = useMemo(
         () =>
@@ -397,9 +420,9 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         if (!matchedAssignment) return null;
         return computeEndTimeFromDuration(
             startTime,
-            matchedAssignment.weeklyHours * MINUTES_PER_JP
+            matchedAssignment.weeklyHours * currentMinutesPerJp
         );
-    }, [matchedAssignment, startTime]);
+    }, [matchedAssignment, startTime, currentMinutesPerJp]);
 
     const assignedClassIdsForSelectedSubject = useMemo(() => {
         const set = new Set<string>();
@@ -452,6 +475,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         targetTeacherId: string,
         baseStartTime: string
     ) => {
+        const minsPerJp = getMinutesPerJpForClass(targetClassId);
         const assign = findAssignmentForSelection(
             subjectAssignments,
             targetClassId,
@@ -459,8 +483,8 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
             targetTeacherId
         );
         const durationMinutes = assign
-            ? assign.weeklyHours * MINUTES_PER_JP
-            : DEFAULT_FALLBACK_DURATION_MINUTES;
+            ? assign.weeklyHours * minsPerJp
+            : 2 * minsPerJp;
 
         setIsEndTimeManual(false);
         setEndTime(computeEndTimeFromDuration(baseStartTime, durationMinutes));
@@ -539,7 +563,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                 setEndTime(
                     computeEndTimeFromDuration(
                         startTime,
-                        assign.weeklyHours * MINUTES_PER_JP
+                        assign.weeklyHours * currentMinutesPerJp
                     )
                 );
             }
@@ -557,7 +581,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
 
         if (!isEndTimeManual) {
             const duration = matchedAssignment
-                ? matchedAssignment.weeklyHours * MINUTES_PER_JP
+                ? matchedAssignment.weeklyHours * currentMinutesPerJp
                 : prevDuration;
             setEndTime(computeEndTimeFromDuration(nextStartTime, duration));
         }
@@ -686,7 +710,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     };
 
     const expectedTotalMinutes = matchedAssignment
-        ? matchedAssignment.weeklyHours * MINUTES_PER_JP
+        ? matchedAssignment.weeklyHours * currentMinutesPerJp
         : 0;
 
     return (
@@ -942,7 +966,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                                 <strong className="text-foreground">
                                                     {matchedAssignment.weeklyHours} JP
                                                 </strong>{' '}
-                                                ({expectedTotalMinutes} menit)
+                                                ({expectedTotalMinutes} menit @ {currentMinutesPerJp} mnt/JP)
                                             </>
                                         ) : (
                                             <>
@@ -950,7 +974,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                                 <strong className="text-foreground">
                                                     {matchedAssignment.weeklyHours} JP
                                                 </strong>{' '}
-                                                ({expectedTotalMinutes} mins)
+                                                ({expectedTotalMinutes} mins @ {currentMinutesPerJp} min/JP)
                                             </>
                                         )}
                                     </span>

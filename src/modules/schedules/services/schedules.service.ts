@@ -77,6 +77,34 @@ const ACADEMIC_MANAGER_ROLES = new Set([
   'STAFF_TU',
 ]);
 
+export function sanitizeJpMinutes(raw: unknown, fallback = 45): number {
+  const parsed = Math.trunc(Number(raw));
+  if (Number.isFinite(parsed) && parsed >= 15 && parsed <= 120) {
+    return parsed;
+  }
+  return fallback;
+}
+
+/**
+ * Menentukan durasi 1 JP (menit) untuk kelas tertentu:
+ * - Menggunakan `schoolJpMinutes` resmi dari profil sekolah apabila sudah diatur khusus.
+ * - Jika sekolah lintas jenjang (atau belum diatur khusus), menyesuaikan otomatis berdasarkan `gradeLevel`.
+ */
+export function resolveClassJpMinutes(
+  schoolJpMinutes: number,
+  gradeLevel?: number | null,
+  hasMixedGradeLevels = false
+): number {
+  const base = sanitizeJpMinutes(schoolJpMinutes, 45);
+  if (gradeLevel && Number.isFinite(gradeLevel) && gradeLevel > 0) {
+    if (hasMixedGradeLevels || base === 45) {
+      if (gradeLevel <= 6) return 35;
+      if (gradeLevel <= 9) return 40;
+    }
+  }
+  return base;
+}
+
 export function getDayLabel(day: DayOfWeekNumber, isId = true): string {
   return isId ? DAY_LABELS_ID[day] : DAY_LABELS_EN[day];
 }
@@ -300,10 +328,6 @@ export function matchTeachersForSubject(
   });
 }
 
-/**
- * Memecah kebutuhan `totalJp` menjadi daftar ukuran blok sesi per minggu
- * (misal 4 JP dengan `maxBlockJp = 2` -> [2, 2]; 3 JP -> [2, 1]).
- */
 function splitWeeklyJpIntoBlocks(totalJp: number, maxBlockJp: number): number[] {
   const safeTotal = Math.max(0, Math.trunc(totalJp));
   const safeMax = Math.max(1, Math.trunc(maxBlockJp));
@@ -319,10 +343,6 @@ function splitWeeklyJpIntoBlocks(totalJp: number, maxBlockJp: number): number[] 
   return blocks;
 }
 
-/**
- * Mencari `blockJp` slot harian yang berurutan (tanpa terpotong jeda istirahat)
- * dan bebas bentrok kelas, guru, maupun ruangan.
- */
 function findContiguousConflictFreeSlot(params: {
   day: DayOfWeekNumber;
   daySlots: Array<{ startTime: string; endTime: string }>;
@@ -415,13 +435,28 @@ export const schedulesService = {
       );
     }
 
+    const fetchSchoolProfile = async () => {
+      const withJpRes = await supabase
+        .from('schools')
+        .select('id, name, workDaysMode, workStartTime, workEndTime, jpDurationMinutes')
+        .eq('id', targetSchoolId)
+        .single();
+
+      if (!withJpRes.error && withJpRes.data) {
+        return withJpRes;
+      }
+
+      // Fallback aman apabila kolom jpDurationMinutes belum dimigrasi
+      return supabase
+        .from('schools')
+        .select('id, name, workDaysMode, workStartTime, workEndTime')
+        .eq('id', targetSchoolId)
+        .single();
+    };
+
     const [schoolRes, preferredYearRes, fallbackYearRes, teacherRes, linksRes] =
       await Promise.all([
-        supabase
-          .from('schools')
-          .select('id, name, workDaysMode, workStartTime, workEndTime')
-          .eq('id', targetSchoolId)
-          .single(),
+        fetchSchoolProfile(),
         activeAcademicYearId
           ? supabase
               .from('academic_years')
@@ -474,13 +509,15 @@ export const schedulesService = {
     }
 
     const canManageSchedule = allRoles.some((r) => ACADEMIC_MANAGER_ROLES.has(r));
+    const schoolRecord = schoolRes.data as Record<string, unknown>;
 
     return {
-      schoolId: schoolRes.data.id as string,
-      schoolName: schoolRes.data.name as string,
-      workDaysMode: (schoolRes.data.workDaysMode as WorkDaysMode) || 'SIX_DAYS',
-      workStartTime: normalizeTimeHHMM((schoolRes.data.workStartTime as string | null) || '07:30'),
-      workEndTime: normalizeTimeHHMM((schoolRes.data.workEndTime as string | null) || '14:30'),
+      schoolId: String(schoolRecord.id),
+      schoolName: String(schoolRecord.name),
+      workDaysMode: (schoolRecord.workDaysMode as WorkDaysMode) || 'SIX_DAYS',
+      workStartTime: normalizeTimeHHMM((schoolRecord.workStartTime as string | null) || '07:30'),
+      workEndTime: normalizeTimeHHMM((schoolRecord.workEndTime as string | null) || '14:30'),
+      jpDurationMinutes: sanitizeJpMinutes(schoolRecord.jpDurationMinutes, 45),
       academicYearId: resolvedYear.id as string,
       academicYearName: resolvedYear.name as string,
       userId: user.id,
@@ -492,10 +529,18 @@ export const schedulesService = {
     };
   },
 
-  /**
-   * Mengambil data resmi penugasan guru per mapel & kelas dari `teacher_subject_assignments`.
-   * Mengembalikan array kosong secara aman jika migrasi tabel belum dijalankan.
-   */
+  async updateSchoolJpDuration(schoolId: string, jpDurationMinutes: number): Promise<void> {
+    const safeMinutes = sanitizeJpMinutes(jpDurationMinutes, 45);
+    const { error } = await supabase
+      .from('schools')
+      .update({ jpDurationMinutes: safeMinutes })
+      .eq('id', schoolId);
+
+    if (error) {
+      throw new Error(error.message || 'Gagal menyimpan durasi 1 JP sekolah.');
+    }
+  },
+
   async getSubjectAssignments(
     schoolId: string,
     academicYearId: string
@@ -688,12 +733,6 @@ export const schedulesService = {
     }
   },
 
-  /**
-   * Generator Jadwal Otomatis Sekali Klik dengan jaminan 0 bentrok:
-   * - Memprioritaskan pemetaan guru & beban `weeklyHours` (JP/minggu) dari `teacher_subject_assignments`.
-   * - Memecah alokasi JP menjadi blok sesi yang tidak terpotong jam istirahat.
-   * - Fallback ke `teachers.subjects` & `options.sessionsPerSubjectPerWeek` bila belum ada penugasan resmi.
-   */
   async autoGenerateSchedule(params: {
     context: ScheduleSchoolContext;
     classes: ScheduleClassOption[];
@@ -709,10 +748,15 @@ export const schedulesService = {
     }
 
     const useWeeklyHours = options.useAssignmentWeeklyHours !== false;
-    const rawDuration = Math.max(15, Math.trunc(options.sessionDurationMinutes || 45));
-    const preferredBlockJp =
-      rawDuration >= 60 ? Math.max(2, Math.round(rawDuration / 45)) : 1;
-    const baseJpMinutes = Math.max(15, Math.round(rawDuration / preferredBlockJp));
+    const baseJpMinutes = sanitizeJpMinutes(
+      options.jpDurationMinutes ?? context.jpDurationMinutes,
+      45
+    );
+    const rawDuration = Math.max(
+      baseJpMinutes,
+      Math.trunc(options.sessionDurationMinutes || baseJpMinutes)
+    );
+    const preferredBlockJp = Math.max(1, Math.round(rawDuration / baseJpMinutes));
 
     const officialAssignments = await this.getSubjectAssignments(
       context.schoolId,
@@ -726,7 +770,6 @@ export const schedulesService = {
       }
     }
 
-    // Peta penugasan resmi per `classId:subjectId` (diurutkan isPrimary DESC)
     const explicitClassSubjectMap = new Map<string, ClassSubjectAssignmentSpec>();
     for (const assign of officialAssignments) {
       const tch = activeTeacherMap.get(assign.teacherId);
@@ -779,13 +822,11 @@ export const schedulesService = {
               room: e.room,
             }));
 
-    // Fallback kandidat guru berbasis kolom `teachers.subjects`
     const fallbackSubjectTeacherPool = new Map<string, ScheduleTeacherOption[]>();
     for (const subj of subjects) {
       fallbackSubjectTeacherPool.set(subj.id, matchTeachersForSubject(subj, teachers));
     }
 
-    // Susun antrean blok JP per (kelas, mapel) lalu rotasi antar-putaran agar tersebar merata
     const roundBuckets: ScheduleTask[][] = [];
     let skippedCount = 0;
     let assignedByWeeklyHoursCount = 0;
@@ -859,7 +900,6 @@ export const schedulesService = {
     const tasks: ScheduleTask[] = [];
     roundBuckets.forEach((bucket, roundIdx) => {
       const sortedBucket = [...bucket].sort((a, b) => {
-        // Prioritaskan pasangan dengan pilihan guru paling sedikit & durasi blok lebih panjang
         const poolDiff = a.candidateTeachers.length - b.candidateTeachers.length;
         if (poolDiff !== 0) return poolDiff;
         if (a.blockJp !== b.blockJp) return b.blockJp - a.blockJp;
@@ -902,23 +942,19 @@ export const schedulesService = {
       const sortedTeachers: Array<ScheduleTeacherOption | null> =
         candidateTeachers.length > 0
           ? [...candidateTeachers].sort((a, b) => {
-              // 1. Pertahankan konsistensi guru pengampu pada kelas & mapel yang sama
               if (existingClassSubjTeacherId) {
                 if (a.id === existingClassSubjTeacherId) return -1;
                 if (b.id === existingClassSubjTeacherId) return 1;
               }
-              // 2. Untuk penugasan resmi, hormati urutan guru utama (`isPrimary`)
               if (isExplicitAssignment) {
                 const idxA = candidateTeachers.findIndex((item) => item.id === a.id);
                 const idxB = candidateTeachers.findIndex((item) => item.id === b.id);
                 if (idxA !== idxB) return idxA - idxB;
               }
-              // 3. Fallback wali kelas bila relevan
               if (!isExplicitAssignment && cls.homeroomTeacherId) {
                 if (a.id === cls.homeroomTeacherId) return -1;
                 if (b.id === cls.homeroomTeacherId) return 1;
               }
-              // 4. Seimbangkan total beban mengajar (menit/JP) antar guru
               const loadA = workingEntries
                 .filter((e) => e.teacherId === a.id)
                 .reduce(
@@ -937,7 +973,6 @@ export const schedulesService = {
 
       for (const teacherCandidate of sortedTeachers) {
         const balancedDays = [...allowedDays].sort((dayA, dayB) => {
-          // Hindari menumpuk mapel yang sama di hari yang sama bila masih ada hari lain
           const sameSubjA = workingEntries.some(
             (e) => e.classId === cls.id && e.dayOfWeek === dayA && e.subjectId === subj.id
           )
@@ -1032,7 +1067,6 @@ export const schedulesService = {
       );
 
       if (!placed) {
-        // Jika blok multi-JP (mis. 2 JP) tidak menemukan slot berurutan, pecah ke slot 1 JP
         if (task.blockJp > 1) {
           for (let unit = 0; unit < task.blockJp; unit++) {
             const unitPlaced = placeSingleBlock(
