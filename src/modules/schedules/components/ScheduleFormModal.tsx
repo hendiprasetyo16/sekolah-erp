@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { supabase } from '@/services/supabase.client';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/constants/translations';
 import {
@@ -24,6 +25,7 @@ import {
     sanitizeJpMinutes,
     schedulesService,
     timeToMinutes,
+    type JpDurationMode,
     type TeacherSubjectAssignmentRecord,
 } from '../services/schedules.service';
 import type {
@@ -42,6 +44,7 @@ interface ScheduleFormModalProps {
     schoolId: string;
     academicYearId: string;
     workDaysMode: WorkDaysMode;
+    jpDurationMode?: JpDurationMode;
     jpDurationMinutes?: number;
     classes: ScheduleClassOption[];
     subjects: ScheduleSubjectOption[];
@@ -98,6 +101,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     schoolId,
     academicYearId,
     workDaysMode,
+    jpDurationMode,
     jpDurationMinutes,
     classes,
     subjects,
@@ -116,6 +120,62 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
             ? isIdProp
             : true;
 
+    const [fetchedJpMode, setFetchedJpMode] = useState<JpDurationMode>(
+        jpDurationMode === 'MANUAL' ? 'MANUAL' : 'AUTO'
+    );
+    const [fetchedSchoolJpMinutes, setFetchedSchoolJpMinutes] = useState<number>(
+        sanitizeJpMinutes(jpDurationMinutes, 45)
+    );
+
+    useEffect(() => {
+        if (jpDurationMode !== undefined) {
+            setFetchedJpMode(jpDurationMode === 'MANUAL' ? 'MANUAL' : 'AUTO');
+        }
+    }, [jpDurationMode]);
+
+    useEffect(() => {
+        if (jpDurationMinutes !== undefined) {
+            setFetchedSchoolJpMinutes(sanitizeJpMinutes(jpDurationMinutes, 45));
+        }
+    }, [jpDurationMinutes]);
+
+    useEffect(() => {
+        if (
+            !isOpen ||
+            !schoolId ||
+            (jpDurationMode !== undefined && jpDurationMinutes !== undefined)
+        ) {
+            return;
+        }
+        let cancelled = false;
+
+        supabase
+            .from('schools')
+            .select('jpDurationMode, jpDurationMinutes')
+            .eq('id', schoolId)
+            .maybeSingle()
+            .then(({ data }) => {
+                if (cancelled || !data) return;
+                if (jpDurationMode === undefined && data.jpDurationMode != null) {
+                    setFetchedJpMode(data.jpDurationMode === 'MANUAL' ? 'MANUAL' : 'AUTO');
+                }
+                if (jpDurationMinutes === undefined && data.jpDurationMinutes != null) {
+                    setFetchedSchoolJpMinutes(sanitizeJpMinutes(data.jpDurationMinutes, 45));
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [isOpen, schoolId, jpDurationMode, jpDurationMinutes]);
+
+    const effectiveJpMode: JpDurationMode =
+        jpDurationMode !== undefined
+            ? jpDurationMode === 'MANUAL'
+                ? 'MANUAL'
+                : 'AUTO'
+            : fetchedJpMode;
+
     const getLocalizedDay = (day: DayOfWeekNumber): string => {
         const key = `schedules.days.${day}` as TranslationKey;
         const translated = t(key);
@@ -129,27 +189,21 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         [workDaysMode]
     );
 
-    const hasMixedGradeLevels = useMemo(() => {
-        const stageBands = new Set<string>();
-        for (const c of classes) {
-            if (c.gradeLevel <= 6) stageBands.add('SD');
-            else if (c.gradeLevel <= 9) stageBands.add('SMP');
-            else stageBands.add('SMA');
-        }
-        return stageBands.size > 1;
-    }, [classes]);
-
     const getMinutesPerJpForClass = useCallback(
         (targetClassId: string): number => {
-            const baseSchoolJp = sanitizeJpMinutes(jpDurationMinutes, 45);
+            const baseSchoolJp =
+                jpDurationMinutes !== undefined
+                    ? sanitizeJpMinutes(jpDurationMinutes, 45)
+                    : fetchedSchoolJpMinutes;
             const targetClass = classes.find((c) => c.id === targetClassId);
             return resolveClassJpMinutes(
                 baseSchoolJp,
                 targetClass?.gradeLevel,
-                hasMixedGradeLevels
+                false,
+                effectiveJpMode
             );
         },
-        [jpDurationMinutes, classes, hasMixedGradeLevels]
+        [jpDurationMinutes, fetchedSchoolJpMinutes, classes, effectiveJpMode]
     );
 
     const [classId, setClassId] = useState<string>('');
@@ -292,6 +346,31 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, editingEntry]);
+
+    useEffect(() => {
+        if (!isOpen || editingEntry || isEndTimeManual || !classId) return;
+        const minsPerJp = getMinutesPerJpForClass(classId);
+        const assign = findAssignmentForSelection(
+            subjectAssignments,
+            classId,
+            subjectId,
+            teacherId
+        );
+        const durationMinutes = assign
+            ? assign.weeklyHours * minsPerJp
+            : 2 * minsPerJp;
+        setEndTime(computeEndTimeFromDuration(startTime, durationMinutes));
+    }, [
+        isOpen,
+        editingEntry,
+        isEndTimeManual,
+        classId,
+        subjectId,
+        teacherId,
+        startTime,
+        subjectAssignments,
+        getMinutesPerJpForClass,
+    ]);
 
     useEffect(() => {
         if (!isOpen || !schoolId || !academicYearId) return;
@@ -713,6 +792,15 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         ? matchedAssignment.weeklyHours * currentMinutesPerJp
         : 0;
 
+    const jpModeLabel =
+        effectiveJpMode === 'MANUAL'
+            ? isId
+                ? 'Manual Sekolah'
+                : 'School Manual'
+            : isId
+                ? 'Otomatis Jenjang'
+                : 'Auto Stage';
+
     return (
         <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
@@ -966,7 +1054,8 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                                 <strong className="text-foreground">
                                                     {matchedAssignment.weeklyHours} JP
                                                 </strong>{' '}
-                                                ({expectedTotalMinutes} menit @ {currentMinutesPerJp} mnt/JP)
+                                                ({expectedTotalMinutes} menit @ {currentMinutesPerJp} mnt/JP ·{' '}
+                                                {jpModeLabel})
                                             </>
                                         ) : (
                                             <>
@@ -974,7 +1063,8 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                                                 <strong className="text-foreground">
                                                     {matchedAssignment.weeklyHours} JP
                                                 </strong>{' '}
-                                                ({expectedTotalMinutes} mins @ {currentMinutesPerJp} min/JP)
+                                                ({expectedTotalMinutes} mins @ {currentMinutesPerJp} min/JP ·{' '}
+                                                {jpModeLabel})
                                             </>
                                         )}
                                     </span>

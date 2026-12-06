@@ -90,19 +90,27 @@ export function sanitizeJpMinutes(raw: unknown, fallback = 45): number {
  * - Menggunakan `schoolJpMinutes` resmi dari profil sekolah apabila sudah diatur khusus.
  * - Jika sekolah lintas jenjang (atau belum diatur khusus), menyesuaikan otomatis berdasarkan `gradeLevel`.
  */
+export type JpDurationMode = 'AUTO' | 'MANUAL';
+
 export function resolveClassJpMinutes(
   schoolJpMinutes: number,
   gradeLevel?: number | null,
-  hasMixedGradeLevels = false
+  _hasMixedGradeLevels = false,
+  jpDurationMode: JpDurationMode = 'AUTO'
 ): number {
-  const base = sanitizeJpMinutes(schoolJpMinutes, 45);
-  if (gradeLevel && Number.isFinite(gradeLevel) && gradeLevel > 0) {
-    if (hasMixedGradeLevels || base === 45) {
-      if (gradeLevel <= 6) return 35;
-      if (gradeLevel <= 9) return 40;
-    }
+  const manualMinutes = sanitizeJpMinutes(schoolJpMinutes, 45);
+  if (jpDurationMode === 'MANUAL') {
+    return manualMinutes;
   }
-  return base;
+
+  // Mode AUTO: setiap jenjang otomatis mengikuti durasi JP standarnya
+  if (gradeLevel && Number.isFinite(gradeLevel) && gradeLevel > 0) {
+    if (gradeLevel <= 6) return 35; // SD / MI / Paket A
+    if (gradeLevel <= 9) return 40; // SMP / MTs / Paket B
+    return 45; // SMA / SMK / MA / Paket C
+  }
+
+  return manualMinutes;
 }
 
 export function getDayLabel(day: DayOfWeekNumber, isId = true): string {

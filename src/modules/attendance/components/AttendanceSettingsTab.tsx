@@ -29,6 +29,8 @@ import {
     MessageSquare,
     Smartphone,
     BookOpen,
+    Layers,
+    SlidersHorizontal,
 } from 'lucide-react';
 import { supabase } from '@/services/supabase.client';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
@@ -52,15 +54,14 @@ import { StudentAttendanceSettingsCard } from './StudentAttendanceSettingsCard';
 import { TeacherDesktopAccessCard } from './TeacherDesktopAccessCard';
 import { WhatsAppSettingsCard } from './WhatsAppSettingsCard';
 
-// ============================================================================
-// KONSTANTA & PARAMETER YANG BISA KAMU SESUAIKAN
-// ============================================================================
 type AttendanceSettingsSubTab =
     | 'GURU_SCHEDULE'
     | 'GURU_DESKTOP'
     | 'SISWA'
     | 'HOLIDAYS'
     | 'WHATSAPP';
+
+export type JpDurationMode = 'AUTO' | 'MANUAL';
 
 const DEFAULT_SUB_TAB: AttendanceSettingsSubTab = 'GURU_SCHEDULE';
 const CUSTOM_YEARS_STORAGE_KEY = 'sekolah_erp_holiday_custom_years';
@@ -72,14 +73,12 @@ const INSERT_CHUNK_SIZE = 100;
 
 const JP_DURATION_PRESETS = [
     { minutes: 30, labelId: '30 mnt (TK / Ramadan)', labelEn: '30 mins (Kindergarten / Ramadan)' },
-    { minutes: 35, labelId: '35 mnt (Standar SD/MI)', labelEn: '35 mins (Elementary Standard)' },
-    { minutes: 40, labelId: '40 mnt (Standar SMP/MTs)', labelEn: '40 mins (Junior High Standard)' },
-    { minutes: 45, labelId: '45 mnt (Standar SMA/SMK)', labelEn: '45 mins (Senior High Standard)' },
+    { minutes: 35, labelId: '35 mnt (SD / MI)', labelEn: '35 mins (Elementary)' },
+    { minutes: 40, labelId: '40 mnt (SMP / MTs)', labelEn: '40 mins (Junior High)' },
+    { minutes: 45, labelId: '45 mnt (SMA / SMK)', labelEn: '45 mins (Senior High)' },
+    { minutes: 50, labelId: '50 mnt (Jadwal Blok)', labelEn: '50 mins (Block Schedule)' },
 ];
 
-// ============================================================================
-// TEMA TOMBOL MODERN TERPUSAT
-// ============================================================================
 const BTN_STYLE = {
     primaryEmerald:
         'inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-linear-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-50 shadow-sm shadow-emerald-600/20 hover:shadow-md hover:shadow-emerald-600/25 active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
@@ -126,6 +125,10 @@ function sanitizeJpDuration(raw: unknown, fallback = 45): number {
     return fallback;
 }
 
+function resolveJpDurationMode(rawMode: unknown): JpDurationMode {
+    return rawMode === 'MANUAL' ? 'MANUAL' : 'AUTO';
+}
+
 function isMissingColumnError(err: unknown): boolean {
     const msg = String((err as { message?: string })?.message ?? '').toLowerCase();
     const code = String((err as { code?: string })?.code ?? '');
@@ -156,7 +159,9 @@ export function AttendanceSettingsTab() {
     const [workStartTime, setWorkStartTime] = useState<string>('07:30');
     const [lateToleranceMinutes, setLateToleranceMinutes] = useState<number>(0);
     const [workEndTime, setWorkEndTime] = useState<string>('14:30');
+    const [jpDurationMode, setJpDurationMode] = useState<JpDurationMode>('AUTO');
     const [jpDurationMinutes, setJpDurationMinutes] = useState<number>(45);
+    const [jpDurationInput, setJpDurationInput] = useState<string>('45');
     const [workDaysMode, setWorkDaysMode] = useState<WorkDaysMode>('SIX_DAYS');
     const [requireSelfieCheckIn, setRequireSelfieCheckIn] = useState<boolean>(true);
     const [requireSelfieCheckOut, setRequireSelfieCheckOut] = useState<boolean>(true);
@@ -227,7 +232,6 @@ export function AttendanceSettingsTab() {
     const [previewSourceLabel, setPreviewSourceLabel] = useState<string>('');
     const [isImporting, setIsImporting] = useState<boolean>(false);
 
-    // State Diagnostik PWA & Cache Kiosk
     const [isOnline, setIsOnline] = useState<boolean>(() =>
         typeof navigator !== 'undefined' ? navigator.onLine : true
     );
@@ -261,7 +265,6 @@ export function AttendanceSettingsTab() {
         };
     }, []);
 
-    // Pantau status koneksi online/offline secara real-time
     useEffect(() => {
         const handleOnline = () => setIsOnline(true);
         const handleOffline = () => setIsOnline(false);
@@ -274,7 +277,6 @@ export function AttendanceSettingsTab() {
         };
     }, []);
 
-    // Tutup modal dengan tombol Escape saat tidak sedang memproses simpan/hapus
     useEffect(() => {
         if (!editingHoliday && !deleteConfirmModal) return;
 
@@ -325,14 +327,16 @@ export function AttendanceSettingsTab() {
 
             if (error) throw error;
             if (data) {
+                const loadedMode = resolveJpDurationMode(data.jpDurationMode);
+                const loadedJp = sanitizeJpDuration(data.jpDurationMinutes, 45);
                 setWorkStartTime(data.workStartTime || '07:30');
                 setLateToleranceMinutes(
                     Math.max(0, Number(data.lateToleranceMinutes) || 0)
                 );
                 setWorkEndTime(data.workEndTime || '14:30');
-                setJpDurationMinutes(
-                    sanitizeJpDuration(data.jpDurationMinutes, 45)
-                );
+                setJpDurationMode(loadedMode);
+                setJpDurationMinutes(loadedJp);
+                setJpDurationInput(String(loadedJp));
                 setWorkDaysMode(
                     data.workDaysMode === 'FIVE_DAYS' ? 'FIVE_DAYS' : 'SIX_DAYS'
                 );
@@ -416,7 +420,9 @@ export function AttendanceSettingsTab() {
             0,
             Math.min(180, Math.floor(Number(lateToleranceMinutes) || 0))
         );
-        const cleanJpDuration = sanitizeJpDuration(jpDurationMinutes, 45);
+        const cleanJpDuration = sanitizeJpDuration(jpDurationInput, jpDurationMinutes);
+        setJpDurationMinutes(cleanJpDuration);
+        setJpDurationInput(String(cleanJpDuration));
 
         setIsSavingSchedule(true);
         try {
@@ -426,6 +432,7 @@ export function AttendanceSettingsTab() {
                     workStartTime,
                     lateToleranceMinutes: cleanTolerance,
                     workEndTime,
+                    jpDurationMode,
                     jpDurationMinutes: cleanJpDuration,
                     workDaysMode,
                     requireSelfieCheckIn,
@@ -448,7 +455,9 @@ export function AttendanceSettingsTab() {
                     if (retry.error) throw retry.error;
                     showToast(
                         'error',
-                        t('attendanceSettings.toastPartialScheduleSaved')
+                        isId
+                            ? 'Jam kerja tersimpan, namun kolom "jpDurationMode" / "jpDurationMinutes" belum dimigrasi di Supabase. Jalankan ALTER TABLE terlebih dahulu.'
+                            : t('attendanceSettings.toastPartialScheduleSaved')
                     );
                     return;
                 }
@@ -456,14 +465,22 @@ export function AttendanceSettingsTab() {
             }
 
             setLateToleranceMinutes(cleanTolerance);
-            setJpDurationMinutes(cleanJpDuration);
+            const jpSummary =
+                jpDurationMode === 'AUTO'
+                    ? isId
+                        ? 'JP: Otomatis per Jenjang (35/40/45 mnt)'
+                        : 'JP: Auto by Grade Stage (35/40/45 mins)'
+                    : isId
+                        ? `JP: Manual Seragam (${cleanJpDuration} mnt/JP)`
+                        : `JP: Manual Uniform (${cleanJpDuration} mins/JP)`;
+
             const selfieSummary = `${t('attendanceSettings.selfieCheckInTitle')}: ${requireSelfieCheckIn
                 ? t('attendanceSettings.selfieActiveShort')
                 : t('attendanceSettings.selfieInactiveShort')
                 }, ${t('attendanceSettings.selfieCheckOutTitle')}: ${requireSelfieCheckOut
                     ? t('attendanceSettings.selfieActiveShort')
                     : t('attendanceSettings.selfieInactiveShort')
-                }, 1 JP = ${cleanJpDuration} ${isId ? 'mnt' : 'mins'}`;
+                }, ${jpSummary}`;
 
             showToast(
                 'success',
@@ -515,7 +532,6 @@ export function AttendanceSettingsTab() {
             if (error) throw error;
             setHolidays((data ?? []) as HolidayRecord[]);
 
-            // Filter schoolId yang sama agar tahun libur kustom lintas sekolah tidak bocor
             let yearsQuery = supabase.from('national_holidays').select('date');
             if (selectedSchoolId) {
                 yearsQuery = yearsQuery.or(
@@ -565,7 +581,6 @@ export function AttendanceSettingsTab() {
             throw new Error(t('attendanceSettings.errSchoolNotFound'));
         }
 
-        // Deduplikasi tanggal dalam satu batch input (baris terakhir menang)
         const deduplicatedMap = new Map<string, ParsedHolidayRow>();
         for (const row of validRows) {
             deduplicatedMap.set(row.date, row);
@@ -1046,7 +1061,6 @@ export function AttendanceSettingsTab() {
 
     return (
         <div className="space-y-5">
-            {/* Toast Notifikasi Atas */}
             {toast && (
                 <div
                     className={`p-3.5 rounded-xl border text-xs font-medium flex items-center gap-2 ${toast.type === 'success'
@@ -1063,7 +1077,6 @@ export function AttendanceSettingsTab() {
                 </div>
             )}
 
-            {/* Pemilih Sekolah Khusus SUPER_ADMIN */}
             {isSuperAdmin && (
                 <div className="rounded-xl border border-purple-500/30 bg-purple-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
@@ -1088,9 +1101,6 @@ export function AttendanceSettingsTab() {
                 </div>
             )}
 
-            {/* ====================================================================
-                NAVIGASI 5 SUB-TAB HORIZONTAL
-            ==================================================================== */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 p-1.5 rounded-2xl border border-border bg-muted/40">
                 {subTabs.map((tab) => {
                     const IconComponent = tab.icon;
@@ -1113,9 +1123,6 @@ export function AttendanceSettingsTab() {
                 })}
             </div>
 
-            {/* ====================================================================
-                SUB-TAB 1: JAM KERJA, DURASI JP, VERIFIKASI SELFIE, & SISTEM HARI KERJA
-            ==================================================================== */}
             {activeSubTab === 'GURU_SCHEDULE' && (
                 <form
                     onSubmit={handleSaveSchedule}
@@ -1229,68 +1236,171 @@ export function AttendanceSettingsTab() {
                         </span>
                     </div>
 
-                    {/* Pengaturan Durasi 1 Jam Pelajaran (JP) untuk Modul Jadwal */}
-                    <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div>
-                                <label
-                                    htmlFor="school-jp-duration"
-                                    className="text-xs font-bold flex items-center gap-1.5 text-foreground"
-                                >
-                                    <BookOpen size={15} className="text-emerald-600" />
-                                    {isId
-                                        ? 'Durasi Standar 1 Jam Pelajaran (JP)'
-                                        : 'Standard 1 Lesson Period (JP) Duration'}
-                                </label>
-                                <p className="text-[11px] text-muted-foreground mt-0.5">
-                                    {isId
-                                        ? 'Digunakan otomatis oleh modul Jadwal Pelajaran & Generator Jadwal Otomatis (SD: 35 mnt, SMP: 40 mnt, SMA/SMK: 45 mnt).'
-                                        : 'Automatically used by the Class Schedule module & Auto-Scheduler (Elementary: 35m, Junior High: 40m, Senior High: 45m).'}
-                                </p>
+                    {/* Pengaturan Mode & Durasi 1 Jam Pelajaran (JP) */}
+                    <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3.5">
+                        <div>
+                            <div className="text-xs font-bold flex items-center gap-1.5 text-foreground">
+                                <BookOpen size={15} className="text-emerald-600" />
+                                {isId
+                                    ? 'Durasi Standar 1 Jam Pelajaran (JP)'
+                                    : 'Standard 1 Lesson Period (JP) Duration'}
                             </div>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                                {isId
+                                    ? 'Pilih mode otomatis mengikuti standar jenjang kelas atau input manual seragam untuk semua kelas di sekolah ini.'
+                                    : 'Choose automatic grade-level standard duration or uniform manual minutes for all classes in this school.'}
+                            </p>
+                        </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                                <input
-                                    id="school-jp-duration"
-                                    type="number"
-                                    min={15}
-                                    max={120}
-                                    step={1}
-                                    required
-                                    value={jpDurationMinutes}
-                                    onChange={(e) =>
-                                        setJpDurationMinutes(
-                                            e.target.value === ''
-                                                ? 45
-                                                : Math.max(15, Math.min(120, Math.trunc(Number(e.target.value))))
-                                        )
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                onClick={() => setJpDurationMode('AUTO')}
+                                className={`p-3.5 rounded-xl border text-left transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-start gap-3 ${jpDurationMode === 'AUTO'
+                                    ? 'border-emerald-600 bg-emerald-500/10 ring-2 ring-emerald-500/20 shadow-2xs'
+                                    : 'border-border bg-card hover:bg-muted/40'
+                                    }`}
+                            >
+                                <Layers
+                                    size={18}
+                                    className={
+                                        jpDurationMode === 'AUTO'
+                                            ? 'text-emerald-600 shrink-0 mt-0.5'
+                                            : 'text-muted-foreground shrink-0 mt-0.5'
                                     }
-                                    className="form-input w-24! text-sm font-mono font-bold text-center"
                                 />
-                                <span className="text-xs font-semibold text-muted-foreground">
-                                    {isId ? 'menit / JP' : 'mins / JP'}
+                                <div>
+                                    <div className="text-xs font-bold">
+                                        {isId ? '1. Otomatis per Jenjang' : '1. Automatic by Grade Stage'}
+                                    </div>
+                                    <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                                        {isId
+                                            ? 'Setiap kelas otomatis mengikuti standar jenjangnya: SD/Paket A (35 mnt), SMP/Paket B (40 mnt), SMA/SMK/Paket C (45 mnt).'
+                                            : 'Each class automatically follows its stage standard: Elementary (35m), Junior High (40m), Senior High (45m).'}
+                                    </p>
+                                </div>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setJpDurationMode('MANUAL')}
+                                className={`p-3.5 rounded-xl border text-left transition-all duration-200 active:scale-[0.99] cursor-pointer flex items-start gap-3 ${jpDurationMode === 'MANUAL'
+                                    ? 'border-emerald-600 bg-emerald-500/10 ring-2 ring-emerald-500/20 shadow-2xs'
+                                    : 'border-border bg-card hover:bg-muted/40'
+                                    }`}
+                            >
+                                <SlidersHorizontal
+                                    size={18}
+                                    className={
+                                        jpDurationMode === 'MANUAL'
+                                            ? 'text-emerald-600 shrink-0 mt-0.5'
+                                            : 'text-muted-foreground shrink-0 mt-0.5'
+                                    }
+                                />
+                                <div>
+                                    <div className="text-xs font-bold">
+                                        {isId ? '2. Manual (Seragam Semua Jenjang)' : '2. Manual (Uniform Across Grades)'}
+                                    </div>
+                                    <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                                        {isId
+                                            ? 'Seluruh kelas & jenjang di sekolah ini mengikuti angka menit/JP yang Anda tentukan secara manual (15–120 menit).'
+                                            : 'All classes and grade levels in this school follow your manually entered minutes/JP (15–120 mins).'}
+                                    </p>
+                                </div>
+                            </button>
+                        </div>
+
+                        {jpDurationMode === 'AUTO' ? (
+                            <div className="rounded-xl border border-emerald-500/25 bg-card p-3 flex flex-wrap items-center gap-2 text-[11px]">
+                                <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                    {isId ? 'Rincian Otomatis Aktif:' : 'Active Auto Mapping:'}
+                                </span>
+                                <span className="px-2.5 py-1 rounded-lg bg-muted font-medium">
+                                    {isId ? 'Kelas I–VI (SD / Paket A): ' : 'Grades 1–6: '}
+                                    <strong className="font-mono">35 mnt/JP</strong>
+                                </span>
+                                <span className="px-2.5 py-1 rounded-lg bg-muted font-medium">
+                                    {isId ? 'Kelas VII–IX (SMP / Paket B): ' : 'Grades 7–9: '}
+                                    <strong className="font-mono">40 mnt/JP</strong>
+                                </span>
+                                <span className="px-2.5 py-1 rounded-lg bg-muted font-medium">
+                                    {isId ? 'Kelas X–XII (SMA/SMK/Paket C): ' : 'Grades 10–12: '}
+                                    <strong className="font-mono">45 mnt/JP</strong>
                                 </span>
                             </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            {JP_DURATION_PRESETS.map((preset) => {
-                                const isSelected = jpDurationMinutes === preset.minutes;
-                                return (
-                                    <button
-                                        key={preset.minutes}
-                                        type="button"
-                                        onClick={() => setJpDurationMinutes(preset.minutes)}
-                                        className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${isSelected
-                                                ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
-                                                : 'border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/60'
-                                            }`}
+                        ) : (
+                            <div className="rounded-xl border border-border bg-card p-3.5 space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <label
+                                        htmlFor="school-jp-duration"
+                                        className="text-xs font-semibold text-foreground"
                                     >
-                                        {isId ? preset.labelId : preset.labelEn}
-                                    </button>
-                                );
-                            })}
-                        </div>
+                                        {isId
+                                            ? 'Input Durasi Manual (berlaku untuk semua jenjang):'
+                                            : 'Manual Duration Input (applies to all grades):'}
+                                    </label>
+
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        <input
+                                            id="school-jp-duration"
+                                            type="text"
+                                            inputMode="numeric"
+                                            pattern="[0-9]*"
+                                            maxLength={3}
+                                            required={jpDurationMode === 'MANUAL'}
+                                            value={jpDurationInput}
+                                            onChange={(e) => {
+                                                const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 3);
+                                                setJpDurationInput(digitsOnly);
+                                                const parsed = Number(digitsOnly);
+                                                if (
+                                                    digitsOnly !== '' &&
+                                                    Number.isFinite(parsed) &&
+                                                    parsed >= 15 &&
+                                                    parsed <= 120
+                                                ) {
+                                                    setJpDurationMinutes(parsed);
+                                                }
+                                            }}
+                                            onBlur={() => {
+                                                const normalized = sanitizeJpDuration(
+                                                    jpDurationInput,
+                                                    jpDurationMinutes
+                                                );
+                                                setJpDurationMinutes(normalized);
+                                                setJpDurationInput(String(normalized));
+                                            }}
+                                            className="form-input w-24! text-sm font-mono font-bold text-center"
+                                        />
+                                        <span className="text-xs font-semibold text-muted-foreground">
+                                            {isId ? 'menit / JP' : 'mins / JP'}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {JP_DURATION_PRESETS.map((preset) => {
+                                        const isSelected = jpDurationMinutes === preset.minutes;
+                                        return (
+                                            <button
+                                                key={preset.minutes}
+                                                type="button"
+                                                onClick={() => {
+                                                    setJpDurationMinutes(preset.minutes);
+                                                    setJpDurationInput(String(preset.minutes));
+                                                }}
+                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${isSelected
+                                                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
+                                                    : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                                                    }`}
+                                            >
+                                                {isId ? preset.labelId : preset.labelEn}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Pengaturan Verifikasi Kamera Selfie */}
@@ -1490,23 +1600,14 @@ export function AttendanceSettingsTab() {
                 </form>
             )}
 
-            {/* ====================================================================
-                SUB-TAB 2: IZIN PRESENSI VIA KOMPUTER / LAPTOP (GURU)
-            ==================================================================== */}
             {activeSubTab === 'GURU_DESKTOP' && (
                 <TeacherDesktopAccessCard schoolId={selectedSchoolId} />
             )}
 
-            {/* ====================================================================
-                SUB-TAB 3: PENGATURAN JADWAL & METODE PRESENSI SISWA
-            ==================================================================== */}
             {activeSubTab === 'SISWA' && (
                 <StudentAttendanceSettingsCard schoolId={selectedSchoolId} />
             )}
 
-            {/* ====================================================================
-                SUB-TAB 4: KALENDER HARI LIBUR NASIONAL & SEKOLAH
-            ==================================================================== */}
             {activeSubTab === 'HOLIDAYS' && (
                 <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-3">
@@ -1543,7 +1644,6 @@ export function AttendanceSettingsTab() {
                         </div>
                     </div>
 
-                    {/* Panel Kontrol Sinkronisasi Server API */}
                     <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/30 space-y-3">
                         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                             <div className="flex flex-col gap-2.5 flex-1">
@@ -1693,7 +1793,6 @@ export function AttendanceSettingsTab() {
                         )}
                     </div>
 
-                    {/* Kotak Pratinjau Hasil Server / Excel */}
                     {previewRows.length > 0 && (
                         <div className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1846,7 +1945,6 @@ export function AttendanceSettingsTab() {
                         </div>
                     )}
 
-                    {/* Form Tambah 1 Tanggal Libur Manual */}
                     <form
                         onSubmit={handleAddSingleHoliday}
                         className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end bg-muted/25 p-3.5 rounded-xl border border-border"
@@ -1890,7 +1988,6 @@ export function AttendanceSettingsTab() {
                         </div>
                     </form>
 
-                    {/* Daftar / Kalender Tanggal Merah */}
                     <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2.5">
                             <div className="flex flex-wrap items-center gap-2.5">
@@ -2174,16 +2271,10 @@ export function AttendanceSettingsTab() {
                 </div>
             )}
 
-            {/* ====================================================================
-                SUB-TAB 5: INTEGRASI WHATSAPP GATEWAY ORANG TUA
-            ==================================================================== */}
             {activeSubTab === 'WHATSAPP' && (
                 <WhatsAppSettingsCard schoolId={selectedSchoolId} />
             )}
 
-            {/* ====================================================================
-                PANEL PEMELIHARAAN APLIKASI PWA & CACHE KIOSK
-            ==================================================================== */}
             <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
                     <div className="flex items-start gap-2.5">
@@ -2262,7 +2353,6 @@ export function AttendanceSettingsTab() {
                 </div>
             </div>
 
-            {/* MODAL 1: EDIT TANGGAL & KETERANGAN HARI LIBUR */}
             {editingHoliday && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
                     <form
@@ -2370,7 +2460,6 @@ export function AttendanceSettingsTab() {
                 </div>
             )}
 
-            {/* MODAL 2: KONFIRMASI HAPUS */}
             {deleteConfirmModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
                     <div className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
