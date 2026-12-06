@@ -16,12 +16,33 @@ export type LeaveStatus =
 
 export type LeaveReviewAction = 'VERIFY_TU' | 'APPROVE' | 'REJECT' | 'CANCEL';
 
+/** Standar jatah cuti tahunan berdasarkan UU Ketenagakerjaan / PP Manajemen ASN */
+export const DEFAULT_ANNUAL_LEAVE_QUOTA = 12;
+
+/** Batas maksimal akumulasi sisa cuti tahun sebelumnya (50% dari jatah tahunan) */
+export const MAX_CARRY_OVER_LEAVE_DAYS = 6;
+
+export type ApplyDefaultQuotaMode = 'MISSING_OR_ZERO' | 'ALL_ACTIVE';
+
+export interface ApplyDefaultQuotaOptions {
+  schoolId: string;
+  year: number;
+  mode: ApplyDefaultQuotaMode;
+  includeCarryOverFromPrevYear: boolean;
+}
+
+export interface ApplyDefaultQuotaResult {
+  totalActiveTeachers: number;
+  updatedCount: number;
+  skippedProtectedCount: number;
+}
+
 export interface TeacherLeaveQuota {
   id: string;
   schoolId: string;
   teacherId: string;
   year: number;
-  baseQuota: number;
+  annualQuota: number;
   carriedOver: number;
   usedDays: number;
   remainingDays: number;
@@ -142,7 +163,10 @@ export const LEAVE_TYPE_OPTIONS: {
 
 export const LEAVE_STATUS_LABELS: Record<LeaveStatus, { id: string; en: string }> = {
   SUBMITTED: { id: 'Menunggu Verifikasi TU', en: 'Awaiting Admin Verification' },
-  VERIFIED_TU: { id: 'Terverifikasi TU (Menunggu Kepsek)', en: 'Verified by Admin (Awaiting Principal)' },
+  VERIFIED_TU: {
+    id: 'Terverifikasi TU (Menunggu Kepsek)',
+    en: 'Verified by Admin (Awaiting Principal)',
+  },
   APPROVED: { id: 'Disetujui', en: 'Approved' },
   REJECTED: { id: 'Ditolak', en: 'Rejected' },
   CANCELLED: { id: 'Dibatalkan', en: 'Cancelled' },

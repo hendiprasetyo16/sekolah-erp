@@ -29,6 +29,24 @@ import {
 const USER_SELECT_COLUMNS =
     'id, schoolId, email, fullName, role, additionalRoles, isActive, avatarUrl, lastLogin, createdAt, updatedAt';
 
+const isDedicatedOrNonStaffRole = (role: AppUserRole): boolean =>
+    role === 'SUPER_ADMIN' ||
+    role === 'ADMIN' ||
+    role === 'SISWA' ||
+    role === 'ORANG_TUA';
+
+const sanitizeAdditionalRoles = (
+    primaryRole: AppUserRole,
+    roles?: readonly AppUserRole[]
+): AppUserRole[] => {
+    if (isDedicatedOrNonStaffRole(primaryRole) || !Array.isArray(roles)) {
+        return [];
+    }
+    return Array.from(new Set(roles)).filter(
+        (r) => r !== primaryRole && r !== 'SUPER_ADMIN' && r !== 'ADMIN'
+    );
+};
+
 // ==========================================
 // INTERNAL HELPERS
 // ==========================================
@@ -132,7 +150,8 @@ const enrichUsersWithMasterData = async (
             (u) =>
                 u.role !== 'SISWA' &&
                 u.role !== 'ORANG_TUA' &&
-                u.role !== 'SUPER_ADMIN'
+                u.role !== 'SUPER_ADMIN' &&
+                u.role !== 'ADMIN'
         )
         .map((u) => u.id);
 
@@ -263,9 +282,7 @@ const enrichUsersWithMasterData = async (
     await Promise.all([enrichStudentParentTask(), enrichStaffTask()]);
 
     return users.map((u) => {
-        const normalizedAdditionalRoles: AppUserRole[] = Array.isArray(u.additionalRoles)
-            ? u.additionalRoles
-            : [];
+        const normalizedAdditionalRoles = sanitizeAdditionalRoles(u.role, u.additionalRoles);
 
         if (u.role === 'SISWA') {
             const count = linkedCountMap.get(u.id) ?? 0;
@@ -288,6 +305,14 @@ const enrichUsersWithMasterData = async (
                 additionalRoles: [],
                 isLinkedToMaster: count > 0,
                 linkedChildrenCount: count,
+            };
+        }
+        if (u.role === 'SUPER_ADMIN' || u.role === 'ADMIN') {
+            return {
+                ...u,
+                additionalRoles: [],
+                isLinkedToMaster: false,
+                tugasTambahan: null,
             };
         }
         return {
@@ -520,7 +545,6 @@ export const userManagementService = {
                 .order('role', { ascending: isAsc })
                 .order('fullName', { ascending: true });
         } else if (sortConfig.key === 'isActive') {
-            // asc = Aktif (true) di atas, Nonaktif (false) di bawah (selaras dengan sort lama)
             query = query
                 .order('isActive', { ascending: !isAsc })
                 .order('fullName', { ascending: true });
@@ -667,7 +691,7 @@ export const userManagementService = {
                 const primaryRole: AppUserRole = autoRoles.includes('KEPALA_SEKOLAH')
                     ? 'KEPALA_SEKOLAH'
                     : 'GURU';
-                const additionalRoles = autoRoles.filter((role) => role !== primaryRole);
+                const additionalRoles = sanitizeAdditionalRoles(primaryRole, autoRoles);
 
                 return {
                     masterId: r.id,
@@ -812,7 +836,10 @@ export const userManagementService = {
                     useDefaultPassword: true,
                     fullName: candidate.fullName,
                     role: candidate.role,
-                    additionalRoles: candidate.additionalRoles,
+                    additionalRoles: sanitizeAdditionalRoles(
+                        candidate.role,
+                        candidate.additionalRoles
+                    ),
                     schoolId: validSchoolId,
                 });
 
@@ -879,18 +906,10 @@ export const userManagementService = {
             throw new Error('Anda tidak memiliki izin untuk membuat akun Admin atau Super Admin.');
         }
 
-        const isNonStaffRole =
-            payload.role === 'SUPER_ADMIN' ||
-            payload.role === 'SISWA' ||
-            payload.role === 'ORANG_TUA';
-
-        const cleanAdditionalRoles = isNonStaffRole
-            ? []
-            : Array.from(new Set(payload.additionalRoles ?? [])).filter(
-                  (r) =>
-                      r !== payload.role &&
-                      (isSuperAdmin || (r !== 'SUPER_ADMIN' && r !== 'ADMIN'))
-              );
+        const cleanAdditionalRoles = sanitizeAdditionalRoles(
+            payload.role,
+            payload.additionalRoles
+        );
 
         const { data, error } = await supabase.functions.invoke<EdgeFunctionBody>('create-user', {
             body: {
@@ -924,18 +943,10 @@ export const userManagementService = {
         }
 
         const targetMainRole = isSuperAdmin ? data.role : targetUser.role;
-        const isNonStaffRole =
-            targetMainRole === 'SUPER_ADMIN' ||
-            targetMainRole === 'SISWA' ||
-            targetMainRole === 'ORANG_TUA';
-
-        const cleanAdditionalRoles = isNonStaffRole
-            ? []
-            : Array.from(new Set(data.additionalRoles ?? [])).filter(
-                  (r) =>
-                      r !== targetMainRole &&
-                      (isSuperAdmin || (r !== 'SUPER_ADMIN' && r !== 'ADMIN'))
-              );
+        const cleanAdditionalRoles = sanitizeAdditionalRoles(
+            targetMainRole,
+            data.additionalRoles
+        );
 
         const updateFields = isSuperAdmin
             ? {
@@ -979,12 +990,7 @@ export const userManagementService = {
         }
 
         // Sinkronkan nama lengkap ke tabel master `teachers` jika akun guru/PTK tertaut
-        if (
-            targetMainRole !== 'SISWA' &&
-            targetMainRole !== 'ORANG_TUA' &&
-            targetMainRole !== 'SUPER_ADMIN' &&
-            targetUser.fullName !== data.fullName
-        ) {
+        if (!isDedicatedOrNonStaffRole(targetMainRole) && targetUser.fullName !== data.fullName) {
             try {
                 let teacherSyncQuery = supabase
                     .from('teachers')
@@ -1112,7 +1118,7 @@ export const userManagementService = {
                 useDefaultPassword: true,
                 fullName: user.fullName,
                 role: user.role,
-                additionalRoles: Array.isArray(user.additionalRoles) ? user.additionalRoles : [],
+                additionalRoles: sanitizeAdditionalRoles(user.role, user.additionalRoles),
                 schoolId: targetSchoolId,
                 existingUserId: user.id,
             });

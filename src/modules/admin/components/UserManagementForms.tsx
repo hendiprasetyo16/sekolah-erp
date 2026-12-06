@@ -63,8 +63,26 @@ function getRoleLabel(role: AppUserRole, lang: Lang): string {
     return ROLE_DISPLAY_NAMES[role]?.[lang] ?? role;
 }
 
+/** Akun SUPER_ADMIN, ADMIN, SISWA, dan ORANG_TUA berdiri sendiri tanpa tugas tambahan staf */
 function canHaveAdditionalRoles(role: AppUserRole): boolean {
-    return role !== 'SUPER_ADMIN' && role !== 'SISWA' && role !== 'ORANG_TUA';
+    return (
+        role !== 'SUPER_ADMIN' &&
+        role !== 'ADMIN' &&
+        role !== 'SISWA' &&
+        role !== 'ORANG_TUA'
+    );
+}
+
+function filterCleanAdditionalRoles(
+    primaryRole: AppUserRole,
+    roles?: readonly AppUserRole[]
+): AppUserRole[] {
+    if (!canHaveAdditionalRoles(primaryRole) || !Array.isArray(roles)) {
+        return [];
+    }
+    return Array.from(new Set(roles)).filter(
+        (r) => r !== primaryRole && r !== 'SUPER_ADMIN' && r !== 'ADMIN'
+    );
 }
 
 function UserModalAvatar({
@@ -223,6 +241,7 @@ export function AddUserModal({
     const showAdditionalSelector = canHaveAdditionalRoles(selectedRole);
 
     const handleToggleAdditionalRole = (dutyRole: AppUserRole, checked: boolean) => {
+        if (dutyRole === 'SUPER_ADMIN' || dutyRole === 'ADMIN') return;
         const current = form.getValues('additionalRoles') ?? [];
         const next = checked
             ? Array.from(new Set([...current, dutyRole]))
@@ -310,14 +329,13 @@ export function AddUserModal({
                                     onValueChange={(nextRole) => {
                                         const typedRole = nextRole as AppUserRole;
                                         field.onChange(typedRole);
-                                        if (!canHaveAdditionalRoles(typedRole)) {
-                                            form.setValue('additionalRoles', []);
-                                        } else {
-                                            const filtered = (
-                                                form.getValues('additionalRoles') ?? []
-                                            ).filter((r) => r !== typedRole);
-                                            form.setValue('additionalRoles', filtered);
-                                        }
+                                        form.setValue(
+                                            'additionalRoles',
+                                            filterCleanAdditionalRoles(
+                                                typedRole,
+                                                form.getValues('additionalRoles')
+                                            )
+                                        );
                                     }}
                                 >
                                     <FormControl>
@@ -342,7 +360,7 @@ export function AddUserModal({
                         )}
                     />
 
-                    {/* Pilihan Tugas Tambahan (Multi-Role Otomatis) */}
+                    {/* Pilihan Tugas Tambahan (Hanya untuk Akun Guru/Staf) */}
                     {showAdditionalSelector && (
                         <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5">
                             <div>
@@ -368,8 +386,8 @@ export function AddUserModal({
                                             <label
                                                 key={dutyRole}
                                                 className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors ${isChecked
-                                                        ? 'border-emerald-500/50 bg-emerald-500/10 font-medium text-foreground'
-                                                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                                    ? 'border-emerald-500/50 bg-emerald-500/10 font-medium text-foreground'
+                                                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
                                                     }`}
                                             >
                                                 <input
@@ -506,7 +524,7 @@ export function EditUserModal({
         defaultValues: {
             fullName: user.fullName,
             role: user.role,
-            additionalRoles: Array.isArray(user.additionalRoles) ? user.additionalRoles : [],
+            additionalRoles: filterCleanAdditionalRoles(user.role, user.additionalRoles),
         },
     });
 
@@ -514,7 +532,7 @@ export function EditUserModal({
         form.reset({
             fullName: user.fullName,
             role: user.role,
-            additionalRoles: Array.isArray(user.additionalRoles) ? user.additionalRoles : [],
+            additionalRoles: filterCleanAdditionalRoles(user.role, user.additionalRoles),
         });
     }, [user, form]);
 
@@ -528,6 +546,7 @@ export function EditUserModal({
     );
 
     const handleToggleAdditionalRole = (dutyRole: AppUserRole, checked: boolean) => {
+        if (dutyRole === 'SUPER_ADMIN' || dutyRole === 'ADMIN') return;
         const current = form.getValues('additionalRoles') ?? [];
         const next = checked
             ? Array.from(new Set([...current, dutyRole]))
@@ -606,14 +625,13 @@ export function EditUserModal({
                                     onValueChange={(nextRole) => {
                                         const typedRole = nextRole as AppUserRole;
                                         field.onChange(typedRole);
-                                        if (!canHaveAdditionalRoles(typedRole)) {
-                                            form.setValue('additionalRoles', []);
-                                        } else {
-                                            const filtered = (
-                                                form.getValues('additionalRoles') ?? []
-                                            ).filter((r) => r !== typedRole);
-                                            form.setValue('additionalRoles', filtered);
-                                        }
+                                        form.setValue(
+                                            'additionalRoles',
+                                            filterCleanAdditionalRoles(
+                                                typedRole,
+                                                form.getValues('additionalRoles')
+                                            )
+                                        );
                                     }}
                                     disabled={!isSuperAdmin || user.role === 'SUPER_ADMIN'}
                                 >
@@ -681,10 +699,10 @@ export function EditUserModal({
                                             <label
                                                 key={dutyRole}
                                                 className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors ${isFromDapodik
-                                                        ? 'cursor-default border-sky-500/40 bg-sky-500/10 font-medium text-foreground'
-                                                        : isChecked
-                                                            ? 'cursor-pointer border-emerald-500/50 bg-emerald-500/10 font-medium text-foreground'
-                                                            : 'cursor-pointer border-border bg-background text-muted-foreground hover:text-foreground'
+                                                    ? 'cursor-default border-sky-500/40 bg-sky-500/10 font-medium text-foreground'
+                                                    : isChecked
+                                                        ? 'cursor-pointer border-emerald-500/50 bg-emerald-500/10 font-medium text-foreground'
+                                                        : 'cursor-pointer border-border bg-background text-muted-foreground hover:text-foreground'
                                                     }`}
                                             >
                                                 <span className="flex items-center gap-2 truncate">
@@ -1179,10 +1197,10 @@ export function SelectMasterCandidatesModal({
                                 <label
                                     key={item.masterId}
                                     className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition-colors ${!item.hasValidEmail
-                                            ? 'cursor-not-allowed bg-muted/20 opacity-60'
-                                            : checked
-                                                ? 'cursor-pointer bg-blue-500/10'
-                                                : 'cursor-pointer hover:bg-muted/40'
+                                        ? 'cursor-not-allowed bg-muted/20 opacity-60'
+                                        : checked
+                                            ? 'cursor-pointer bg-blue-500/10'
+                                            : 'cursor-pointer hover:bg-muted/40'
                                         }`}
                                 >
                                     <div className="flex min-w-0 items-center gap-3">

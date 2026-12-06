@@ -153,22 +153,23 @@ export const STAFF_ROLES: readonly AppUserRole[] = [
     'STAFF_PERPUS',
 ];
 
-/** Daftar role standar yang dapat dipilih sebagai Tugas Tambahan pada form akun */
+/**
+ * Daftar role fungsional yang dapat dipilih sebagai Tugas Tambahan guru/staf.
+ * SUPER_ADMIN dan ADMIN sengaja dikecualikan karena menggunakan akun terpisah.
+ */
 export const ADDITIONAL_ROLE_OPTIONS: readonly AppUserRole[] = [
-    'GURU',
-    'WALI_KELAS',
+    'KEPALA_SEKOLAH',
+    'OPERATOR',
     'BENDAHARA',
+    'WALI_KELAS',
+    'GURU',
     'STAFF_TU',
     'STAFF_SARPRAS',
     'STAFF_PERPUS',
-    'OPERATOR',
 ];
 
-/** Mengembalikan opsi tugas tambahan sesuai kewenangan aktor (Super Admin vs Admin Sekolah) */
-export function getAssignableAdditionalRoles(actorIsSuperAdmin: boolean): AppUserRole[] {
-    if (actorIsSuperAdmin) {
-        return ['KEPALA_SEKOLAH', ...ADDITIONAL_ROLE_OPTIONS, 'ADMIN'];
-    }
+/** Mengembalikan daftar tugas tambahan fungsional yang diizinkan untuk akun guru/staf */
+export function getAssignableAdditionalRoles(_actorIsSuperAdmin = false): AppUserRole[] {
     return [...ADDITIONAL_ROLE_OPTIONS];
 }
 
@@ -184,7 +185,7 @@ export const ROLE_DISPLAY_NAMES: Record<AppUserRole, { id: string; en: string }>
     SUPER_ADMIN: { id: 'Super Admin', en: 'Super Admin' },
     ADMIN: { id: 'Admin Sekolah', en: 'School Admin' },
     KEPALA_SEKOLAH: { id: 'Kepala Sekolah', en: 'Principal' },
-    OPERATOR: { id: 'Operator Sekolah', en: 'School Operator' },
+    OPERATOR: { id: 'Operator / Wakil Sekolah', en: 'Operator / Vice Principal' },
     BENDAHARA: { id: 'Bendahara', en: 'Treasurer' },
     WALI_KELAS: { id: 'Wali Kelas', en: 'Homeroom Teacher' },
     GURU: { id: 'Guru', en: 'Teacher' },
@@ -242,6 +243,7 @@ export function mapTugasTambahanToRoles(tugasTambahan?: string | null): AppUserR
 /**
  * Menggabungkan Role Utama + Additional Roles + Tugas Tambahan Dapodik
  * menjadi satu array unik tanpa duplikat.
+ * Akun SUPER_ADMIN dan ADMIN bersifat khusus/terpisah sehingga tidak mewarisi tugas staf.
  */
 export function getEffectiveRoles(
     user: {
@@ -255,9 +257,15 @@ export function getEffectiveRoles(
 
     if (user.role) roleSet.add(user.role);
 
+    if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') {
+        return Array.from(roleSet);
+    }
+
     if (Array.isArray(user.additionalRoles)) {
         for (const r of user.additionalRoles) {
-            if (r) roleSet.add(r);
+            if (r && r !== 'SUPER_ADMIN' && r !== 'ADMIN') {
+                roleSet.add(r);
+            }
         }
     }
 

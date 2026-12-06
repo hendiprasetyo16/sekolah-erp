@@ -122,6 +122,7 @@ export function TeacherLeaveFormModal({
 
         if (endDate < startDate) {
             setCalculatedWorkDays(0);
+            setIsCalculatingDays(false);
             return;
         }
 
@@ -377,9 +378,9 @@ export function TeacherLeaveFormModal({
                             onChange={(e) => setLeaveType(e.target.value as LeaveType)}
                             className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                         >
-                            {LEAVE_TYPE_OPTIONS.map((opt) => (
+                            {LEAVE_TYPE_OPTIONS.map((opt, idx) => (
                                 <option key={opt.value} value={opt.value}>
-                                    {opt.label[locale]}
+                                    {idx + 1}. {opt.label[locale]}
                                 </option>
                             ))}
                         </select>
@@ -440,8 +441,8 @@ export function TeacherLeaveFormModal({
 
                     <div
                         className={`rounded-xl border px-3.5 py-2.5 text-xs ${isDateRangeInvalid || calculatedWorkDays === 0 || isQuotaInsufficient
-                                ? 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
-                                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                            ? 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
                             }`}
                     >
                         {isCalculatingDays ? (
@@ -505,9 +506,9 @@ export function TeacherLeaveFormModal({
                                         ? t('common.loading')
                                         : t('teacherLeave.placeholderSubstituteTeacher')}
                                 </option>
-                                {colleagues.map((colleague) => (
+                                {colleagues.map((colleague, idx) => (
                                     <option key={colleague.id} value={colleague.id}>
-                                        {colleague.fullName}
+                                        {idx + 1}. {colleague.fullName}
                                         {colleague.nip ? ` (NIP ${colleague.nip})` : ''}
                                     </option>
                                 ))}

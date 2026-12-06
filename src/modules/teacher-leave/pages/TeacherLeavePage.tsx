@@ -116,6 +116,12 @@ export function TeacherLeavePage() {
         [effectiveRoles]
     );
 
+    // Akun ADMIN sekolah berdiri sendiri (non-PTK) sehingga tidak perlu peringatan tautan PTK
+    const isDedicatedAdmin = useMemo(
+        () => effectiveRoles.includes('ADMIN') && !isSuperAdmin,
+        [effectiveRoles, isSuperAdmin]
+    );
+
     const canVerifyTu = useMemo(
         () =>
             effectiveRoles.some((r) =>
@@ -236,7 +242,17 @@ export function TeacherLeavePage() {
         setSimulatedTeacherId('');
     }, [school?.id]);
 
-    // Bila admin sekolah non-SuperAdmin tidak tertaut profil PTK, buka antrean yang sesuai
+    const tuPendingCount = useMemo(
+        () => requests.filter((r) => r.status === 'SUBMITTED').length,
+        [requests]
+    );
+
+    const principalPendingCount = useMemo(
+        () => requests.filter((r) => r.status === 'VERIFIED_TU').length,
+        [requests]
+    );
+
+    // Bila admin/reviewer non-SuperAdmin tidak tertaut profil PTK, arahkan langsung ke antrean aktif
     useEffect(() => {
         if (
             !isLoading &&
@@ -245,10 +261,14 @@ export function TeacherLeavePage() {
             isReviewerOrAdmin &&
             activeTab === 'MY'
         ) {
-            if (canApprovePrincipal) {
+            if (canVerifyTu && tuPendingCount > 0 && principalPendingCount === 0) {
+                setActiveTab('TU_QUEUE');
+            } else if (canApprovePrincipal) {
                 setActiveTab('PRINCIPAL_QUEUE');
             } else if (canVerifyTu) {
                 setActiveTab('TU_QUEUE');
+            } else {
+                setActiveTab('ALL_HISTORY');
             }
         }
     }, [
@@ -259,17 +279,9 @@ export function TeacherLeavePage() {
         activeTab,
         canApprovePrincipal,
         canVerifyTu,
+        tuPendingCount,
+        principalPendingCount,
     ]);
-
-    const tuPendingCount = useMemo(
-        () => requests.filter((r) => r.status === 'SUBMITTED').length,
-        [requests]
-    );
-
-    const principalPendingCount = useMemo(
-        () => requests.filter((r) => r.status === 'VERIFIED_TU').length,
-        [requests]
-    );
 
     const displayedRequests = useMemo(() => {
         let baseList = requests;
@@ -358,9 +370,9 @@ export function TeacherLeavePage() {
                                         : 'No active staff in this school'}
                                 </option>
                             ) : (
-                                schoolTeachers.map((teacher) => (
+                                schoolTeachers.map((teacher, idx) => (
                                     <option key={teacher.id} value={teacher.id}>
-                                        {teacher.fullName}
+                                        {idx + 1}. {teacher.fullName}
                                         {teacher.nip ? ` (NIP ${teacher.nip})` : ''}
                                     </option>
                                 ))
@@ -410,8 +422,8 @@ export function TeacherLeavePage() {
                 </div>
             </div>
 
-            {/* Info jika akun non-SuperAdmin belum tertaut Master PTK */}
-            {!isLoading && !isSuperAdmin && !ownTeacherProfile && (
+            {/* Info jika akun pegawai non-Admin belum tertaut Master PTK */}
+            {!isLoading && !isSuperAdmin && !isDedicatedAdmin && !ownTeacherProfile && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
                     <AlertCircle size={16} className="mt-0.5 shrink-0" />
                     <p>{t('teacherLeave.unlinkedProfileBanner')}</p>
@@ -440,7 +452,7 @@ export function TeacherLeavePage() {
                                 )}
                             </p>
                             <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
-                                {quota.baseQuota}{' '}
+                                {quota.annualQuota}{' '}
                                 <span className="text-xs font-normal text-muted-foreground">
                                     {t('teacherLeave.daysUnit')}
                                 </span>
@@ -490,8 +502,8 @@ export function TeacherLeavePage() {
                         type="button"
                         onClick={() => setActiveTab('MY')}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${activeTab === 'MY'
-                                ? 'bg-emerald-600 text-white'
-                                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                             }`}
                     >
                         {isUsingSimulation
@@ -507,8 +519,8 @@ export function TeacherLeavePage() {
                         type="button"
                         onClick={() => setActiveTab('TU_QUEUE')}
                         className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${activeTab === 'TU_QUEUE'
-                                ? 'bg-emerald-600 text-white'
-                                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                             }`}
                     >
                         <Clock size={13} />
@@ -516,8 +528,8 @@ export function TeacherLeavePage() {
                         {tuPendingCount > 0 && (
                             <span
                                 className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${activeTab === 'TU_QUEUE'
-                                        ? 'bg-white/20 text-white'
-                                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                                     }`}
                             >
                                 {tuPendingCount}
@@ -531,8 +543,8 @@ export function TeacherLeavePage() {
                         type="button"
                         onClick={() => setActiveTab('PRINCIPAL_QUEUE')}
                         className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${activeTab === 'PRINCIPAL_QUEUE'
-                                ? 'bg-emerald-600 text-white'
-                                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                             }`}
                     >
                         <CheckCircle2 size={13} />
@@ -540,8 +552,8 @@ export function TeacherLeavePage() {
                         {principalPendingCount > 0 && (
                             <span
                                 className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${activeTab === 'PRINCIPAL_QUEUE'
-                                        ? 'bg-white/20 text-white'
-                                        : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
                                     }`}
                             >
                                 {principalPendingCount}
@@ -555,8 +567,8 @@ export function TeacherLeavePage() {
                         type="button"
                         onClick={() => setActiveTab('ALL_HISTORY')}
                         className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${activeTab === 'ALL_HISTORY'
-                                ? 'bg-emerald-600 text-white'
-                                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                             }`}
                     >
                         <History size={13} />
@@ -569,8 +581,8 @@ export function TeacherLeavePage() {
                         type="button"
                         onClick={() => setActiveTab('QUOTAS')}
                         className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${activeTab === 'QUOTAS'
-                                ? 'bg-emerald-600 text-white'
-                                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                             }`}
                     >
                         <Users size={13} />
@@ -649,7 +661,8 @@ export function TeacherLeavePage() {
                             </div>
                         ) : (
                             <div className="divide-y divide-border">
-                                {displayedRequests.map((item) => {
+                                {displayedRequests.map((item, idx) => {
+                                    const rowNumber = idx + 1;
                                     const rowCanVerifyTu =
                                         canVerifyTu && item.status === 'SUBMITTED';
                                     const rowCanApprove =
@@ -662,43 +675,49 @@ export function TeacherLeavePage() {
                                             key={item.id}
                                             className="flex flex-col justify-between gap-3 p-4 transition-colors hover:bg-muted/20 lg:flex-row lg:items-center"
                                         >
-                                            <div className="min-w-0 flex-1 space-y-1">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="text-sm font-bold text-foreground">
-                                                        {item.teacher?.fullName ||
-                                                            activeApplicantProfile?.fullName ||
-                                                            'PTK'}
-                                                    </span>
-                                                    <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
-                                                        {getLeaveTypeLabel(item.leaveType)}
-                                                    </span>
-                                                    <span
-                                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getStatusBadgeClass(
-                                                            item.status
-                                                        )}`}
-                                                    >
-                                                        <FileText size={11} />
-                                                        {LEAVE_STATUS_LABELS[item.status]?.[locale] ??
-                                                            item.status}
-                                                    </span>
-                                                </div>
+                                            <div className="flex min-w-0 flex-1 items-start gap-3">
+                                                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50 font-mono text-[11px] font-bold tabular-nums text-muted-foreground">
+                                                    {rowNumber}
+                                                </span>
 
-                                                <p className="text-xs font-medium tabular-nums text-muted-foreground">
-                                                    {item.startDate} s.d. {item.endDate} •{' '}
-                                                    <span className="font-semibold text-foreground">
-                                                        {item.totalWorkDays}{' '}
-                                                        {t('teacherLeave.workDaysUnit')}
-                                                    </span>
-                                                    {item.substituteTeacher?.fullName && (
-                                                        <span className="ml-2 font-normal">
-                                                            • Pengganti: {item.substituteTeacher.fullName}
+                                                <div className="min-w-0 flex-1 space-y-1">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="text-sm font-bold text-foreground">
+                                                            {item.teacher?.fullName ||
+                                                                activeApplicantProfile?.fullName ||
+                                                                'PTK'}
                                                         </span>
-                                                    )}
-                                                </p>
+                                                        <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                                                            {getLeaveTypeLabel(item.leaveType)}
+                                                        </span>
+                                                        <span
+                                                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getStatusBadgeClass(
+                                                                item.status
+                                                            )}`}
+                                                        >
+                                                            <FileText size={11} />
+                                                            {LEAVE_STATUS_LABELS[item.status]?.[locale] ??
+                                                                item.status}
+                                                        </span>
+                                                    </div>
 
-                                                <p className="line-clamp-1 text-xs text-foreground/85">
-                                                    {item.reason}
-                                                </p>
+                                                    <p className="text-xs font-medium tabular-nums text-muted-foreground">
+                                                        {item.startDate} s.d. {item.endDate} •{' '}
+                                                        <span className="font-semibold text-foreground">
+                                                            {item.totalWorkDays}{' '}
+                                                            {t('teacherLeave.workDaysUnit')}
+                                                        </span>
+                                                        {item.substituteTeacher?.fullName && (
+                                                            <span className="ml-2 font-normal">
+                                                                • Pengganti: {item.substituteTeacher.fullName}
+                                                            </span>
+                                                        )}
+                                                    </p>
+
+                                                    <p className="line-clamp-1 text-xs text-foreground/85">
+                                                        {item.reason}
+                                                    </p>
+                                                </div>
                                             </div>
 
                                             <div className="flex flex-wrap items-center gap-2">
