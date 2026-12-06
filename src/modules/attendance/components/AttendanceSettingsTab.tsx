@@ -27,10 +27,12 @@ import {
     Monitor,
     GraduationCap,
     MessageSquare,
+    Smartphone,
 } from 'lucide-react';
 import { supabase } from '@/services/supabase.client';
 import { useAuthStore } from '@/modules/auth/store/auth.store';
 import { useTranslation } from '@/hooks/useTranslation';
+import { env } from '@/config/env';
 import type { WorkDaysMode, HolidayRecord } from '../utils/indonesianHolidays';
 import {
     downloadHolidayExcelTemplate,
@@ -61,6 +63,7 @@ type AttendanceSettingsSubTab =
 
 const DEFAULT_SUB_TAB: AttendanceSettingsSubTab = 'GURU_SCHEDULE';
 const CUSTOM_YEARS_STORAGE_KEY = 'sekolah_erp_holiday_custom_years';
+const KIOSK_CONFIG_STORAGE_PREFIX = 'sekolah_erp_kiosk_config_';
 const INITIAL_BASE_YEARS = [2026, 2027, 2028];
 const DEFAULT_HOLIDAY_VIEW_MODE: 'LIST' | 'CALENDAR' = 'CALENDAR';
 const UPDATE_CHUNK_SIZE = 20;
@@ -119,7 +122,8 @@ function isMissingColumnError(err: unknown): boolean {
 }
 
 export function AttendanceSettingsTab() {
-    const { t } = useTranslation();
+    const { t, locale } = useTranslation();
+    const isId = locale === 'id';
     const { user, school } = useAuthStore();
     const isSuperAdmin = user?.role === 'SUPER_ADMIN';
     const isAdmin = user?.role === 'ADMIN';
@@ -206,6 +210,12 @@ export function AttendanceSettingsTab() {
     const [previewSourceLabel, setPreviewSourceLabel] = useState<string>('');
     const [isImporting, setIsImporting] = useState<boolean>(false);
 
+    // State Diagnostik PWA & Cache Kiosk
+    const [isOnline, setIsOnline] = useState<boolean>(() =>
+        typeof navigator !== 'undefined' ? navigator.onLine : true
+    );
+    const [isCheckingSwUpdate, setIsCheckingSwUpdate] = useState<boolean>(false);
+
     const [toast, setToast] = useState<{
         type: 'success' | 'error';
         message: string;
@@ -231,6 +241,19 @@ export function AttendanceSettingsTab() {
             if (toastTimeoutRef.current) {
                 clearTimeout(toastTimeoutRef.current);
             }
+        };
+    }, []);
+
+    // Pantau status koneksi online/offline secara real-time
+    useEffect(() => {
+        const handleOnline = () => setIsOnline(true);
+        const handleOffline = () => setIsOnline(false);
+
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+        return () => {
+            window.removeEventListener('online', handleOnline);
+            window.removeEventListener('offline', handleOffline);
         };
     }, []);
 
@@ -876,6 +899,76 @@ export function AttendanceSettingsTab() {
         } finally {
             setIsDeletingHolidays(false);
         }
+    };
+
+    const handleCheckSwUpdate = async () => {
+        if (!('serviceWorker' in navigator)) {
+            showToast(
+                'error',
+                isId
+                    ? 'Service Worker PWA tidak tersedia di browser ini.'
+                    : 'PWA Service Worker is not available in this browser.'
+            );
+            return;
+        }
+
+        setIsCheckingSwUpdate(true);
+        try {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (!reg) {
+                showToast(
+                    'error',
+                    isId
+                        ? 'Service Worker belum terdaftar pada sesi ini.'
+                        : 'Service Worker is not registered in this session yet.'
+                );
+                return;
+            }
+            await reg.update();
+            showToast(
+                'success',
+                isId
+                    ? 'Pemeriksaan pembaruan aplikasi selesai. Jika tersedia versi baru, aplikasi akan diperbarui otomatis.'
+                    : 'Application update check completed. Any new version will be applied automatically.'
+            );
+        } catch (err: unknown) {
+            showToast(
+                'error',
+                err instanceof Error
+                    ? err.message
+                    : isId
+                        ? 'Gagal memeriksa pembaruan PWA.'
+                        : 'Failed to check PWA updates.'
+            );
+        } finally {
+            setIsCheckingSwUpdate(false);
+        }
+    };
+
+    const handleClearKioskCache = () => {
+        let removedCount = 0;
+        try {
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith(KIOSK_CONFIG_STORAGE_PREFIX)) {
+                    localStorage.removeItem(key);
+                    removedCount += 1;
+                }
+            }
+        } catch {
+            // Abaikan jika akses storage dibatasi browser
+        }
+
+        showToast(
+            'success',
+            removedCount > 0
+                ? isId
+                    ? `${removedCount} cache konfigurasi offline Kiosk dibersihkan (antrean scan yang belum terkirim tetap aman).`
+                    : `${removedCount} offline Kiosk configuration cache item(s) cleared (unsent scan queues remain safe).`
+                : isId
+                    ? 'Tidak ada cache konfigurasi Kiosk lama yang perlu dibersihkan.'
+                    : 'No stale Kiosk configuration cache needs clearing.'
+        );
     };
 
     if (!canManage) return null;
@@ -2000,6 +2093,87 @@ export function AttendanceSettingsTab() {
             {activeSubTab === 'WHATSAPP' && (
                 <WhatsAppSettingsCard schoolId={selectedSchoolId} />
             )}
+
+            {/* ====================================================================
+                PANEL PEMELIHARAAN APLIKASI PWA & CACHE KIOSK
+            ==================================================================== */}
+            <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+                    <div className="flex items-start gap-2.5">
+                        <div className="p-2 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5">
+                            <Smartphone size={16} />
+                        </div>
+                        <div>
+                            <h2 className="text-sm font-bold text-foreground">
+                                {isId
+                                    ? 'Diagnostik Aplikasi PWA & Cache Kiosk'
+                                    : 'PWA Application Diagnostics & Kiosk Cache'}
+                            </h2>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                                {isId
+                                    ? 'Informasi versi aplikasi dan pemeliharaan penyimpanan konfigurasi offline perangkat Kiosk.'
+                                    : 'Application version info and local offline Kiosk configuration cache maintenance.'}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => void handleCheckSwUpdate()}
+                            disabled={isCheckingSwUpdate}
+                            className={BTN_STYLE.secondaryCompact}
+                        >
+                            <RefreshCw
+                                size={13}
+                                className={isCheckingSwUpdate ? 'animate-spin' : ''}
+                            />
+                            {isId ? 'Periksa Pembaruan PWA' : 'Check PWA Update'}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={handleClearKioskCache}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 active:scale-[0.98] transition-all duration-200 cursor-pointer"
+                        >
+                            <Trash2 size={13} />
+                            {isId ? 'Segarkan Cache Kiosk' : 'Refresh Kiosk Cache'}
+                        </button>
+                    </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-xl border border-border bg-muted/25 px-3.5 py-2.5 flex items-center justify-between">
+                        <span className="text-muted-foreground">
+                            {isId ? 'Nama Aplikasi' : 'Application Name'}
+                        </span>
+                        <span className="font-bold text-foreground">{env.appName}</span>
+                    </div>
+
+                    <div className="rounded-xl border border-border bg-muted/25 px-3.5 py-2.5 flex items-center justify-between">
+                        <span className="text-muted-foreground">
+                            {isId ? 'Versi Build' : 'Build Version'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md font-mono font-bold bg-muted text-foreground">
+                            v{env.appVersion}
+                        </span>
+                    </div>
+
+                    <div className="rounded-xl border border-border bg-muted/25 px-3.5 py-2.5 flex items-center justify-between">
+                        <span className="text-muted-foreground">
+                            {isId ? 'Status Jaringan' : 'Network Status'}
+                        </span>
+                        <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${isOnline
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                }`}
+                        >
+                            {isOnline ? 'Online' : 'Offline'}
+                        </span>
+                    </div>
+                </div>
+            </div>
 
             {/* MODAL 1: EDIT TANGGAL & KETERANGAN HARI LIBUR */}
             {editingHoliday && (

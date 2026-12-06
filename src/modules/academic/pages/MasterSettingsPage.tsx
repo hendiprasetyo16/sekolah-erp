@@ -13,7 +13,6 @@ import { SchoolProfileSection } from './SchoolProfilePage';
 import { SchoolBrandingTab } from '../components/SchoolBrandingTab';
 import { AcademicYearPage } from './AcademicYearPage';
 import { ClassListPage } from './ClassListPage';
-import { AttendanceSettingsTab } from '@/modules/attendance/components/AttendanceSettingsTab';
 
 const TAB_TRIGGER_CLASS =
     'flex-1 whitespace-nowrap rounded-md px-5 py-2.5 text-muted-foreground transition-all hover:text-foreground ' +
@@ -30,15 +29,16 @@ export function MasterSettingsPage() {
     const canAccessSchoolProfile = role === 'SUPER_ADMIN' || role === 'ADMIN';
     const hasSchool = Boolean(authSchool?.id);
 
-    const requestedTab = location.state?.tab as string | undefined;
+    const locationState = location.state as { tab?: string } | null;
+    const requestedTab = locationState?.tab;
+
     const defaultTab = (() => {
         if (!hasSchool && canAccessSchoolProfile) {
-            return requestedTab === 'presensi' ? 'presensi' : 'sekolah';
+            return 'sekolah';
         }
         if (requestedTab === 'kelas') return 'kelas';
         if (requestedTab === 'tahun-ajaran') return 'tahun-ajaran';
         if (requestedTab === 'branding' && canAccessSchoolProfile) return 'branding';
-        if (requestedTab === 'presensi' && canAccessSchoolProfile) return 'presensi';
         if (requestedTab === 'sekolah' && canAccessSchoolProfile) return 'sekolah';
         return canAccessSchoolProfile ? 'sekolah' : 'tahun-ajaran';
     })();
@@ -47,11 +47,11 @@ export function MasterSettingsPage() {
 
     const resolvedActiveTab = (() => {
         if (!hasSchool && canAccessSchoolProfile) {
-            return activeTab === 'presensi' ? 'presensi' : 'sekolah';
+            return 'sekolah';
         }
         if (
             !canAccessSchoolProfile &&
-            (activeTab === 'sekolah' || activeTab === 'branding' || activeTab === 'presensi')
+            (activeTab === 'sekolah' || activeTab === 'branding')
         ) {
             return 'tahun-ajaran';
         }
@@ -62,14 +62,13 @@ export function MasterSettingsPage() {
         title: isId ? 'Master Akademik' : 'Master Academic',
         desc: canAccessSchoolProfile
             ? isId
-                ? 'Pengaturan Profil Sekolah, Logo, TTD & Stempel, Presensi GPS, Tahun Ajaran, dan Data Kelas.'
-                : 'Configure School Profile, Logo, Signature & Stamp, Attendance GPS, Academic Years, and Classes.'
+                ? 'Pengaturan Profil Sekolah, Logo, TTD & Stempel, Tahun Ajaran, dan Data Kelas.'
+                : 'Configure School Profile, Logo, Signature & Stamp, Academic Years, and Classes.'
             : isId
                 ? 'Pengaturan Tahun Ajaran, Periode Semester, dan Rombongan Belajar (Kelas).'
                 : 'Configure Academic Years, Semester Periods, and Classes.',
         tabSchool: isId ? 'Profil Sekolah' : 'School Profile',
         tabBranding: isId ? 'Logo, TTD & Stempel' : 'Logo, Signature & Stamp',
-        tabAttendance: isId ? 'Pengaturan Presensi' : 'Attendance Settings',
         tabAy: isId ? 'Tahun Ajaran & Semester' : 'Academic Year & Semester',
         tabClass: isId ? 'Data Kelas' : 'Class Data',
         noSchoolNonAdmin: isId
@@ -112,11 +111,6 @@ export function MasterSettingsPage() {
                                 {t.tabBranding}
                             </TabsTrigger>
                         )}
-                        {canAccessSchoolProfile && (
-                            <TabsTrigger value="presensi" className={TAB_TRIGGER_CLASS}>
-                                {t.tabAttendance}
-                            </TabsTrigger>
-                        )}
                         <TabsTrigger
                             value="tahun-ajaran"
                             disabled={!hasSchool}
@@ -142,10 +136,6 @@ export function MasterSettingsPage() {
 
                         <TabsContent value="branding" className="mt-6">
                             <SchoolBrandingTab />
-                        </TabsContent>
-
-                        <TabsContent value="presensi" className="mt-6">
-                            <AttendanceSettingsTab />
                         </TabsContent>
                     </>
                 )}

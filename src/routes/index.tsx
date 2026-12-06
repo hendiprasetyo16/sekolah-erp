@@ -142,6 +142,11 @@ const StudentKioskPage = lazy(() =>
     default: m.StudentKioskPage,
   }))
 );
+const AttendanceSettingsPage = lazy(() =>
+  import('@/modules/attendance/pages/AttendanceSettingsPage').then((m) => ({
+    default: m.AttendanceSettingsPage,
+  }))
+);
 
 // Placeholders (Modul fase lanjutan)
 const InventoryPlaceholder = lazy(() =>
@@ -155,9 +160,6 @@ const AdminPlaceholder = lazy(() =>
 );
 const ScholarshipsPlaceholder = lazy(() =>
   import('./placeholder-pages').then((m) => ({ default: m.ScholarshipsPlaceholder }))
-);
-const SettingsPlaceholder = lazy(() =>
-  import('./placeholder-pages').then((m) => ({ default: m.SettingsPlaceholder }))
 );
 
 // ============================================================================
@@ -597,7 +599,7 @@ export function AppRouter() {
               }
             />
 
-            {/* Settings */}
+            {/* Settings (Pengaturan Presensi) */}
             <Route
               path="/settings/school"
               element={<Navigate to="/academic/master-data" state={{ tab: 'sekolah' }} replace />}
@@ -606,7 +608,7 @@ export function AppRouter() {
               path="/settings"
               element={
                 <RoleRoute allowedRoles={CORE_ADMIN_ROLES}>
-                  <SettingsPlaceholder />
+                  <AttendanceSettingsPage />
                 </RoleRoute>
               }
             />
@@ -614,7 +616,7 @@ export function AppRouter() {
               path="/settings/*"
               element={
                 <RoleRoute allowedRoles={CORE_ADMIN_ROLES}>
-                  <SettingsPlaceholder />
+                  <AttendanceSettingsPage />
                 </RoleRoute>
               }
             />

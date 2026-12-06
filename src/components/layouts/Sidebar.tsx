@@ -354,7 +354,7 @@ export function Sidebar() {
           allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'OPERATOR', 'STAFF_TU'],
         },
         {
-          label: t('sidebar.settings'),
+          label: locale === 'id' ? 'Pengaturan Presensi' : 'Attendance Settings',
           icon: <Settings size={17} />,
           href: '/settings',
           allowedRoles: CORE_ADMIN_ROLES,

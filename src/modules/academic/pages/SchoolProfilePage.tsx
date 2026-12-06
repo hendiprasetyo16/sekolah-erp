@@ -1,10 +1,9 @@
-// modules/academic/pages/SchoolProfilePage.tsx
-import type { ComponentType } from 'react';
+// src/modules/academic/pages/SchoolProfilePage.tsx
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Save, Loader2, School, AlertCircle, ShieldAlert } from 'lucide-react';
+import { Save, Loader2, School, AlertCircle, ShieldAlert, Clock } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { supabase } from '@/services/supabase.client';
@@ -36,8 +35,55 @@ import {
 } from '@/components/ui/select';
 
 // ==========================================
-// HELPER LABEL WAJIB (BINTANG MERAH) & VALIDASI
+// KONSTANTA ZONA WAKTU & TIPE DATA KETAT
 // ==========================================
+
+const TIMEZONE_CHOICES = [
+    {
+        value: 'Asia/Jakarta',
+        labelId: 'WIB — Asia/Jakarta (UTC+7)',
+        labelEn: 'WIB — Asia/Jakarta (UTC+7)',
+    },
+    {
+        value: 'Asia/Makassar',
+        labelId: 'WITA — Asia/Makassar (UTC+8)',
+        labelEn: 'WITA — Asia/Makassar (UTC+8)',
+    },
+    {
+        value: 'Asia/Jayapura',
+        labelId: 'WIT — Asia/Jayapura (UTC+9)',
+        labelEn: 'WIT — Asia/Jayapura (UTC+9)',
+    },
+] as const;
+
+type StoreSchool = NonNullable<ReturnType<typeof useAuthStore.getState>['school']>;
+
+interface SchoolProfileRecord extends StoreSchool {
+    timezone?: string | null;
+    latitude?: number | string | null;
+    longitude?: number | string | null;
+    attendanceRadiusMeters?: number | null;
+    settings?: Record<string, unknown> | null;
+}
+
+function parseSchoolSettingsObject(raw: unknown): Record<string, unknown> {
+    if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+        return raw as Record<string, unknown>;
+    }
+    return {};
+}
+
+function resolveInitialTimezone(schoolData: SchoolProfileRecord | null | undefined): string {
+    if (!schoolData) return 'Asia/Jakarta';
+    if (typeof schoolData.timezone === 'string' && schoolData.timezone.trim()) {
+        return schoolData.timezone.trim();
+    }
+    const settingsObj = parseSchoolSettingsObject(schoolData.settings);
+    if (typeof settingsObj.timezone === 'string' && settingsObj.timezone.trim()) {
+        return settingsObj.timezone.trim();
+    }
+    return 'Asia/Jakarta';
+}
 
 function RequiredLabel({ text }: { text: string }) {
     return (
@@ -108,6 +154,7 @@ const schoolSchema = z
         province: z.string().trim().min(3, 'Provinsi wajib diisi / Province is required'),
         phone: z.string().optional(),
         email: z.string().email('Email tidak valid / Invalid email').optional().or(z.literal('')),
+        timezone: z.string().min(1, 'Zona waktu wajib dipilih / Timezone is required'),
         latitude: z
             .number()
             .nullable()
@@ -116,9 +163,9 @@ const schoolSchema = z
             .number()
             .nullable()
             .refine((v) => v === null || (v >= -180 && v <= 180), 'Longitude harus antara -180 dan 180'),
-        attendanceRadiusMeters: z.coerce
+        attendanceRadiusMeters: z
             .number()
-            .int('Radius harus berupa bilangan bulat')
+            .int('Radius harus berupa bilangan bulat / Radius must be an integer')
             .min(10, 'Radius minimal 10 meter / Radius min 10 meters')
             .max(10000, 'Radius maksimal 10.000 meter / Radius max 10,000 meters'),
     })
@@ -130,28 +177,21 @@ const schoolSchema = z
 
 type SchoolFormValues = z.infer<typeof schoolSchema>;
 
-type LocationPickerMapProps = {
-    latitude: number | null;
-    longitude: number | null;
-    radius: number;
-    onChange: (latitude: number, longitude: number) => void;
-};
-
-const MapComponent = LocationPickerMap as unknown as ComponentType<LocationPickerMapProps>;
-
-async function getSchoolRecord(id: string) {
-    const { data, error } = await supabase.from('schools').select('*').eq('id', id).maybeSingle();
+async function getSchoolRecord(id: string): Promise<SchoolProfileRecord | null> {
+    const { data, error } = await supabase
+        .from('schools')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle<SchoolProfileRecord>();
     if (error) throw error;
     return data;
 }
 
-type SchoolRecord = NonNullable<Awaited<ReturnType<typeof getSchoolRecord>>>;
-
 interface SchoolProfileFormProps {
-    schoolData: (Partial<SchoolFormValues> & { id?: string }) | null | undefined;
+    schoolData: SchoolProfileRecord | null | undefined;
     canEdit: boolean;
     canCreate: boolean;
-    onSuccess: (school: SchoolRecord) => void;
+    onSuccess: (school: StoreSchool) => void;
 }
 
 function SchoolProfileForm({ schoolData, canEdit, canCreate, onSuccess }: SchoolProfileFormProps) {
@@ -179,6 +219,7 @@ function SchoolProfileForm({ schoolData, canEdit, canCreate, onSuccess }: School
         province: isId ? 'Provinsi' : 'Province',
         provincePh: isId ? 'Cth: DI Yogyakarta' : 'e.g., DI Yogyakarta',
         phone: isId ? 'Telepon' : 'Phone',
+        timezoneLabel: isId ? 'Zona Waktu Operasional Sekolah' : 'School Operational Timezone',
         gpsLabel: isId ? 'Pengaturan Lokasi GPS (Absensi)' : 'GPS Location Settings (Attendance)',
         radiusLabel: isId ? 'Radius Toleransi (Meter)' : 'Tolerance Radius (Meters)',
         btnSave: isId ? 'Simpan Perubahan' : 'Save Changes',
@@ -206,15 +247,22 @@ function SchoolProfileForm({ schoolData, canEdit, canCreate, onSuccess }: School
             province: cleanDbPlaceholder(schoolData?.province),
             phone: schoolData?.phone ?? '',
             email: schoolData?.email ?? '',
+            timezone: resolveInitialTimezone(schoolData),
             latitude: toNumberOrNull(schoolData?.latitude),
             longitude: toNumberOrNull(schoolData?.longitude),
             attendanceRadiusMeters: schoolData?.attendanceRadiusMeters ?? 200,
         },
     });
 
-    const saveSchoolMutation = useMutation({
-        mutationFn: async (payload: SchoolFormValues) => {
-            const normalizedPayload = {
+    const saveSchoolMutation = useMutation<SchoolProfileRecord, unknown, SchoolFormValues>({
+        mutationFn: async (payload: SchoolFormValues): Promise<SchoolProfileRecord> => {
+            const existingSettings = parseSchoolSettingsObject(schoolData?.settings);
+            const mergedSettings: Record<string, unknown> = {
+                ...existingSettings,
+                timezone: payload.timezone,
+            };
+
+            const normalizedPayload: Record<string, unknown> = {
                 name: payload.name.trim(),
                 npsn: payload.npsn.trim(),
                 level: payload.level.trim().toUpperCase(),
@@ -227,7 +275,12 @@ function SchoolProfileForm({ schoolData, canEdit, canCreate, onSuccess }: School
                 latitude: payload.latitude,
                 longitude: payload.longitude,
                 attendanceRadiusMeters: payload.attendanceRadiusMeters,
+                settings: mergedSettings,
             };
+
+            if (schoolData && 'timezone' in schoolData) {
+                normalizedPayload.timezone = payload.timezone;
+            }
 
             if (schoolData?.id) {
                 const { data, error } = await supabase
@@ -235,7 +288,7 @@ function SchoolProfileForm({ schoolData, canEdit, canCreate, onSuccess }: School
                     .update(normalizedPayload)
                     .eq('id', schoolData.id)
                     .select()
-                    .single();
+                    .single<SchoolProfileRecord>();
                 if (error) throw error;
                 return data;
             }
@@ -249,14 +302,14 @@ function SchoolProfileForm({ schoolData, canEdit, canCreate, onSuccess }: School
                 .from('schools')
                 .insert({ ...normalizedPayload, id: newSchoolId })
                 .select()
-                .single();
+                .single<SchoolProfileRecord>();
             if (schoolErr) throw schoolErr;
             return newSchool;
         },
-        onSuccess: (data) => {
+        onSuccess: (data: SchoolProfileRecord) => {
             toast.success(isEdit ? t.toastSave : t.toastCreate);
             onSuccess(data);
-            queryClient.setQueryData(['school-profile', data.id], data);
+            queryClient.setQueryData<SchoolProfileRecord>(['school-profile', data.id], data);
         },
         onError: (error: unknown) => toast.error(formatSchoolProfileError(error, isId)),
     });
@@ -434,15 +487,49 @@ function SchoolProfileForm({ schoolData, canEdit, canCreate, onSuccess }: School
                             )}
                         />
                     </div>
+
+                    <div className="max-w-md pt-1">
+                        <FormField
+                            control={form.control}
+                            name="timezone"
+                            render={({ field }) => (
+                                <FormItem>
+                                    <FormLabel className="flex items-center gap-1.5">
+                                        <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                                        <span>{t.timezoneLabel}</span>
+                                    </FormLabel>
+                                    <Select
+                                        value={field.value || 'Asia/Jakarta'}
+                                        onValueChange={field.onChange}
+                                        disabled={isFormDisabled}
+                                    >
+                                        <FormControl>
+                                            <SelectTrigger>
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                        </FormControl>
+                                        <SelectContent>
+                                            {TIMEZONE_CHOICES.map((tz) => (
+                                                <SelectItem key={tz.value} value={tz.value}>
+                                                    {isId ? tz.labelId : tz.labelEn}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <FormMessage />
+                                </FormItem>
+                            )}
+                        />
+                    </div>
                 </div>
 
                 <div className="space-y-4 border-t border-border pt-4">
                     <h4 className="font-medium text-emerald-600 dark:text-emerald-400">{t.gpsLabel}</h4>
                     <div className="mb-6">
-                        <MapComponent
+                        <LocationPickerMap
                             latitude={form.watch('latitude') ?? null}
                             longitude={form.watch('longitude') ?? null}
-                            radius={form.watch('attendanceRadiusMeters') ?? 0}
+                            radius={form.watch('attendanceRadiusMeters') ?? 200}
                             onChange={(lat: number, lng: number) => {
                                 if (isFormDisabled) return;
                                 form.setValue('latitude', lat, { shouldDirty: true, shouldValidate: true });
@@ -502,10 +589,11 @@ function SchoolProfileForm({ schoolData, canEdit, canCreate, onSuccess }: School
                                             max={10000}
                                             step={1}
                                             disabled={isFormDisabled}
-                                            value={field.value ?? 200}
-                                            onChange={(e) =>
-                                                field.onChange(e.target.value === '' ? '' : Number(e.target.value))
-                                            }
+                                            value={Number.isFinite(field.value) ? field.value : ''}
+                                            onChange={(e) => {
+                                                const raw = e.target.value;
+                                                field.onChange(raw === '' ? Number.NaN : Number(raw));
+                                            }}
                                         />
                                     </FormControl>
                                     <FormMessage />
@@ -549,7 +637,7 @@ export function SchoolProfileSection() {
     const canEdit = isAllowedRole;
     const canCreate = role === 'SUPER_ADMIN';
 
-    const { data: schoolData, isLoading } = useQuery({
+    const { data: schoolData, isLoading } = useQuery<SchoolProfileRecord | null>({
         queryKey: ['school-profile', authSchool?.id],
         queryFn: async () => {
             if (!authSchool?.id) return null;
@@ -587,8 +675,8 @@ export function SchoolProfileSection() {
                 </CardTitle>
                 <CardDescription>
                     {isId
-                        ? 'Kelola identitas sekolah serta koordinat GPS dan radius toleransi kehadiran pegawai.'
-                        : 'Manage school identity, GPS coordinates, and staff attendance tolerance radius.'}
+                        ? 'Kelola identitas sekolah, zona waktu operasional, serta koordinat GPS dan radius toleransi kehadiran pegawai.'
+                        : 'Manage school identity, operational timezone, GPS coordinates, and staff attendance tolerance radius.'}
                 </CardDescription>
             </CardHeader>
             <CardContent className="pt-6">
