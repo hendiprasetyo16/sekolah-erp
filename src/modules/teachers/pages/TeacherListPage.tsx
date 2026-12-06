@@ -69,7 +69,7 @@ import { TeacherSubjectAssignmentSection } from '../components/TeacherSubjectAss
 // ==========================================
 type ExcelRow = Record<string, unknown>;
 type SortConfig = { key: string; direction: 'asc' | 'desc' } | null;
-type AuditSortField = 'user' | 'lastLogin' | null;
+type AuditSortField = 'user' | 'lastLogin' | 'passwordChanged' | null;
 type DeleteModalState = { isOpen: boolean; type: 'single' | 'bulk' | 'all'; id?: string };
 type DiffFilterTab = 'all' | 'new' | 'updated' | 'unchanged';
 type DetectedExcelType = 'teacher' | 'student' | 'unknown';
@@ -1358,16 +1358,16 @@ export function TeacherListPage() {
       const nameCmp = (a.fullName || '').localeCompare(b.fullName || '', 'id', {
         sensitivity: 'base',
       });
+      const schoolCmp = (a.schoolName || '').localeCompare(b.schoolName || '', 'id', {
+        sensitivity: 'base',
+      });
 
       if (auditSortField === 'lastLogin') {
         const timeA = parseAuditTimestamp(a.lastLogin);
         const timeB = parseAuditTimestamp(b.lastLogin);
 
         if (timeA === null && timeB === null) {
-          if (nameCmp !== 0) return nameCmp;
-          return (a.schoolName || '').localeCompare(b.schoolName || '', 'id', {
-            sensitivity: 'base',
-          });
+          return nameCmp !== 0 ? nameCmp : schoolCmp;
         }
         // Selalu tempatkan akun yang belum pernah login di bagian bawah
         if (timeA === null) return 1;
@@ -1376,16 +1376,39 @@ export function TeacherListPage() {
         if (timeA !== timeB) {
           return (timeA - timeB) * factor;
         }
-        return nameCmp;
+        return nameCmp !== 0 ? nameCmp : schoolCmp;
+      }
+
+      if (auditSortField === 'passwordChanged') {
+        const pwdTimeA = parseAuditTimestamp(a.passwordChangedAt);
+        const pwdTimeB = parseAuditTimestamp(b.passwordChangedAt);
+        const hasChangedA = a.passwordChangeCount > 0 || pwdTimeA !== null;
+        const hasChangedB = b.passwordChangeCount > 0 || pwdTimeB !== null;
+
+        if (!hasChangedA && !hasChangedB) {
+          return nameCmp !== 0 ? nameCmp : schoolCmp;
+        }
+        // Selalu tempatkan akun yang belum pernah ganti password di bagian bawah
+        if (!hasChangedA) return 1;
+        if (!hasChangedB) return -1;
+
+        if (pwdTimeA !== null && pwdTimeB !== null) {
+          if (pwdTimeA !== pwdTimeB) {
+            return (pwdTimeA - pwdTimeB) * factor;
+          }
+        } else if (pwdTimeA !== null || pwdTimeB !== null) {
+          return pwdTimeA !== null ? -1 : 1;
+        }
+
+        if (a.passwordChangeCount !== b.passwordChangeCount) {
+          return (a.passwordChangeCount - b.passwordChangeCount) * factor;
+        }
+        return nameCmp !== 0 ? nameCmp : schoolCmp;
       }
 
       if (nameCmp !== 0) return nameCmp * factor;
 
-      return (
-        (a.schoolName || '').localeCompare(b.schoolName || '', 'id', {
-          sensitivity: 'base',
-        }) * factor
-      );
+      return schoolCmp * factor;
     });
   }, [
     securityAuditItems,
@@ -1417,10 +1440,12 @@ export function TeacherListPage() {
     [filteredSecurityAuditItems, auditPageStartIndex, auditPageSize]
   );
 
-  const toggleAuditSort = (field: 'user' | 'lastLogin') => {
+  const toggleAuditSort = (field: Exclude<AuditSortField, null>) => {
     if (auditSortField !== field) {
       setAuditSortField(field);
-      setAuditSortDirection(field === 'lastLogin' ? 'desc' : 'asc');
+      setAuditSortDirection(
+        field === 'lastLogin' || field === 'passwordChanged' ? 'desc' : 'asc'
+      );
       setAuditPage(1);
       return;
     }
@@ -2546,8 +2571,39 @@ export function TeacherListPage() {
                     <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
                       {tr('Alamat IP & Perangkat', 'IP Address & Device')}
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                      {tr('Riwayat Ganti Password', 'Password Change History')}
+                    <th
+                      scope="col"
+                      tabIndex={0}
+                      aria-sort={
+                        auditSortField === 'passwordChanged'
+                          ? auditSortDirection === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
+                      }
+                      onClick={() => toggleAuditSort('passwordChanged')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleAuditSort('passwordChanged');
+                        }
+                      }}
+                      title={tr(
+                        'Klik untuk mengurutkan waktu ganti password (Terbaru / Terlama)',
+                        'Click to sort password change time (Newest / Oldest)'
+                      )}
+                      className="whitespace-nowrap px-4 py-3.5 font-semibold cursor-pointer select-none transition-colors hover:bg-muted/80 hover:text-foreground focus:bg-muted/80 focus:outline-none"
+                    >
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{tr('Riwayat Ganti Password', 'Password Change History')}</span>
+                        {auditSortField === 'passwordChanged' && auditSortDirection === 'asc' ? (
+                          <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        ) : auditSortField === 'passwordChanged' && auditSortDirection === 'desc' ? (
+                          <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        ) : (
+                          <ArrowUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
+                        )}
+                      </div>
                     </th>
                     <th scope="col" className="whitespace-nowrap px-4 py-3.5 text-right font-semibold">
                       {tr('Log', 'Logs')}
