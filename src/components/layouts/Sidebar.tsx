@@ -81,6 +81,8 @@ const ATTENDANCE_STAFF_ROLES = [
   'BENDAHARA',
 ] as const;
 
+const LEAVE_ACCESS_ROLES = [...ATTENDANCE_STAFF_ROLES, 'ADMIN'] as const;
+
 function resolveMostSpecificActiveHref(pathname: string, groups: NavGroup[]): string | null {
   const normalizedPath = pathname.replace(/\/+$/, '') || '/';
   let bestMatchHref: string | null = null;
@@ -267,7 +269,7 @@ export function Sidebar() {
           label: locale === 'id' ? 'Pengajuan Cuti' : 'Leave Requests',
           icon: <CalendarClock size={17} />,
           href: '/attendance/leave',
-          allowedRoles: ATTENDANCE_STAFF_ROLES,
+          allowedRoles: LEAVE_ACCESS_ROLES,
         },
         {
           label: locale === 'id' ? 'Kata Hari Ini' : 'Daily Quotes',
