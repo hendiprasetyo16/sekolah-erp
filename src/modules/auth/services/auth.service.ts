@@ -31,7 +31,7 @@ export interface LoginPayload {
 }
 
 /**
- * Struktur data sesi lengkap yang dikembalikan ketika login berhasil.
+ * Struktur data sesi lengkap yang dikembalikan ketika login atau resume session berhasil.
  */
 export interface LoginResponse {
   user: UserWithAdditionalRoles;
@@ -47,10 +47,13 @@ export type AuthResult =
   | { success: false; data: null; message: string };
 
 /**
- * Daftar key localStorage & sessionStorage yang berkaitan dengan sesi autentikasi.
+ * Key penyimpanan sesi yang digunakan bersama antara `auth.store.ts` dan `auth.service.ts`.
  */
+export const SESSION_ONLY_MODE_KEY = 'sekolah-erp-session-only-mode';
+export const SESSION_ALIVE_TAB_KEY = 'sekolah-erp-tab-alive';
+
+const LEGACY_SESSION_ONLY_FLAG_KEY = 'sekolah-erp-session-only';
 const AUTH_STORAGE_KEYS = ['sekolah-erp-auth', 'auth-storage'] as const;
-const SESSION_ONLY_FLAG_KEY = 'sekolah-erp-session-only';
 
 /**
  * Helper aman untuk mengekstrak pesan error dari tipe `unknown`.
@@ -68,6 +71,18 @@ function extractErrorMessage(error: unknown, fallbackMessage: string): string {
     return (error as { message: string }).message;
   }
   return fallbackMessage;
+}
+
+/**
+ * Membersihkan seluruh penanda sesi autentikasi pada browser storage.
+ */
+function clearClientSessionStorage(): void {
+  if (typeof window === 'undefined') return;
+  AUTH_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  localStorage.removeItem(SESSION_ONLY_MODE_KEY);
+  localStorage.removeItem(LEGACY_SESSION_ONLY_FLAG_KEY);
+  sessionStorage.removeItem(SESSION_ALIVE_TAB_KEY);
+  clearLoginActivitySessionMarker();
 }
 
 /**
@@ -233,7 +248,7 @@ export const authService = {
       }
 
       // 4. Catat waktu login terakhir, alamat IP publik, perangkat & audit log via RPC SECURITY DEFINER
-      await recordCurrentUserLoginActivity({ force: true });
+      await recordCurrentUserLoginActivity({ force: true }).catch(() => undefined);
 
       // 5. Muat tugas tambahan guru, data sekolah, dan tahun ajaran aktif secara paralel
       const [enrichedProfile, schoolData, academicYearData] = await Promise.all([
@@ -266,15 +281,64 @@ export const authService = {
   },
 
   /**
+   * Memvalidasi & menyegarkan sesi auto-login yang tersimpan di browser
+   * terhadap Supabase Auth dan database, sekaligus mencatat aktivitas sesi baru.
+   */
+  async resumeSession(
+    expectedUserId?: string
+  ): Promise<{ success: boolean; data: LoginResponse | null }> {
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const sessionUser = sessionData?.session?.user;
+
+      if (sessionError || !sessionUser) {
+        clearClientSessionStorage();
+        return { success: false, data: null };
+      }
+
+      if (expectedUserId && expectedUserId !== sessionUser.id) {
+        await this.logout();
+        return { success: false, data: null };
+      }
+
+      const profileResult = await this.getProfile(sessionUser.id);
+      if (!profileResult.success || !profileResult.data) {
+        await this.logout();
+        return { success: false, data: null };
+      }
+
+      // Catat aktivitas sesi auto-login (throttled per sesi tab oleh securityAudit.service)
+      await recordCurrentUserLoginActivity().catch(() => undefined);
+
+      const activeProfile = profileResult.data;
+      const [schoolData, academicYearData] = await Promise.all([
+        activeProfile.schoolId ? this.getSchool(activeProfile.schoolId) : Promise.resolve(null),
+        activeProfile.schoolId
+          ? this.getActiveAcademicYear(activeProfile.schoolId)
+          : Promise.resolve(null),
+      ]);
+
+      return {
+        success: true,
+        data: {
+          user: activeProfile,
+          school: schoolData,
+          academicYear: academicYearData,
+        },
+      };
+    } catch {
+      return { success: false, data: null };
+    }
+  },
+
+  /**
    * Mengakhiri sesi Supabase Auth dan membersihkan penyimpanan sesi lokal.
    */
   async logout(): Promise<void> {
     try {
       await supabase.auth.signOut();
     } finally {
-      AUTH_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
-      sessionStorage.removeItem(SESSION_ONLY_FLAG_KEY);
-      clearLoginActivitySessionMarker();
+      clearClientSessionStorage();
     }
   },
 

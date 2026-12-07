@@ -61,7 +61,12 @@ function resolvePostLoginPath(role?: string | null): string {
 export function LoginPage() {
   const { t, locale } = useTranslation();
   const navigate = useNavigate();
-  const { login, isLoading: storeLoading } = useAuthStore();
+  const {
+    login,
+    user,
+    isAuthenticated,
+    isLoading: storeLoading,
+  } = useAuthStore();
   const { theme, setTheme, locale: currentLocale, setLocale } = useUIStore();
 
   const [identifier, setIdentifier] = useState<string>('');
@@ -71,6 +76,18 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
+
+  // Otomatis alihkan jika sesi auto-login sudah aktif saat membuka /login
+  useEffect(() => {
+    if (storeLoading || !isAuthenticated || !user) return;
+
+    if (user.isFirstLogin) {
+      navigate('/force-change-password', { replace: true });
+      return;
+    }
+
+    navigate(resolvePostLoginPath(user.role), { replace: true });
+  }, [isAuthenticated, user, storeLoading, navigate]);
 
   useEffect(() => {
     const rootElement = document.documentElement;
@@ -87,13 +104,14 @@ export function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
-    if (!identifier.trim() || !password) return;
+    const trimmedIdentifier = identifier.trim();
+    if (!trimmedIdentifier || !password) return;
 
     setIsSubmitting(true);
     setErrorMessage('');
 
     try {
-      const result = await login(identifier, password, rememberSession);
+      const result = await login(trimmedIdentifier, password, rememberSession);
 
       if (result.success) {
         if (result.user?.isFirstLogin) {

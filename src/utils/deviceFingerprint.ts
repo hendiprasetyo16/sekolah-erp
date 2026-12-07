@@ -1,4 +1,6 @@
 // src/utils/deviceFingerprint.ts
+import { detectDevicePlatform } from '@/utils/devicePlatform';
+
 const STORAGE_KEY = 'sekolah_erp_device_fp_v1';
 const IDB_NAME = 'sekolah_erp_security_db';
 const IDB_STORE = 'device_meta';
@@ -171,7 +173,11 @@ async function resolveClientHintsMeta(): Promise<{
 
 export function parseUserAgentSummary(
   userAgent: string,
-  overrideHints?: { model?: string; platformVersion?: string }
+  overrideHints?: {
+    model?: string;
+    platformVersion?: string;
+    forceMobile?: boolean;
+  }
 ): {
   deviceType: 'DESKTOP' | 'MOBILE';
   os: string;
@@ -181,7 +187,11 @@ export function parseUserAgentSummary(
   const ua = userAgent || '';
   const isAndroid = /Android/i.test(ua);
   const isIos = /iPhone|iPad|iPod/i.test(ua);
-  const isMobile = isAndroid || isIos || /Mobile|Tablet/i.test(ua);
+  const isMobile =
+    Boolean(overrideHints?.forceMobile) ||
+    isAndroid ||
+    isIos ||
+    /Mobile|Tablet/i.test(ua);
 
   let os = 'OS Tidak Dikenal';
   if (isAndroid) {
@@ -196,6 +206,14 @@ export function parseUserAgentSummary(
     os = 'iOS (iPhone)';
   } else if (/iPad/i.test(ua)) {
     os = 'iPadOS';
+  } else if (isMobile && /Linux/i.test(ua)) {
+    // Chrome/Edge Android dengan mode "Situs desktop" aktif mengirim UA "X11; Linux x86_64"
+    if (overrideHints?.platformVersion) {
+      const majorVer = overrideHints.platformVersion.split('.')[0];
+      os = majorVer ? `Android ${majorVer}` : 'Android (Mode Desktop)';
+    } else {
+      os = 'Android (Mode Desktop)';
+    }
   } else if (/Windows NT 10\.0/i.test(ua)) {
     os = 'Windows 10/11';
   } else if (/Mac OS X/i.test(ua)) {
@@ -205,7 +223,7 @@ export function parseUserAgentSummary(
   }
 
   let browser = 'Browser';
-  if (/wv\)/i.test(ua) && isAndroid) {
+  if (/wv\)/i.test(ua) && (isAndroid || isMobile)) {
     browser = 'APK Android (WebView)';
   } else if (/SamsungBrowser\//i.test(ua)) {
     browser = 'Samsung Internet';
@@ -281,12 +299,20 @@ export async function getPersistentDeviceFingerprint(): Promise<string> {
 export async function collectClientDeviceTelemetry(): Promise<ClientDeviceTelemetry> {
   const rawUserAgent =
     typeof navigator !== 'undefined' ? navigator.userAgent : 'Unknown';
+  const platformInfo = detectDevicePlatform();
+
   const [fingerprint, clientHints] = await Promise.all([
     getPersistentDeviceFingerprint(),
     resolveClientHintsMeta(),
   ]);
-  const parsed = parseUserAgentSummary(rawUserAgent, clientHints);
-  const isCapacitorNative = detectCapacitorNative();
+
+  const parsed = parseUserAgentSummary(rawUserAgent, {
+    ...clientHints,
+    forceMobile: platformInfo.isMobilePhone,
+  });
+
+  const isNativeApp =
+    detectCapacitorNative() || platformInfo.isAndroidApk;
 
   let enrichedUserAgent = rawUserAgent;
   if (clientHints.model && /Android\s+10;\s*K\b/i.test(rawUserAgent)) {
@@ -299,18 +325,18 @@ export async function collectClientDeviceTelemetry(): Promise<ClientDeviceTeleme
     );
   }
 
-  const deviceName = isCapacitorNative
+  const deviceName = isNativeApp
     ? `${parsed.os}${clientHints.model ? ` (${clientHints.model})` : ''} · APK Sekolah ERP`
     : parsed.deviceName;
 
   return {
     deviceFingerprint: fingerprint,
     deviceName,
-    deviceType: parsed.deviceType,
+    deviceType: platformInfo.isMobilePhone ? 'MOBILE' : parsed.deviceType,
     os: parsed.os,
     browser: parsed.browser,
     userAgent: enrichedUserAgent,
-    isCapacitorNative,
+    isCapacitorNative: isNativeApp,
   };
 }
 

@@ -70,6 +70,7 @@ import { TeacherSubjectAssignmentSection } from '../components/TeacherSubjectAss
 type ExcelRow = Record<string, unknown>;
 type SortConfig = { key: string; direction: 'asc' | 'desc' } | null;
 type AuditSortField = 'user' | 'lastLogin' | 'passwordChanged' | null;
+type AuditRoleFilter = 'all' | 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER';
 type DeleteModalState = { isOpen: boolean; type: 'single' | 'bulk' | 'all'; id?: string };
 type DiffFilterTab = 'all' | 'new' | 'updated' | 'unchanged';
 type DetectedExcelType = 'teacher' | 'student' | 'unknown';
@@ -81,10 +82,16 @@ const AUDIT_PAGE_SIZE_OPTIONS = [5, 10, 20, 50, 100] as const;
 const FALLBACK_HEADER_ROW = 4;
 
 const GENERIC_AUDIT_DEVICE_LABELS = new Set([
+  'k',
   'unknown',
   'perangkat tidak dikenal',
   'android device',
   'mobile device',
+  'device',
+  'browser',
+  'wv',
+  'linux',
+  'mobile',
 ]);
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
@@ -365,45 +372,83 @@ const formatAuditDateTime = (
   return { date, time };
 };
 
+const isGenericAuditDeviceLabel = (label?: string | null): boolean => {
+  if (!label || typeof label !== 'string') return true;
+  const cleaned = label
+    .replace(/\s*\(menunggu\)\s*$/i, '')
+    .trim()
+    .toLowerCase();
+  if (!cleaned) return true;
+  if (GENERIC_AUDIT_DEVICE_LABELS.has(cleaned)) return true;
+  if (/^(k|unknown)\s*•/i.test(cleaned)) return true;
+  return false;
+};
+
 const resolveAuditDeviceLabel = (
   storedDeviceName?: string | null,
   ua?: string | null,
   locale = 'id'
 ): string => {
-  const cleanStored = (storedDeviceName ?? '').trim();
+  const rawStored = (storedDeviceName ?? '').trim();
+  const isPending = /\(menunggu\)\s*$/i.test(rawStored);
+  const cleanStored = rawStored.replace(/\s*\(menunggu\)\s*$/i, '').trim();
+
   const parsed = ua ? parseUserAgentSummary(ua) : null;
   const parsedDevice = parsed?.deviceName.trim() ?? '';
   const parsedBrowser = parsed?.browser.trim() ?? '';
 
-  const isStoredGeneric =
-    !cleanStored || GENERIC_AUDIT_DEVICE_LABELS.has(cleanStored.toLowerCase());
-  const isParsedGeneric =
-    !parsedDevice || GENERIC_AUDIT_DEVICE_LABELS.has(parsedDevice.toLowerCase());
+  const isStoredGeneric = isGenericAuditDeviceLabel(cleanStored);
+  const isParsedGeneric = isGenericAuditDeviceLabel(parsedDevice);
 
-  const resolvedModel = !isStoredGeneric
+  let resolvedModel = !isStoredGeneric
     ? cleanStored
     : !isParsedGeneric
       ? parsedDevice
-      : cleanStored || parsedDevice;
+      : '';
+
+  if (!resolvedModel && ua) {
+    if (/android/i.test(ua)) resolvedModel = 'Android';
+    else if (/iphone/i.test(ua)) resolvedModel = 'iPhone';
+    else if (/ipad/i.test(ua)) resolvedModel = 'iPad';
+    else if (/cros/i.test(ua)) resolvedModel = 'ChromeOS';
+    else if (/windows/i.test(ua)) resolvedModel = 'Windows PC';
+    else if (/macintosh|mac os x/i.test(ua)) resolvedModel = 'Mac';
+    else if (/linux/i.test(ua)) resolvedModel = 'Linux';
+  }
 
   if (!resolvedModel) {
-    return locale === 'id' ? 'Perangkat tidak terdeteksi' : 'Device not detected';
+    const baseFallback =
+      locale === 'id' ? 'Perangkat tidak terdeteksi' : 'Device not detected';
+    return isPending ? `${baseFallback} (Menunggu)` : baseFallback;
   }
 
-  if (
+  const withBrowser =
     parsedBrowser &&
-    parsedBrowser !== 'Browser' &&
-    !resolvedModel.toLowerCase().includes(parsedBrowser.toLowerCase())
-  ) {
-    return `${resolvedModel} • ${parsedBrowser}`;
-  }
+      parsedBrowser !== 'Browser' &&
+      !resolvedModel.toLowerCase().includes(parsedBrowser.toLowerCase())
+      ? `${resolvedModel} • ${parsedBrowser}`
+      : resolvedModel;
 
-  return resolvedModel;
+  return isPending ? `${withBrowser} (Menunggu)` : withBrowser;
+};
+
+const isSuperAdminAuditAccount = (
+  item: Pick<TeacherSecurityAuditItem, 'role' | 'additionalRoles'>
+): boolean => {
+  if (item.role === 'SUPER_ADMIN') return true;
+  if (
+    Array.isArray(item.additionalRoles) &&
+    item.additionalRoles.includes('SUPER_ADMIN')
+  ) {
+    return true;
+  }
+  return false;
 };
 
 const isSchoolAdminAuditAccount = (
   item: Pick<TeacherSecurityAuditItem, 'accountCategory' | 'role' | 'additionalRoles'>
 ): boolean => {
+  if (isSuperAdminAuditAccount(item)) return false;
   if (item.accountCategory === 'ADMIN') return true;
   if (item.role === 'ADMIN') return true;
   if (Array.isArray(item.additionalRoles) && item.additionalRoles.includes('ADMIN')) {
@@ -1123,7 +1168,7 @@ export function TeacherListPage() {
   // State Filter, Sort, Pagination & Modal Log Keamanan (Khusus Super Admin)
   const [auditSearchInput, setAuditSearchInput] = useState('');
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
-  const [auditRoleFilter, setAuditRoleFilter] = useState<'all' | 'ADMIN' | 'TEACHER'>('all');
+  const [auditRoleFilter, setAuditRoleFilter] = useState<AuditRoleFilter>('all');
   const [auditFilterMode, setAuditFilterMode] = useState<
     'all' | 'logged_in' | 'never_logged_in' | 'password_changed'
   >('all');
@@ -1312,10 +1357,16 @@ export function TeacherListPage() {
   const selectedUserLogs = selectedUserLogsResponse?.data ?? [];
 
   const securityAuditStats = useMemo(() => {
+    const superAdminCount = securityAuditItems.filter((i) =>
+      isSuperAdminAuditAccount(i)
+    ).length;
     const adminCount = securityAuditItems.filter((i) =>
       isSchoolAdminAuditAccount(i)
     ).length;
-    const teacherCount = securityAuditItems.length - adminCount;
+    const teacherCount = Math.max(
+      0,
+      securityAuditItems.length - superAdminCount - adminCount
+    );
     const withAccount = securityAuditItems.filter((i) => Boolean(i.userId)).length;
     const loggedIn = securityAuditItems.filter((i) => Boolean(i.lastLogin)).length;
     const neverLoggedIn = securityAuditItems.filter(
@@ -1325,6 +1376,7 @@ export function TeacherListPage() {
       (i) => i.passwordChangeCount > 0 || Boolean(i.passwordChangedAt)
     ).length;
     return {
+      superAdminCount,
       adminCount,
       teacherCount,
       withAccount,
@@ -1336,10 +1388,16 @@ export function TeacherListPage() {
 
   const filteredSecurityAuditItems = useMemo(() => {
     const filtered = securityAuditItems.filter((item) => {
+      if (auditRoleFilter === 'SUPER_ADMIN' && !isSuperAdminAuditAccount(item)) {
+        return false;
+      }
       if (auditRoleFilter === 'ADMIN' && !isSchoolAdminAuditAccount(item)) {
         return false;
       }
-      if (auditRoleFilter === 'TEACHER' && isSchoolAdminAuditAccount(item)) {
+      if (
+        auditRoleFilter === 'TEACHER' &&
+        (isSuperAdminAuditAccount(item) || isSchoolAdminAuditAccount(item))
+      ) {
         return false;
       }
 
@@ -2359,7 +2417,9 @@ export function TeacherListPage() {
               <div className="mt-1 text-2xl font-bold text-foreground">
                 {securityAuditStats.withAccount}
                 <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                  ({securityAuditStats.adminCount} Admin • {securityAuditStats.teacherCount} PTK)
+                  {securityAuditStats.superAdminCount > 0
+                    ? `(${securityAuditStats.superAdminCount} Super Admin • ${securityAuditStats.adminCount} Admin • ${securityAuditStats.teacherCount} PTK)`
+                    : `(${securityAuditStats.adminCount} Admin • ${securityAuditStats.teacherCount} PTK)`}
                 </span>
               </div>
             </div>
@@ -2427,7 +2487,7 @@ export function TeacherListPage() {
                   aria-label={tr('Filter peran akun', 'Filter account role')}
                   value={auditRoleFilter}
                   onChange={(e) => {
-                    setAuditRoleFilter(e.target.value as 'all' | 'ADMIN' | 'TEACHER');
+                    setAuditRoleFilter(e.target.value as AuditRoleFilter);
                     setAuditPage(1);
                   }}
                   className="px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground focus:outline-none focus:border-amber-500"
@@ -2435,6 +2495,12 @@ export function TeacherListPage() {
                   <option value="all">
                     {tr('Semua Peran', 'All Roles')} ({securityAuditItems.length})
                   </option>
+                  {(securityAuditStats.superAdminCount > 0 ||
+                    auditRoleFilter === 'SUPER_ADMIN') && (
+                      <option value="SUPER_ADMIN">
+                        Super Admin ({securityAuditStats.superAdminCount})
+                      </option>
+                    )}
                   <option value="ADMIN">
                     {tr('Admin Sekolah', 'School Admin')} ({securityAuditStats.adminCount})
                   </option>
@@ -2634,6 +2700,7 @@ export function TeacherListPage() {
                       const pwdChangedFmt = formatAuditDateTime(item.passwordChangedAt, locale);
                       const hasChangedPassword =
                         item.passwordChangeCount > 0 || Boolean(item.passwordChangedAt);
+                      const isSuperAdminAccount = isSuperAdminAuditAccount(item);
                       const isAdminAccount = isSchoolAdminAuditAccount(item);
                       const rowKey =
                         item.userId ??
@@ -2698,16 +2765,20 @@ export function TeacherListPage() {
                                   <span
                                     className={cn(
                                       'inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold',
-                                      isAdminAccount
-                                        ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
-                                        : 'bg-muted text-foreground'
+                                      isSuperAdminAccount
+                                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                        : isAdminAccount
+                                          ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                                          : 'bg-muted text-foreground'
                                     )}
                                   >
-                                    {isAdminAccount
-                                      ? tr('Admin Sekolah', 'School Admin')
-                                      : item.role || 'TEACHER'}
+                                    {isSuperAdminAccount
+                                      ? 'Super Admin'
+                                      : isAdminAccount
+                                        ? tr('Admin Sekolah', 'School Admin')
+                                        : item.role || 'TEACHER'}
                                   </span>
-                                  {item.teacherId && isAdminAccount && (
+                                  {item.teacherId && (isSuperAdminAccount || isAdminAccount) && (
                                     <span className="inline-flex px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium">
                                       PTK
                                     </span>
@@ -3525,7 +3596,7 @@ export function TeacherListPage() {
                       )}
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      {selectedAuditTeacher.fullName} ({selectedAuditTeacher.email}) •{' '}
+                      {selectedAuditTeacher.fullName} ({selectedAuditTeacher.email || '-'}) •{' '}
                       {selectedAuditTeacher.schoolName}
                     </p>
                   </div>
@@ -3597,10 +3668,21 @@ export function TeacherListPage() {
                                   : tr('Login Berhasil', 'Successful Login')}
                             </span>
                             {log.role && (
-                              <span className="px-2 py-0.5 rounded bg-muted text-[10px] font-semibold text-foreground">
-                                {log.role === 'ADMIN'
-                                  ? tr('Admin Sekolah', 'School Admin')
-                                  : log.role}
+                              <span
+                                className={cn(
+                                  'px-2 py-0.5 rounded text-[10px] font-semibold',
+                                  log.role === 'SUPER_ADMIN'
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : log.role === 'ADMIN'
+                                      ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                                      : 'bg-muted text-foreground'
+                                )}
+                              >
+                                {log.role === 'SUPER_ADMIN'
+                                  ? 'Super Admin'
+                                  : log.role === 'ADMIN'
+                                    ? tr('Admin Sekolah', 'School Admin')
+                                    : log.role}
                               </span>
                             )}
                             {fmt && (

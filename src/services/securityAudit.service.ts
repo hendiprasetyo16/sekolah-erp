@@ -133,8 +133,9 @@ export interface TeacherRegisteredDeviceItem {
 // ============================================================================
 
 /**
- * Mencatat waktu login terakhir, alamat IP publik, User-Agent, dan Device Fingerprint.
- * Aman dipanggil saat proses login maupun saat inisialisasi sesi terautentikasi.
+ * Mencatat waktu login terakhir, alamat IP publik, User-Agent, dan Device Fingerprint,
+ * serta melakukan auto-registrasi perangkat mobile ke teacher_registered_devices.
+ * Aman dipanggil saat proses login maupun saat inisialisasi/pemulihan sesi terautentikasi.
  */
 export async function recordCurrentUserLoginActivity(options?: {
   force?: boolean;
@@ -170,6 +171,8 @@ export async function recordCurrentUserLoginActivity(options?: {
       p_user_agent: resolvedUserAgent,
       p_device_fingerprint: telemetry.deviceFingerprint,
       p_device_name: telemetry.deviceName,
+      p_device_type: telemetry.deviceType,
+      p_os_info: telemetry.os,
     });
 
     if (!error && typeof sessionStorage !== 'undefined') {

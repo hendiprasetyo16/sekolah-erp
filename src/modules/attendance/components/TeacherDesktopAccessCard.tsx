@@ -24,6 +24,7 @@ import {
     Check,
     Save,
     X,
+    Info,
 } from 'lucide-react';
 import { supabase } from '@/services/supabase.client';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -58,10 +59,16 @@ const HIGHLIGHT_DUTY_KEYWORDS = [
 ] as const;
 
 const GENERIC_DEVICE_LABELS = new Set([
+    'k',
     'unknown',
     'perangkat tidak dikenal',
     'android device',
     'mobile device',
+    'device',
+    'browser',
+    'wv',
+    'linux',
+    'mobile',
 ]);
 
 // ============================================================================
@@ -249,26 +256,66 @@ function formatShortDateTime(iso: string | null): string {
     });
 }
 
+function isGenericDeviceLabel(label?: string | null): boolean {
+    if (!label || typeof label !== 'string') return true;
+    const cleaned = label
+        .replace(/\s*\(menunggu\)\s*$/i, '')
+        .trim()
+        .toLowerCase();
+    if (!cleaned) return true;
+    if (GENERIC_DEVICE_LABELS.has(cleaned)) return true;
+    if (/^(k|unknown)\s*•/i.test(cleaned)) return true;
+    return false;
+}
+
 function resolveDeviceDisplayName(
     device: Pick<TeacherRegisteredDeviceItem, 'deviceName' | 'lastUserAgent'>
 ): string {
     const storedName = (device.deviceName ?? '').trim();
-    const parsedName = device.lastUserAgent
-        ? parseUserAgentSummary(device.lastUserAgent).deviceName.trim()
-        : '';
+    const parsedSummary = device.lastUserAgent
+        ? parseUserAgentSummary(device.lastUserAgent)
+        : null;
+    const parsedName = parsedSummary?.deviceName.trim() ?? '';
+    const parsedBrowser = parsedSummary?.browser.trim() ?? '';
 
-    const isStoredGeneric =
-        !storedName || GENERIC_DEVICE_LABELS.has(storedName.toLowerCase());
-    const isParsedGeneric =
-        !parsedName || GENERIC_DEVICE_LABELS.has(parsedName.toLowerCase());
+    const isStoredGeneric = isGenericDeviceLabel(storedName);
+    const isParsedGeneric = isGenericDeviceLabel(parsedName);
 
-    if (!isStoredGeneric) {
-        return storedName;
+    let resolvedModel = !isStoredGeneric
+        ? storedName
+        : !isParsedGeneric
+            ? parsedName
+            : '';
+
+    if (!resolvedModel && device.lastUserAgent) {
+        if (/android/i.test(device.lastUserAgent)) resolvedModel = 'Android';
+        else if (/iphone/i.test(device.lastUserAgent)) resolvedModel = 'iPhone';
+        else if (/ipad/i.test(device.lastUserAgent)) resolvedModel = 'iPad';
+        else if (/cros/i.test(device.lastUserAgent)) resolvedModel = 'ChromeOS';
+        else if (/windows/i.test(device.lastUserAgent)) resolvedModel = 'Windows PC';
+        else if (/macintosh|mac os x/i.test(device.lastUserAgent)) resolvedModel = 'Mac';
+        else if (/linux/i.test(device.lastUserAgent)) resolvedModel = 'Linux';
     }
-    if (!isParsedGeneric) {
-        return parsedName;
+
+    if (!resolvedModel) {
+        return 'Perangkat Mobile';
     }
-    return storedName || parsedName || 'Perangkat Mobile';
+
+    if (
+        parsedBrowser &&
+        parsedBrowser !== 'Browser' &&
+        !resolvedModel.toLowerCase().includes(parsedBrowser.toLowerCase())
+    ) {
+        return `${resolvedModel} • ${parsedBrowser}`;
+    }
+
+    return resolvedModel;
+}
+
+function hasRegisteredPhone(devices: TeacherRegisteredDeviceItem[]): boolean {
+    return devices.some(
+        (d) => d.status === 'ACTIVE' || d.status === 'PENDING'
+    );
 }
 
 /**
@@ -324,6 +371,12 @@ export function TeacherDesktopAccessCard({
     // State Pagination
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [pageSize, setPageSize] = useState<number>(DEFAULT_TEACHER_PAGE_SIZE);
+
+    useEffect(() => {
+        setSelectedTeacherForDevices(null);
+        setDeviceToDelete(null);
+        setIsPolicyDirty(false);
+    }, [schoolId]);
 
     useEffect(() => {
         if (!deviceToDelete && !selectedTeacherForDevices) return;
@@ -487,6 +540,14 @@ export function TeacherDesktopAccessCard({
         }
         return map;
     }, [registeredDevices]);
+
+    const hasDeviceTeachersCount = useMemo(
+        () =>
+            teachersList.filter((teacher) =>
+                hasRegisteredPhone(devicesByTeacherId.get(teacher.id) ?? [])
+            ).length,
+        [teachersList, devicesByTeacherId]
+    );
 
     const totalPendingDevicesCount = useMemo(
         () => registeredDevices.filter((d) => d.status === 'PENDING').length,
@@ -733,7 +794,7 @@ export function TeacherDesktopAccessCard({
             }
             if (
                 filterMode === 'HAS_DEVICE' &&
-                !teacherDevices.some((d) => d.status === 'ACTIVE')
+                !hasRegisteredPhone(teacherDevices)
             ) {
                 return false;
             }
@@ -797,7 +858,52 @@ export function TeacherDesktopAccessCard({
         [activeModalDevices]
     );
 
+    const activeModalPendingDeviceCount = useMemo(
+        () => activeModalDevices.filter((d) => d.status === 'PENDING').length,
+        [activeModalDevices]
+    );
+
     const isLockEnabled = devicePolicy.teacherDeviceLockMode !== 'OFF';
+    const isModalQuotaFull =
+        isLockEnabled &&
+        activeModalActiveDeviceCount >= devicePolicy.maxTeacherDevices;
+
+    const policyModeDisplayLabel = useMemo(() => {
+        if (devicePolicy.teacherDeviceLockMode === 'OFF') {
+            return isEnglish ? 'Disabled (OFF)' : 'Nonaktif (OFF)';
+        }
+        if (devicePolicy.teacherDeviceLockMode === 'STRICT') {
+            return isEnglish ? 'Strict Lock (STRICT)' : 'Kunci Ketat (STRICT)';
+        }
+        return isEnglish ? 'Log & Flag (WARN_ONLY)' : 'Catat & Tandai (WARN_ONLY)';
+    }, [devicePolicy.teacherDeviceLockMode, isEnglish]);
+
+    const registrationRuleSummary = useMemo(() => {
+        if (!isLockEnabled) {
+            return isEnglish
+                ? 'Device binding is currently disabled: smartphones are not automatically registered or restricted during GPS attendance.'
+                : 'Pengikatan HP sedang nonaktif: perangkat guru tidak otomatis didaftarkan maupun dibatasi saat presensi GPS.';
+        }
+
+        const quotaPart = isEnglish
+            ? `Quota up to ${devicePolicy.maxTeacherDevices} active phone(s) per teacher.`
+            : `Kuota maksimal ${devicePolicy.maxTeacherDevices} HP aktif per guru.`;
+
+        const approvalPart = devicePolicy.requireAdminApprovalNewDevice
+            ? isEnglish
+                ? 'New phones are registered as Pending and require Admin approval before becoming active.'
+                : 'HP baru yang dipakai presensi GPS akan masuk berstatus Menunggu ACC dan butuh persetujuan Admin sebelum aktif.'
+            : isEnglish
+                ? 'New phones within quota are registered automatically on first GPS clock-in.'
+                : 'HP pertama (selama kuota masih tersedia) otomatis terdaftar aktif saat guru melakukan presensi GPS.';
+
+        return `${quotaPart} ${approvalPart}`;
+    }, [
+        isLockEnabled,
+        devicePolicy.maxTeacherDevices,
+        devicePolicy.requireAdminApprovalNewDevice,
+        isEnglish,
+    ]);
 
     if (!schoolId) return null;
 
@@ -1085,6 +1191,12 @@ export function TeacherDesktopAccessCard({
                         </label>
                     </div>
                 )}
+
+                {/* Ringkasan Mekanisme Pendaftaran & Kuota */}
+                <div className="flex items-start gap-2 rounded-xl border border-border/80 bg-card/80 px-3 py-2.5 text-[11px] text-muted-foreground">
+                    <Info size={14} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{registrationRuleSummary}</span>
+                </div>
             </div>
 
             {/* BAGIAN 2: SAKLAR GLOBAL IZIN PRESENSI DESKTOP */}
@@ -1275,7 +1387,9 @@ export function TeacherDesktopAccessCard({
                                     : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
-                                {isEnglish ? 'Has Phone' : 'Punya HP'}
+                                {isEnglish
+                                    ? `Has Phone (${hasDeviceTeachersCount})`
+                                    : `Punya HP (${hasDeviceTeachersCount})`}
                             </button>
                             {totalPendingDevicesCount > 0 && (
                                 <button
@@ -1339,11 +1453,14 @@ export function TeacherDesktopAccessCard({
                                     const primaryOrFirstDevice =
                                         activeDevices.find((d) => d.isPrimary) ??
                                         activeDevices[0] ??
+                                        teacherDevices.find((d) => d.status === 'PENDING') ??
                                         teacherDevices[0] ??
                                         null;
                                     const primaryDeviceLabel = primaryOrFirstDevice
                                         ? resolveDeviceDisplayName(primaryOrFirstDevice)
                                         : null;
+                                    const isDisplayedDevicePending =
+                                        primaryOrFirstDevice?.status === 'PENDING';
 
                                     const isQuotaFull =
                                         isLockEnabled &&
@@ -1392,9 +1509,21 @@ export function TeacherDesktopAccessCard({
                                                         </span>
 
                                                         {primaryDeviceLabel && (
-                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                                                            <span
+                                                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border ${isDisplayedDevicePending
+                                                                        ? 'bg-amber-500/10 text-amber-800 dark:text-amber-200 border-amber-500/30'
+                                                                        : 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25'
+                                                                    }`}
+                                                            >
                                                                 <Smartphone size={10} />
-                                                                {primaryDeviceLabel}
+                                                                <span>
+                                                                    {primaryDeviceLabel}
+                                                                    {isDisplayedDevicePending
+                                                                        ? isEnglish
+                                                                            ? ' (Pending)'
+                                                                            : ' (Menunggu ACC)'
+                                                                        : ''}
+                                                                </span>
                                                             </span>
                                                         )}
 
@@ -1424,7 +1553,7 @@ export function TeacherDesktopAccessCard({
                                             </div>
 
                                             <div className="flex items-center justify-end gap-2.5 shrink-0 pl-9 sm:pl-0">
-                                                {/* Tombol Kelola HP Terdaftar */}
+                                                {/* Tombol Kelola HP Terdaftar & Kuota */}
                                                 <button
                                                     type="button"
                                                     onClick={() =>
@@ -1439,9 +1568,13 @@ export function TeacherDesktopAccessCard({
                                                             : 'bg-muted/60 border-border text-muted-foreground hover:text-foreground'
                                                         }`}
                                                     title={
-                                                        isEnglish
-                                                            ? 'Manage registered phones for this teacher'
-                                                            : 'Kelola HP terdaftar & kuota perangkat guru ini'
+                                                        !isLockEnabled
+                                                            ? isEnglish
+                                                                ? 'Device binding is OFF. Click to view registered phone history.'
+                                                                : 'Pengikatan HP nonaktif. Klik untuk melihat riwayat perangkat guru.'
+                                                            : isEnglish
+                                                                ? `Manage registered phones (${activeDevCount}/${devicePolicy.maxTeacherDevices} active quota)`
+                                                                : `Kelola HP terdaftar & kuota perangkat (${activeDevCount}/${devicePolicy.maxTeacherDevices} aktif)`
                                                     }
                                                 >
                                                     <Smartphone size={12} />
@@ -1454,10 +1587,8 @@ export function TeacherDesktopAccessCard({
                                                             : ''}
                                                     </span>
                                                     {isQuotaFull && pendingDevCount === 0 && (
-                                                        <span className="sr-only">
-                                                            {isEnglish
-                                                                ? 'Quota full'
-                                                                : 'Kuota penuh'}
+                                                        <span className="px-1.5 py-0.2 rounded bg-emerald-600/15 text-[9px] font-bold uppercase tracking-wide">
+                                                            {isEnglish ? 'Full' : 'Penuh'}
                                                         </span>
                                                     )}
                                                 </button>
@@ -1620,7 +1751,7 @@ export function TeacherDesktopAccessCard({
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-3">
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                                 <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                                     <Smartphone
                                         size={16}
@@ -1636,13 +1767,33 @@ export function TeacherDesktopAccessCard({
                                         : 'Setujui HP baru, blokir perangkat, atau hapus perangkat lama jika guru berganti ponsel.'}
                                 </p>
                                 <div className="pt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-500/25">
-                                        {isEnglish
-                                            ? `Active Quota: ${activeModalActiveDeviceCount} / ${devicePolicy.maxTeacherDevices} device(s)`
-                                            : `Kuota HP Aktif: ${activeModalActiveDeviceCount} / ${devicePolicy.maxTeacherDevices} perangkat`}
+                                    <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold border ${!isLockEnabled
+                                                ? 'bg-muted text-muted-foreground border-border'
+                                                : isModalQuotaFull
+                                                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30'
+                                                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                            }`}
+                                    >
+                                        {!isLockEnabled
+                                            ? isEnglish
+                                                ? `Registered: ${activeModalActiveDeviceCount} active (Quota Inactive)`
+                                                : `Tercatat: ${activeModalActiveDeviceCount} aktif (Kuota Nonaktif)`
+                                            : isEnglish
+                                                ? `Active Quota: ${activeModalActiveDeviceCount} / ${devicePolicy.maxTeacherDevices} device(s)${isModalQuotaFull ? ' (Full)' : ''}`
+                                                : `Kuota HP Aktif: ${activeModalActiveDeviceCount} / ${devicePolicy.maxTeacherDevices} perangkat${isModalQuotaFull ? ' (Penuh)' : ''}`}
                                     </span>
+
+                                    {activeModalPendingDeviceCount > 0 && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-200 font-semibold border border-amber-500/30">
+                                            {isEnglish
+                                                ? `${activeModalPendingDeviceCount} Pending Approval`
+                                                : `${activeModalPendingDeviceCount} Menunggu ACC`}
+                                        </span>
+                                    )}
+
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-medium border border-border">
-                                        Mode: {devicePolicy.teacherDeviceLockMode}
+                                        Mode: {policyModeDisplayLabel}
                                     </span>
                                 </div>
                             </div>
@@ -1657,11 +1808,41 @@ export function TeacherDesktopAccessCard({
                         </div>
 
                         <div className="p-5 max-h-[65vh] overflow-y-auto space-y-3">
+                            {/* Banner Peringatan Kuota Penuh */}
+                            {isModalQuotaFull && (
+                                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                                    <AlertTriangle
+                                        size={14}
+                                        className="text-amber-600 shrink-0 mt-0.5"
+                                    />
+                                    <span className="leading-relaxed">
+                                        {isEnglish
+                                            ? `Active device quota (${activeModalActiveDeviceCount}/${devicePolicy.maxTeacherDevices}) is full. If this teacher replaced their phone, click Reset or Revoke on the old device first before approving or registering a new phone.`
+                                            : `Kuota HP aktif guru ini (${activeModalActiveDeviceCount}/${devicePolicy.maxTeacherDevices}) sudah penuh. Jika guru berganti ponsel, klik Reset atau Cabut pada perangkat lama terlebih dahulu sebelum menyetujui/mendaftarkan HP baru.`}
+                                    </span>
+                                </div>
+                            )}
+
                             {activeModalDevices.length === 0 ? (
-                                <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
-                                    {isEnglish
-                                        ? 'No smartphone registered yet. Device will be recorded automatically on next GPS clock-in.'
-                                        : 'Belum ada perangkat HP yang tercatat. Perangkat akan otomatis terdaftar saat guru melakukan presensi GPS berikutnya.'}
+                                <div className="py-7 px-4 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl space-y-1.5">
+                                    <p className="font-semibold text-foreground">
+                                        {isEnglish
+                                            ? 'No smartphone registered yet'
+                                            : 'Belum ada perangkat HP yang tercatat'}
+                                    </p>
+                                    <p className="leading-relaxed max-w-lg mx-auto">
+                                        {!isLockEnabled
+                                            ? isEnglish
+                                                ? 'Mobile device binding is currently Disabled (OFF), so smartphones will NOT be recorded automatically. Switch the policy to Log & Flag or Strict Lock to enable automatic device registration.'
+                                                : 'Kebijakan pengikatan HP sedang Nonaktif (Bebas), sehingga perangkat guru tidak akan dicatat otomatis. Ubah mode ke Catat & Tandai atau Kunci Ketat agar HP otomatis terdaftar saat presensi GPS.'
+                                            : devicePolicy.requireAdminApprovalNewDevice
+                                                ? isEnglish
+                                                    ? `Device will be recorded automatically as Pending on next GPS clock-in and requires Admin approval (quota: ${devicePolicy.maxTeacherDevices} active device(s)).`
+                                                    : `Perangkat akan otomatis tercatat berstatus Menunggu ACC saat guru melakukan presensi GPS berikutnya, lalu perlu disetujui Admin (kuota: ${devicePolicy.maxTeacherDevices} HP aktif).`
+                                                : isEnglish
+                                                    ? `Device will be registered automatically as Active on next GPS clock-in (quota: ${devicePolicy.maxTeacherDevices} active device(s)).`
+                                                    : `Perangkat akan otomatis terdaftar aktif saat guru melakukan presensi GPS berikutnya (kuota: ${devicePolicy.maxTeacherDevices} HP aktif).`}
+                                    </p>
                                 </div>
                             ) : (
                                 activeModalDevices.map((dev) => {
@@ -1698,7 +1879,17 @@ export function TeacherDesktopAccessCard({
                                                                 : 'bg-red-500/15 text-red-700 dark:text-red-300'
                                                             }`}
                                                     >
-                                                        {dev.status}
+                                                        {dev.status === 'ACTIVE'
+                                                            ? isEnglish
+                                                                ? 'ACTIVE'
+                                                                : 'AKTIF'
+                                                            : dev.status === 'PENDING'
+                                                                ? isEnglish
+                                                                    ? 'PENDING APPROVAL'
+                                                                    : 'MENUNGGU ACC'
+                                                                : isEnglish
+                                                                    ? 'REVOKED'
+                                                                    : 'DICABUT'}
                                                     </span>
                                                 </div>
                                                 <p className="text-[11px] font-mono text-muted-foreground break-all">

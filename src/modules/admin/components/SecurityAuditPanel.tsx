@@ -126,6 +126,13 @@ function buildPageNumbers(
 }
 
 function CategoryBadge({ category }: { category: string }) {
+    if (category === 'SUPER_ADMIN') {
+        return (
+            <span className="inline-flex items-center gap-1 rounded-md border border-indigo-500/35 bg-indigo-500/12 px-2 py-0.5 text-[10px] font-semibold text-indigo-800 dark:text-indigo-200">
+                <Shield size={10} /> Super Admin
+            </span>
+        );
+    }
     if (category === 'ADMIN_SEKOLAH') {
         return (
             <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
@@ -729,10 +736,17 @@ export function SecurityAuditPanel({ schoolId }: SecurityAuditPanelProps) {
                                                         </div>
                                                     </td>
                                                     <td className="whitespace-nowrap px-3.5 py-3">
-                                                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                                            <Smartphone size={11} />
-                                                            {row.activeDeviceCount} Aktif
-                                                        </span>
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                                                <Smartphone size={11} />
+                                                                {row.activeDeviceCount} Aktif
+                                                            </span>
+                                                            {row.pendingDeviceCount > 0 && (
+                                                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                                                                    {row.pendingDeviceCount} Menunggu ACC
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     </td>
                                                 </tr>
                                             );

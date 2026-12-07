@@ -87,6 +87,35 @@ const assertValidWeeklyHours = (rawHours: unknown): number => {
 // ============================================================================
 // HELPER RESOLUSI NAMA PERANGKAT & RINGKASAN AUDIT LOGIN GURU (v23.2.0)
 // ============================================================================
+const GENERIC_DEVICE_NAMES = new Set([
+  'k',
+  'unknown',
+  'perangkat tidak dikenal',
+  'android device',
+  'mobile device',
+  'device',
+  'browser',
+]);
+
+const isGenericOrInvalidDeviceLabel = (label?: string | null): boolean => {
+  if (!label || typeof label !== 'string') return true;
+  const cleaned = label
+    .replace(/\s*\(menunggu\)\s*$/i, '')
+    .trim()
+    .toLowerCase();
+  if (!cleaned) return true;
+  if (GENERIC_DEVICE_NAMES.has(cleaned)) return true;
+  if (/^(k|unknown)\s*•/i.test(cleaned)) return true;
+  return false;
+};
+
+const sanitizeStoredDeviceLabel = (label?: string | null): string | null => {
+  if (!label || typeof label !== 'string') return null;
+  const withoutPending = label.replace(/\s*\(menunggu\)\s*$/i, '').trim();
+  if (isGenericOrInvalidDeviceLabel(withoutPending)) return null;
+  return withoutPending;
+};
+
 const formatUserAgentFallbackName = (ua?: string | null): string | null => {
   if (!ua || typeof ua !== 'string') return null;
   const trimmed = ua.trim();
@@ -95,13 +124,19 @@ const formatUserAgentFallbackName = (ua?: string | null): string | null => {
   let osLabel = '';
   if (/android/i.test(trimmed)) {
     const androidModel = trimmed.match(/Android\s[\d.]+;\s*([^;)]+)/i);
-    osLabel = androidModel?.[1]?.trim()
-      ? androidModel[1].trim()
-      : 'Android';
+    const extractedModel = androidModel?.[1]
+      ? androidModel[1].replace(/\s+Build\/.*$/i, '').trim()
+      : '';
+    const isReducedOrInvalidModel =
+      !extractedModel ||
+      /^(k|wv|linux|android|mobile|unknown)$/i.test(extractedModel);
+    osLabel = isReducedOrInvalidModel ? 'Android' : extractedModel;
   } else if (/iphone/i.test(trimmed)) {
     osLabel = 'iPhone';
   } else if (/ipad/i.test(trimmed)) {
     osLabel = 'iPad';
+  } else if (/cros/i.test(trimmed)) {
+    osLabel = 'ChromeOS';
   } else if (/windows/i.test(trimmed)) {
     osLabel = 'Windows PC';
   } else if (/macintosh|mac os x/i.test(trimmed)) {
@@ -124,7 +159,22 @@ const formatUserAgentFallbackName = (ua?: string | null): string | null => {
   }
 
   if (osLabel && clientLabel) return `${osLabel} • ${clientLabel}`;
-  return osLabel || clientLabel || trimmed.slice(0, 48);
+  if (osLabel || clientLabel) return osLabel || clientLabel;
+  return isGenericOrInvalidDeviceLabel(trimmed) ? null : trimmed.slice(0, 48);
+};
+
+const resolveSingleRegisteredDeviceName = (
+  device: TeacherRegisteredDeviceItem,
+  fallbackUserAgent?: string | null
+): string => {
+  const cleanStored = sanitizeStoredDeviceLabel(device.deviceName);
+  if (cleanStored) return cleanStored;
+
+  return (
+    formatUserAgentFallbackName(device.lastUserAgent) ??
+    formatUserAgentFallbackName(fallbackUserAgent) ??
+    'Perangkat Terdaftar'
+  );
 };
 
 const resolvePrimaryDeviceLabel = (
@@ -135,13 +185,24 @@ const resolvePrimaryDeviceLabel = (
     const primaryActive = devices.find(
       (d) => d.isPrimary && d.status === 'ACTIVE'
     );
-    if (primaryActive) return primaryActive.deviceName;
+    if (primaryActive) {
+      return resolveSingleRegisteredDeviceName(primaryActive, lastLoginUserAgent);
+    }
 
     const anyActive = devices.find((d) => d.status === 'ACTIVE');
-    if (anyActive) return anyActive.deviceName;
+    if (anyActive) {
+      return resolveSingleRegisteredDeviceName(anyActive, lastLoginUserAgent);
+    }
 
     const pendingDevice = devices.find((d) => d.status === 'PENDING');
-    if (pendingDevice) return `${pendingDevice.deviceName} (Menunggu)`;
+    if (pendingDevice) {
+      const cleanPendingName =
+        sanitizeStoredDeviceLabel(pendingDevice.deviceName) ??
+        formatUserAgentFallbackName(pendingDevice.lastUserAgent) ??
+        formatUserAgentFallbackName(lastLoginUserAgent) ??
+        'Perangkat Baru';
+      return `${cleanPendingName} (Menunggu)`;
+    }
   }
 
   return formatUserAgentFallbackName(lastLoginUserAgent);
@@ -560,9 +621,9 @@ export const teacherService = {
   /**
    * Mengambil peta ringkasan login terakhir & perangkat terdaftar per guru
    * dari sumber RPC v23.2.0 yang sama dengan SecurityAuditPanel.
-   * Best-effort: mengembalikan Map kosong jika pengguna tidak punya akses RPC audit.
+   * Mendukung mode sekolah tunggal maupun lintas sekolah (`schoolId = null`).
    */
-  async getTeacherDeviceAndLoginMap(schoolId: string): Promise<{
+  async getTeacherDeviceAndLoginMap(schoolId?: string | null): Promise<{
     byTeacherId: Map<string, TeacherDeviceAndLoginSummary>;
     byUserId: Map<string, TeacherDeviceAndLoginSummary>;
   }> {
@@ -570,19 +631,18 @@ export const teacherService = {
     const byUserId = new Map<string, TeacherDeviceAndLoginSummary>();
 
     const validSchoolId = normalizeTeacherSchoolId(schoolId);
-    if (!validSchoolId) {
-      return { byTeacherId, byUserId };
-    }
 
     const [summaryRes, devicesRes] = await Promise.allSettled([
       securityAuditService.getStaffSecuritySummary({
         schoolId: validSchoolId,
         category: 'ALL',
       }),
-      securityAuditService.getTeacherRegisteredDevices({
-        schoolId: validSchoolId,
-        status: 'ALL',
-      }),
+      validSchoolId
+        ? securityAuditService.getTeacherRegisteredDevices({
+            schoolId: validSchoolId,
+            status: 'ALL',
+          })
+        : Promise.resolve([] as TeacherRegisteredDeviceItem[]),
     ]);
 
     const summaries: StaffSecuritySummaryItem[] =
@@ -729,7 +789,7 @@ export const teacherService = {
 
     const [teachersRes, auditMaps] = await Promise.all([
       query.range(from, to),
-      includeSecurityAudit && validSchoolId
+      includeSecurityAudit
         ? this.getTeacherDeviceAndLoginMap(validSchoolId)
         : Promise.resolve(null),
     ]);
@@ -1806,21 +1866,31 @@ export const teacherService = {
         const additionalRoles = Array.isArray(item.additionalRoles)
           ? item.additionalRoles
           : [];
-        const isAdmin =
-          item.accountCategory === 'ADMIN_SEKOLAH' ||
+        const isSuperAdminAccount =
           item.accountCategory === 'SUPER_ADMIN' ||
-          item.role === 'ADMIN' ||
           item.role === 'SUPER_ADMIN' ||
+          additionalRoles.includes('SUPER_ADMIN');
+        const isAdmin =
+          isSuperAdminAccount ||
+          item.accountCategory === 'ADMIN_SEKOLAH' ||
+          item.role === 'ADMIN' ||
           additionalRoles.includes('ADMIN');
 
         const teacherDevices = item.teacherId
           ? (devicesByTeacherId.get(item.teacherId) ?? [])
           : [];
 
+        const resolvedSchoolName =
+          item.schoolName && item.schoolName.trim() !== '' && item.schoolName !== '-'
+            ? item.schoolName
+            : isSuperAdminAccount
+              ? 'Lintas Sekolah (Pusat)'
+              : '-';
+
         return {
           teacherId: item.teacherId ?? null,
           schoolId: item.schoolId ?? validSchoolId ?? '',
-          schoolName: item.schoolName ?? '-',
+          schoolName: resolvedSchoolName,
           fullName: item.fullName,
           nip: item.nip ?? null,
           nuptk: item.nuptk ?? null,
@@ -1829,7 +1899,7 @@ export const teacherService = {
           photoUrl: null,
           userId: item.userId ?? null,
           email: item.email ?? null,
-          role: item.role ?? null,
+          role: isSuperAdminAccount ? 'SUPER_ADMIN' : (item.role ?? null),
           additionalRoles,
           accountCategory: isAdmin ? ('ADMIN' as const) : ('TEACHER' as const),
           isAccountActive: item.isActive,
@@ -1875,19 +1945,40 @@ export const teacherService = {
         const additionalRoles = Array.isArray(item.additionalRoles)
           ? item.additionalRoles
           : [];
+        const isSuperAdminAccount =
+          item.role === 'SUPER_ADMIN' || additionalRoles.includes('SUPER_ADMIN');
         const isAdmin =
+          isSuperAdminAccount ||
           item.accountCategory === 'ADMIN' ||
           item.role === 'ADMIN' ||
           additionalRoles.includes('ADMIN');
 
+        const cleanStoredPrimary = sanitizeStoredDeviceLabel(item.primaryDeviceName);
+        const isPendingStored = Boolean(
+          item.primaryDeviceName && /\(menunggu\)/i.test(item.primaryDeviceName)
+        );
+        const resolvedFallback = formatUserAgentFallbackName(item.lastLoginUserAgent);
+        const resolvedPrimary = cleanStoredPrimary
+          ? isPendingStored
+            ? `${cleanStoredPrimary} (Menunggu)`
+            : cleanStoredPrimary
+          : isPendingStored
+            ? `${resolvedFallback ?? 'Perangkat Baru'} (Menunggu)`
+            : resolvedFallback;
+
         return {
           ...item,
           teacherId: item.teacherId ?? null,
+          schoolName:
+            item.schoolName && item.schoolName !== '-'
+              ? item.schoolName
+              : isSuperAdminAccount
+                ? 'Lintas Sekolah (Pusat)'
+                : '-',
+          role: isSuperAdminAccount ? 'SUPER_ADMIN' : (item.role ?? null),
           additionalRoles,
           accountCategory: isAdmin ? ('ADMIN' as const) : ('TEACHER' as const),
-          primaryDeviceName:
-            item.primaryDeviceName ??
-            formatUserAgentFallbackName(item.lastLoginUserAgent),
+          primaryDeviceName: resolvedPrimary,
         };
       });
 
@@ -1935,13 +2026,17 @@ export const teacherService = {
           targetEmail: log.actorEmail,
           role: log.actorRole ?? null,
           accountCategory:
-            log.actorRole === 'ADMIN' || log.accountCategory === 'ADMIN_SEKOLAH'
+            log.actorRole === 'ADMIN' ||
+            log.actorRole === 'SUPER_ADMIN' ||
+            log.accountCategory === 'ADMIN_SEKOLAH' ||
+            log.accountCategory === 'SUPER_ADMIN'
               ? ('ADMIN' as const)
               : ('TEACHER' as const),
           ipAddress: log.ipAddress ?? null,
           userAgent: log.userAgent ?? null,
           deviceName:
-            log.deviceName ?? formatUserAgentFallbackName(log.userAgent),
+            sanitizeStoredDeviceLabel(log.deviceName) ??
+            formatUserAgentFallbackName(log.userAgent),
           deviceFingerprint: log.deviceFingerprint ?? null,
           details: null,
           createdAt: log.createdAt,
@@ -1958,7 +2053,10 @@ export const teacherService = {
           targetEmail: log.targetEmail,
           role: log.targetRole ?? null,
           accountCategory:
-            log.targetRole === 'ADMIN' || log.targetCategory === 'ADMIN_SEKOLAH'
+            log.targetRole === 'ADMIN' ||
+            log.targetRole === 'SUPER_ADMIN' ||
+            log.targetCategory === 'ADMIN_SEKOLAH' ||
+            log.targetCategory === 'SUPER_ADMIN'
               ? ('ADMIN' as const)
               : ('TEACHER' as const),
           ipAddress: log.ipAddress ?? null,
@@ -1996,9 +2094,11 @@ export const teacherService = {
         schoolName: log.schoolName ?? null,
         role: log.role ?? null,
         accountCategory:
-          log.accountCategory ?? (log.role === 'ADMIN' ? 'ADMIN' : null),
+          log.accountCategory ??
+          (log.role === 'ADMIN' || log.role === 'SUPER_ADMIN' ? 'ADMIN' : null),
         deviceName:
-          log.deviceName ?? formatUserAgentFallbackName(log.userAgent),
+          sanitizeStoredDeviceLabel(log.deviceName) ??
+          formatUserAgentFallbackName(log.userAgent),
       }));
 
       return {

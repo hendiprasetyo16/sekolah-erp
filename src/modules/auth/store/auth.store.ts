@@ -5,12 +5,11 @@ import type { School, AcademicYear } from '@/types/common.types';
 import {
   authService,
   mapTugasTambahanToRoles,
+  SESSION_ONLY_MODE_KEY,
+  SESSION_ALIVE_TAB_KEY,
   type EffectiveUserRole,
   type UserWithAdditionalRoles,
 } from '../services/auth.service';
-
-const SESSION_ONLY_MODE_KEY = 'sekolah-erp-session-only-mode';
-const SESSION_ALIVE_TAB_KEY = 'sekolah-erp-tab-alive';
 
 /**
  * Kontrak hasil pemanggilan action `login` pada AuthStore.
@@ -46,6 +45,7 @@ interface AuthState {
     password: string,
     rememberSession?: boolean
   ) => Promise<StoreLoginResult>;
+  syncSession: () => Promise<boolean>;
   logout: () => Promise<void>;
 }
 
@@ -127,12 +127,14 @@ export const useAuthStore = create<AuthState>()(
           const response = await authService.login({ identifier, password });
 
           if (response.success) {
-            if (rememberSession) {
-              localStorage.removeItem(SESSION_ONLY_MODE_KEY);
-              sessionStorage.removeItem(SESSION_ALIVE_TAB_KEY);
-            } else {
-              localStorage.setItem(SESSION_ONLY_MODE_KEY, '1');
-              sessionStorage.setItem(SESSION_ALIVE_TAB_KEY, '1');
+            if (typeof window !== 'undefined') {
+              if (rememberSession) {
+                localStorage.removeItem(SESSION_ONLY_MODE_KEY);
+                sessionStorage.removeItem(SESSION_ALIVE_TAB_KEY);
+              } else {
+                localStorage.setItem(SESSION_ONLY_MODE_KEY, '1');
+                sessionStorage.setItem(SESSION_ALIVE_TAB_KEY, '1');
+              }
             }
 
             set({
@@ -166,12 +168,60 @@ export const useAuthStore = create<AuthState>()(
       },
 
       /**
+       * Menyinkronkan sesi auto-login tersimpan dengan Supabase Auth & database terbaru.
+       * Jika sesi sudah kedaluwarsa atau akun dinonaktifkan, sesi lokal otomatis dibersihkan.
+       */
+      syncSession: async (): Promise<boolean> => {
+        const currentUser = get().user;
+        const result = await authService.resumeSession(currentUser?.id);
+
+        if (!result.success || !result.data) {
+          set({
+            user: null,
+            activeRole: null,
+            school: null,
+            academicYear: null,
+            isAuthenticated: false,
+            isLoading: false,
+          });
+          return false;
+        }
+
+        const refreshedUser = result.data.user;
+        const nextRoles = Array.from(
+          new Set<EffectiveUserRole>([
+            refreshedUser.role,
+            ...(refreshedUser.additionalRoles ?? []),
+            ...mapTugasTambahanToRoles(refreshedUser.tugasTambahan),
+          ])
+        );
+        const currentActiveRole = get().activeRole;
+        const resolvedActiveRole =
+          currentActiveRole && nextRoles.includes(currentActiveRole)
+            ? currentActiveRole
+            : refreshedUser.role;
+
+        set({
+          user: refreshedUser,
+          activeRole: resolvedActiveRole,
+          school: result.data.school,
+          academicYear: result.data.academicYear,
+          isAuthenticated: true,
+          isLoading: false,
+        });
+
+        return true;
+      },
+
+      /**
        * Menghapus sesi lokal terlebih dahulu agar transisi UI ke halaman login instan,
        * sekaligus mengakhiri sesi di server Supabase Auth.
        */
       logout: async (): Promise<void> => {
-        localStorage.removeItem(SESSION_ONLY_MODE_KEY);
-        sessionStorage.removeItem(SESSION_ALIVE_TAB_KEY);
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem(SESSION_ONLY_MODE_KEY);
+          sessionStorage.removeItem(SESSION_ALIVE_TAB_KEY);
+        }
         set({
           user: null,
           activeRole: null,
@@ -193,15 +243,29 @@ export const useAuthStore = create<AuthState>()(
         isAuthenticated: state.isAuthenticated,
       }),
       onRehydrateStorage: () => (state) => {
+        if (typeof window === 'undefined' || !state) return;
+
+        const isSessionOnly = localStorage.getItem(SESSION_ONLY_MODE_KEY) === '1';
+        const isTabAlive = sessionStorage.getItem(SESSION_ALIVE_TAB_KEY) === '1';
+
         // Jika pengguna memilih tidak menyimpan sesi ("Ingat Saya" tidak dicentang)
-        // dan browser baru dibuka kembali, bersihkan sesi secara otomatis.
-        if (
-          typeof window !== 'undefined' &&
-          localStorage.getItem(SESSION_ONLY_MODE_KEY) === '1' &&
-          sessionStorage.getItem(SESSION_ALIVE_TAB_KEY) !== '1' &&
-          state?.isAuthenticated
-        ) {
+        // dan browser baru dibuka kembali, bersihkan state secara instan sebelum render rute.
+        if (isSessionOnly && !isTabAlive && state.isAuthenticated) {
+          state.user = null;
+          state.activeRole = null;
+          state.school = null;
+          state.academicYear = null;
+          state.isAuthenticated = false;
           void state.logout();
+          return;
+        }
+
+        // Jika sesi auto-login aktif, validasi ulang profil & catat aktivitas sesi terbaru
+        if (state.isAuthenticated && state.user) {
+          if (isSessionOnly) {
+            sessionStorage.setItem(SESSION_ALIVE_TAB_KEY, '1');
+          }
+          void state.syncSession();
         }
       },
     }
