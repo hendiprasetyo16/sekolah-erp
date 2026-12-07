@@ -1,5 +1,5 @@
 // src/components/layouts/Sidebar.tsx
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -83,6 +83,8 @@ const ATTENDANCE_STAFF_ROLES = [
 
 const LEAVE_ACCESS_ROLES = [...ATTENDANCE_STAFF_ROLES, 'ADMIN'] as const;
 
+const DEFAULT_EXPANDED_GROUPS = ['main', 'portal', 'academic'];
+
 function resolveMostSpecificActiveHref(pathname: string, groups: NavGroup[]): string | null {
   const normalizedPath = pathname.replace(/\/+$/, '') || '/';
   let bestMatchHref: string | null = null;
@@ -120,14 +122,9 @@ export function Sidebar() {
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState<boolean>(false);
   const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
 
-  const [expandedGroups, setExpandedGroups] = useState<string[]>([
-    'main',
-    'portal',
-    'academic',
-    'attendance',
-    'management',
-    'system',
-  ]);
+  // Saat pertama kali dibuka, hanya AKADEMIK (dan portal siswa/ortu) yang terbuka;
+  // PRESENSI, MANAJEMEN, dan SISTEM tertutup (collapsed).
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(DEFAULT_EXPANDED_GROUPS);
 
   const toggleGroup = (groupId: string): void => {
     setExpandedGroups((prev) =>
@@ -395,6 +392,38 @@ export function Sidebar() {
     () => resolveMostSpecificActiveHref(location.pathname, filteredGroups),
     [location.pathname, filteredGroups]
   );
+
+  // Pastikan grup yang sedang memiliki rute aktif ikut terbuka (misal saat refresh di halaman dalam),
+  // dan untuk peran khusus tanpa grup 'academic'/'portal' (seperti Bendahara/Sarpras), buka grup pertama mereka.
+  useEffect(() => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+
+      if (activeHref) {
+        const activeGroup = filteredGroups.find((group) =>
+          group.items.some((item) => (item.href.replace(/\/+$/, '') || '/') === activeHref)
+        );
+        if (activeGroup && !next.has(activeGroup.id)) {
+          next.add(activeGroup.id);
+          changed = true;
+        }
+      }
+
+      const hasPrimaryContentGroup = filteredGroups.some(
+        (g) => (g.id === 'academic' || g.id === 'portal') && next.has(g.id)
+      );
+      if (!hasPrimaryContentGroup) {
+        const firstTitledGroup = filteredGroups.find((g) => Boolean(g.title));
+        if (firstTitledGroup && !next.has(firstTitledGroup.id)) {
+          next.add(firstTitledGroup.id);
+          changed = true;
+        }
+      }
+
+      return changed ? Array.from(next) : prev;
+    });
+  }, [activeHref, filteredGroups]);
 
   return (
     <>

@@ -4,6 +4,7 @@ import type {
   AutoScheduleOptions,
   AutoScheduleResult,
   DayOfWeekNumber,
+  JpDurationMode,
   ScheduleBundleData,
   ScheduleClassOption,
   ScheduleConflictInfo,
@@ -14,6 +15,8 @@ import type {
   ScheduleTeacherOption,
   WorkDaysMode,
 } from '../types/schedules.types';
+
+export type { JpDurationMode };
 
 export interface TeacherSubjectAssignmentRecord {
   id: string;
@@ -87,11 +90,9 @@ export function sanitizeJpMinutes(raw: unknown, fallback = 45): number {
 
 /**
  * Menentukan durasi 1 JP (menit) untuk kelas tertentu:
- * - Menggunakan `schoolJpMinutes` resmi dari profil sekolah apabila sudah diatur khusus.
- * - Jika sekolah lintas jenjang (atau belum diatur khusus), menyesuaikan otomatis berdasarkan `gradeLevel`.
+ * - Jika mode `MANUAL`, memakai `schoolJpMinutes` yang diatur admin sekolah.
+ * - Jika mode `AUTO`, menyesuaikan otomatis berdasarkan `gradeLevel` (35/40/45 menit).
  */
-export type JpDurationMode = 'AUTO' | 'MANUAL';
-
 export function resolveClassJpMinutes(
   schoolJpMinutes: number,
   gradeLevel?: number | null,
@@ -444,6 +445,16 @@ export const schedulesService = {
     }
 
     const fetchSchoolProfile = async () => {
+      const fullRes = await supabase
+        .from('schools')
+        .select('id, name, workDaysMode, workStartTime, workEndTime, jpDurationMode, jpDurationMinutes')
+        .eq('id', targetSchoolId)
+        .single();
+
+      if (!fullRes.error && fullRes.data) {
+        return fullRes;
+      }
+
       const withJpRes = await supabase
         .from('schools')
         .select('id, name, workDaysMode, workStartTime, workEndTime, jpDurationMinutes')
@@ -454,7 +465,7 @@ export const schedulesService = {
         return withJpRes;
       }
 
-      // Fallback aman apabila kolom jpDurationMinutes belum dimigrasi
+      // Fallback aman apabila kolom jpDurationMode / jpDurationMinutes belum dimigrasi
       return supabase
         .from('schools')
         .select('id, name, workDaysMode, workStartTime, workEndTime')
@@ -518,6 +529,8 @@ export const schedulesService = {
 
     const canManageSchedule = allRoles.some((r) => ACADEMIC_MANAGER_ROLES.has(r));
     const schoolRecord = schoolRes.data as Record<string, unknown>;
+    const jpDurationMode: JpDurationMode =
+      schoolRecord.jpDurationMode === 'MANUAL' ? 'MANUAL' : 'AUTO';
 
     return {
       schoolId: String(schoolRecord.id),
@@ -525,6 +538,7 @@ export const schedulesService = {
       workDaysMode: (schoolRecord.workDaysMode as WorkDaysMode) || 'SIX_DAYS',
       workStartTime: normalizeTimeHHMM((schoolRecord.workStartTime as string | null) || '07:30'),
       workEndTime: normalizeTimeHHMM((schoolRecord.workEndTime as string | null) || '14:30'),
+      jpDurationMode,
       jpDurationMinutes: sanitizeJpMinutes(schoolRecord.jpDurationMinutes, 45),
       academicYearId: resolvedYear.id as string,
       academicYearName: resolvedYear.name as string,
@@ -537,11 +551,26 @@ export const schedulesService = {
     };
   },
 
-  async updateSchoolJpDuration(schoolId: string, jpDurationMinutes: number): Promise<void> {
+  async updateSchoolJpDuration(
+    schoolId: string,
+    jpDurationMinutes: number,
+    jpDurationMode?: JpDurationMode
+  ): Promise<void> {
     const safeMinutes = sanitizeJpMinutes(jpDurationMinutes, 45);
+    const updatePayload: {
+      jpDurationMinutes: number;
+      jpDurationMode?: JpDurationMode;
+    } = {
+      jpDurationMinutes: safeMinutes,
+    };
+
+    if (jpDurationMode === 'AUTO' || jpDurationMode === 'MANUAL') {
+      updatePayload.jpDurationMode = jpDurationMode;
+    }
+
     const { error } = await supabase
       .from('schools')
-      .update({ jpDurationMinutes: safeMinutes })
+      .update(updatePayload)
       .eq('id', schoolId);
 
     if (error) {
@@ -756,15 +785,31 @@ export const schedulesService = {
     }
 
     const useWeeklyHours = options.useAssignmentWeeklyHours !== false;
-    const baseJpMinutes = sanitizeJpMinutes(
+    const effectiveJpMode: JpDurationMode =
+      options.jpDurationMode === 'MANUAL' || options.jpDurationMode === 'AUTO'
+        ? options.jpDurationMode
+        : context.jpDurationMode === 'MANUAL'
+          ? 'MANUAL'
+          : 'AUTO';
+
+    const fallbackManualJp = sanitizeJpMinutes(
       options.jpDurationMinutes ?? context.jpDurationMinutes,
       45
     );
     const rawDuration = Math.max(
-      baseJpMinutes,
-      Math.trunc(options.sessionDurationMinutes || baseJpMinutes)
+      fallbackManualJp,
+      Math.trunc(options.sessionDurationMinutes || fallbackManualJp)
     );
-    const preferredBlockJp = Math.max(1, Math.round(rawDuration / baseJpMinutes));
+    const preferredBlockJp = Math.max(1, Math.round(rawDuration / fallbackManualJp));
+
+    // Petakan durasi 1 JP (menit) per kelas sesuai mode AUTO (35/40/45) atau MANUAL
+    const classJpMinutesMap = new Map<string, number>();
+    for (const cls of classes) {
+      classJpMinutesMap.set(
+        cls.id,
+        resolveClassJpMinutes(fallbackManualJp, cls.gradeLevel, false, effectiveJpMode)
+      );
+    }
 
     const officialAssignments = await this.getSubjectAssignments(
       context.schoolId,
@@ -798,17 +843,25 @@ export const schedulesService = {
     const allowedDays: DayOfWeekNumber[] =
       context.workDaysMode === 'FIVE_DAYS' ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6];
 
-    const slotsByDay = new Map<DayOfWeekNumber, Array<{ startTime: string; endTime: string }>>();
-    for (const day of allowedDays) {
-      slotsByDay.set(
-        day,
-        buildDailyTimeSlots(
+    // Bangun slot harian per variasi durasi JP (misal 35m, 40m, 45m)
+    const slotsByJpAndDay = new Map<
+      number,
+      Map<DayOfWeekNumber, Array<{ startTime: string; endTime: string }>>
+    >();
+    const uniqueJpDurations = new Set<number>([
+      fallbackManualJp,
+      ...classJpMinutesMap.values(),
+    ]);
+
+    for (const jpMins of uniqueJpDurations) {
+      const daySlotMap = new Map<DayOfWeekNumber, Array<{ startTime: string; endTime: string }>>();
+      for (const day of allowedDays) {
+        daySlotMap.set(
           day,
-          context.workStartTime,
-          context.workEndTime,
-          baseJpMinutes
-        )
-      );
+          buildDailyTimeSlots(day, context.workStartTime, context.workEndTime, jpMins)
+        );
+      }
+      slotsByJpAndDay.set(jpMins, daySlotMap);
     }
 
     const workingEntries: WorkingScheduleEntry[] =
@@ -841,6 +894,8 @@ export const schedulesService = {
     let fallbackSubjectCount = 0;
 
     for (const cls of classes) {
+      const classJpMinutes = classJpMinutesMap.get(cls.id) ?? fallbackManualJp;
+
       for (const subj of subjects) {
         const pairKey = `${cls.id}:${subj.id}`;
         const explicitSpec = explicitClassSubjectMap.get(pairKey);
@@ -868,7 +923,7 @@ export const schedulesService = {
               sum + Math.max(0, timeToMinutes(entry.endTime) - timeToMinutes(entry.startTime)),
             0
           );
-          const alreadyScheduledJp = Math.floor(existingMinutes / baseJpMinutes);
+          const alreadyScheduledJp = Math.floor(existingMinutes / classJpMinutes);
           const remainingJp = Math.max(0, explicitSpec.weeklyHours - alreadyScheduledJp);
 
           if (remainingJp === 0) {
@@ -942,6 +997,8 @@ export const schedulesService = {
       isExplicitAssignment: boolean
     ): boolean => {
       const defaultRoom = options.autoAssignRoom ? `R. ${cls.name}` : '';
+      const classJpMinutes = classJpMinutesMap.get(cls.id) ?? fallbackManualJp;
+      const classDaySlotsMap = slotsByJpAndDay.get(classJpMinutes);
 
       const existingClassSubjTeacherId = workingEntries.find(
         (e) => e.classId === cls.id && e.subjectId === subj.id && e.teacherId
@@ -1014,7 +1071,7 @@ export const schedulesService = {
         });
 
         for (const day of balancedDays) {
-          const daySlots = slotsByDay.get(day) ?? [];
+          const daySlots = classDaySlotsMap?.get(day) ?? [];
           const foundSlot = findContiguousConflictFreeSlot({
             day,
             daySlots,
