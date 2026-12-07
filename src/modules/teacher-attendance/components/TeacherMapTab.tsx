@@ -6,7 +6,7 @@
  * Menampilkan:
  * 1. Header fase aktif (Check-In / Check-Out / Selesai / Sedang Izin) & tombol GPS.
  * 2. Banner status & tombol eksekusi presensi terpadu dengan transisi halus
- *    (GPS locking, di luar/dalam radius, hari libur, sedang izin, atau selesai).
+ *    (GPS locking, dalam radius, hari libur, sedang izin, atau selesai).
  * 3. Kanvas Peta Leaflet (titik sekolah, lingkaran radius, titik posisi guru),
  *    3 metrik utama (Jarak, Radius, Jam & Batas Waktu), serta Quote Harian.
  * ============================================================================
@@ -31,7 +31,6 @@ import {
     CheckCircle2,
     FileCheck2,
     Lock,
-    XCircle,
     Fingerprint,
     Loader2,
     Navigation,
@@ -210,7 +209,7 @@ export const TeacherMapTab = memo(function TeacherMapTab({
         if (attendancePhase === 'ON_LEAVE') return 'on-leave';
         if (isHolidayLocked) return 'holiday';
         if (isLocating || distanceMeters === null) return 'locating';
-        if (!isWithinRadius) return 'outside-radius';
+        if (!isWithinRadius) return null;
         return isCheckOutPhase ? 'ready-checkout' : 'ready-checkin';
     }, [
         teacher,
@@ -276,8 +275,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             <span
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase transition-colors ${attendancePhase === 'CHECK_OUT'
-                                        ? 'bg-red-500/85 text-white'
-                                        : 'bg-emerald-500/85 text-white'
+                                    ? 'bg-red-500/85 text-white'
+                                    : 'bg-emerald-500/85 text-white'
                                     }`}
                             >
                                 {attendancePhase === 'CHECK_OUT'
@@ -331,7 +330,7 @@ export const TeacherMapTab = memo(function TeacherMapTab({
             {/* ==================================================================
           BAGIAN 2: BANNER STATUS & TOMBOL EKSEKUSI PRESENSI TERPADU
       ================================================================== */}
-            <div aria-live="polite" className="min-h-14">
+            <div aria-live="polite" className={bannerStateKey ? 'min-h-14' : undefined}>
                 <AnimatePresence mode="wait" initial={false}>
                     {bannerStateKey === 'unlinked' && (
                         <motion.div
@@ -412,30 +411,6 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                         </motion.button>
                     )}
 
-                    {bannerStateKey === 'outside-radius' && (
-                        <motion.button
-                            key="outside-radius"
-                            {...bannerMotionProps}
-                            type="button"
-                            onClick={onRefreshGps}
-                            disabled={isLocating || isSubmittingAttendance}
-                            className="w-full py-3 px-4 rounded-2xl bg-[#F06464] hover:bg-[#e25555] active:scale-[0.99] text-white font-bold text-xs shadow-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-60"
-                        >
-                            <div className="flex items-center gap-1.5">
-                                <XCircle size={16} className="shrink-0" />
-                                <span>
-                                    {t('teacherAttendance.outsideRadiusBtn', {
-                                        distance: formatDistanceLabel(distanceMeters),
-                                    })}
-                                </span>
-                            </div>
-                            <span className="text-[10px] font-normal text-red-100">
-                                {t('teacherAttendance.outsideRadiusHint')}
-                                {userCoords ? ` • ±${Math.round(userCoords.accuracy)}m` : ''}
-                            </span>
-                        </motion.button>
-                    )}
-
                     {(bannerStateKey === 'ready-checkin' ||
                         bannerStateKey === 'ready-checkout') && (
                             <motion.button
@@ -445,8 +420,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                                 onClick={onFingerprintAction}
                                 disabled={isSubmittingAttendance}
                                 className={`w-full py-3 px-4 rounded-2xl font-bold text-white shadow-lg flex flex-col items-center justify-center transition-opacity active:scale-[0.99] cursor-pointer disabled:opacity-60 ${isCheckOutPhase
-                                        ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
-                                        : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
+                                    ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
+                                    : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
                                     }`}
                             >
                                 <span className="text-sm flex items-center gap-1.5">
@@ -491,8 +466,8 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                 {userCoords && !gpsError && (
                     <div
                         className={`pointer-events-none absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full backdrop-blur-md border text-[10px] font-semibold shadow-sm ${isAccuracyOutOfSafeRange
-                                ? 'bg-amber-950/85 text-amber-200 border-amber-400/40'
-                                : 'bg-slate-950/75 text-white/95 border-white/15'
+                            ? 'bg-amber-950/85 text-amber-200 border-amber-400/40'
+                            : 'bg-slate-950/75 text-white/95 border-white/15'
                             }`}
                     >
                         <Navigation
