@@ -301,9 +301,11 @@ export function TeacherDesktopAccessCard({
     const [isSavingPolicy, setIsSavingPolicy] = useState<boolean>(false);
     const [isPolicyDirty, setIsPolicyDirty] = useState<boolean>(false);
 
-    // Modal / Panel Manajemen HP per Guru
+    // Modal / Panel Manajemen HP per Guru & Konfirmasi Reset Perangkat
     const [selectedTeacherForDevices, setSelectedTeacherForDevices] =
         useState<TeacherDesktopAccessItem | null>(null);
+    const [deviceToDelete, setDeviceToDelete] =
+        useState<TeacherRegisteredDeviceItem | null>(null);
     const [managingDeviceId, setManagingDeviceId] = useState<string | null>(null);
 
     const [isLoadingTeachers, setIsLoadingTeachers] = useState<boolean>(false);
@@ -322,6 +324,21 @@ export function TeacherDesktopAccessCard({
     // State Pagination
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [pageSize, setPageSize] = useState<number>(DEFAULT_TEACHER_PAGE_SIZE);
+
+    useEffect(() => {
+        if (!deviceToDelete && !selectedTeacherForDevices) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !managingDeviceId) {
+                if (deviceToDelete) {
+                    setDeviceToDelete(null);
+                } else if (selectedTeacherForDevices) {
+                    setSelectedTeacherForDevices(null);
+                }
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [deviceToDelete, selectedTeacherForDevices, managingDeviceId]);
 
     const loadTeachersDesktopAccess = useCallback(async () => {
         if (!schoolId) return;
@@ -530,15 +547,6 @@ export function TeacherDesktopAccessCard({
         if (managingDeviceId) return;
 
         const resolvedName = resolveDeviceDisplayName(device);
-        if (action === 'DELETE') {
-            const confirmed = window.confirm(
-                isEnglish
-                    ? `Reset and delete "${resolvedName}" from this teacher's device quota?`
-                    : `Hapus & reset perangkat "${resolvedName}" agar kuota HP guru kembali kosong?`
-            );
-            if (!confirmed) return;
-        }
-
         setManagingDeviceId(device.id);
         setFeedback(null);
 
@@ -575,6 +583,9 @@ export function TeacherDesktopAccessCard({
             });
         } finally {
             setManagingDeviceId(null);
+            if (action === 'DELETE') {
+                setDeviceToDelete(null);
+            }
         }
     };
 
@@ -957,8 +968,8 @@ export function TeacherDesktopAccessCard({
                                     setIsPolicyDirty(true);
                                 }}
                                 className={`text-left p-3 rounded-xl border transition cursor-pointer ${isSelected
-                                        ? 'border-emerald-600 bg-emerald-500/10 shadow-2xs'
-                                        : 'border-border bg-card hover:bg-muted/40'
+                                    ? 'border-emerald-600 bg-emerald-500/10 shadow-2xs'
+                                    : 'border-border bg-card hover:bg-muted/40'
                                     }`}
                             >
                                 <div className="flex items-center justify-between gap-2">
@@ -967,8 +978,8 @@ export function TeacherDesktopAccessCard({
                                     </span>
                                     <span
                                         className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${isSelected
-                                                ? 'border-emerald-600 bg-emerald-600'
-                                                : 'border-muted-foreground/40'
+                                            ? 'border-emerald-600 bg-emerald-600'
+                                            : 'border-muted-foreground/40'
                                             }`}
                                     >
                                         {isSelected && (
@@ -1089,19 +1100,19 @@ export function TeacherDesktopAccessCard({
                     }
                 }}
                 className={`p-4 rounded-xl border cursor-pointer transition-all duration-200 flex items-center justify-between gap-4 select-none active:scale-[0.99] ${effectiveGlobalActive
-                        ? 'border-blue-600/70 bg-blue-500/10 shadow-2xs'
-                        : isMixedState
-                            ? 'border-amber-500/60 bg-amber-500/10 shadow-2xs'
-                            : 'border-border bg-muted/25 hover:bg-muted/40'
+                    ? 'border-blue-600/70 bg-blue-500/10 shadow-2xs'
+                    : isMixedState
+                        ? 'border-amber-500/60 bg-amber-500/10 shadow-2xs'
+                        : 'border-border bg-muted/25 hover:bg-muted/40'
                     } ${isUpdatingGlobal ? 'opacity-70 pointer-events-none' : ''}`}
             >
                 <div className="flex items-start gap-3">
                     <div
                         className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${effectiveGlobalActive
-                                ? 'bg-blue-600 text-white'
-                                : isMixedState
-                                    ? 'bg-amber-500 text-white'
-                                    : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                            ? 'bg-blue-600 text-white'
+                            : isMixedState
+                                ? 'bg-amber-500 text-white'
+                                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                             }`}
                     >
                         {isUpdatingGlobal ? (
@@ -1119,10 +1130,10 @@ export function TeacherDesktopAccessCard({
                             </span>
                             <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${effectiveGlobalActive
-                                        ? 'bg-blue-600 text-white'
-                                        : isMixedState
-                                            ? 'bg-amber-500 text-white'
-                                            : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                    ? 'bg-blue-600 text-white'
+                                    : isMixedState
+                                        ? 'bg-amber-500 text-white'
+                                        : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                                     }`}
                             >
                                 {effectiveGlobalActive
@@ -1148,18 +1159,18 @@ export function TeacherDesktopAccessCard({
 
                 <span
                     className={`w-12 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${effectiveGlobalActive
-                            ? 'bg-blue-600'
-                            : isMixedState
-                                ? 'bg-amber-500'
-                                : 'bg-slate-300 dark:bg-slate-600'
+                        ? 'bg-blue-600'
+                        : isMixedState
+                            ? 'bg-amber-500'
+                            : 'bg-slate-300 dark:bg-slate-600'
                         }`}
                 >
                     <span
                         className={`w-5 h-5 rounded-full bg-white shadow-sm transform transition-transform ${effectiveGlobalActive
-                                ? 'translate-x-6'
-                                : isMixedState
-                                    ? 'translate-x-3'
-                                    : 'translate-x-0'
+                            ? 'translate-x-6'
+                            : isMixedState
+                                ? 'translate-x-3'
+                                : 'translate-x-0'
                             }`}
                     />
                 </span>
@@ -1168,8 +1179,8 @@ export function TeacherDesktopAccessCard({
             {feedback && (
                 <div
                     className={`p-2.5 rounded-lg border text-xs font-medium flex items-center gap-2 ${feedback.status === 'success'
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
-                            : 'bg-red-500/15 border-red-500/40 text-red-800 dark:text-red-200'
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-red-500/15 border-red-500/40 text-red-800 dark:text-red-200'
                         }`}
                 >
                     {feedback.status === 'success' ? (
@@ -1215,8 +1226,8 @@ export function TeacherDesktopAccessCard({
                                     setCurrentPage(1);
                                 }}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'ALL'
-                                        ? 'bg-card text-foreground shadow-2xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                    ? 'bg-card text-foreground shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {t('attendanceSettings.filterAllTeachers', {
@@ -1230,8 +1241,8 @@ export function TeacherDesktopAccessCard({
                                     setCurrentPage(1);
                                 }}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'ALLOWED'
-                                        ? 'bg-card text-blue-600 dark:text-blue-300 shadow-2xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                    ? 'bg-card text-blue-600 dark:text-blue-300 shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {t('attendanceSettings.filterAllowedTeachers', {
@@ -1245,8 +1256,8 @@ export function TeacherDesktopAccessCard({
                                     setCurrentPage(1);
                                 }}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'BLOCKED'
-                                        ? 'bg-card text-foreground shadow-2xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                    ? 'bg-card text-foreground shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {t('attendanceSettings.filterBlockedTeachers', {
@@ -1260,8 +1271,8 @@ export function TeacherDesktopAccessCard({
                                     setCurrentPage(1);
                                 }}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'HAS_DEVICE'
-                                        ? 'bg-card text-emerald-600 dark:text-emerald-300 shadow-2xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                    ? 'bg-card text-emerald-600 dark:text-emerald-300 shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 {isEnglish ? 'Has Phone' : 'Punya HP'}
@@ -1274,8 +1285,8 @@ export function TeacherDesktopAccessCard({
                                         setCurrentPage(1);
                                     }}
                                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${filterMode === 'PENDING_DEVICE'
-                                            ? 'bg-card text-amber-700 dark:text-amber-300 shadow-2xs'
-                                            : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-card text-amber-700 dark:text-amber-300 shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
                                         }`}
                                 >
                                     {isEnglish
@@ -1364,8 +1375,8 @@ export function TeacherDesktopAccessCard({
                                                             activeBadgeLabel && (
                                                                 <span
                                                                     className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${isInactive
-                                                                            ? 'bg-red-500/12 text-red-700 dark:text-red-300 border-red-500/25'
-                                                                            : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                                                        ? 'bg-red-500/12 text-red-700 dark:text-red-300 border-red-500/25'
+                                                                        : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
                                                                         }`}
                                                                 >
                                                                     {activeBadgeLabel}
@@ -1395,8 +1406,8 @@ export function TeacherDesktopAccessCard({
                                                                     <span
                                                                         key={duty}
                                                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${highlighted
-                                                                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/35'
-                                                                                : 'bg-muted text-foreground/80 border-border'
+                                                                            ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/35'
+                                                                            : 'bg-muted text-foreground/80 border-border'
                                                                             }`}
                                                                     >
                                                                         <Briefcase
@@ -1422,10 +1433,10 @@ export function TeacherDesktopAccessCard({
                                                         )
                                                     }
                                                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${pendingDevCount > 0
-                                                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-200'
-                                                            : activeDevCount > 0
-                                                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
-                                                                : 'bg-muted/60 border-border text-muted-foreground hover:text-foreground'
+                                                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-200'
+                                                        : activeDevCount > 0
+                                                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                                                            : 'bg-muted/60 border-border text-muted-foreground hover:text-foreground'
                                                         }`}
                                                     title={
                                                         isEnglish
@@ -1453,8 +1464,8 @@ export function TeacherDesktopAccessCard({
 
                                                 <span
                                                     className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${teacher.allowDesktopAttendance
-                                                            ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
-                                                            : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                                                        ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                                                        : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
                                                         }`}
                                                 >
                                                     {teacher.allowDesktopAttendance ? (
@@ -1493,14 +1504,14 @@ export function TeacherDesktopAccessCard({
                                                         )
                                                     }
                                                     className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center cursor-pointer disabled:opacity-50 ${teacher.allowDesktopAttendance
-                                                            ? 'bg-blue-600'
-                                                            : 'bg-slate-300 dark:bg-slate-600'
+                                                        ? 'bg-blue-600'
+                                                        : 'bg-slate-300 dark:bg-slate-600'
                                                         }`}
                                                 >
                                                     <span
                                                         className={`w-5 h-5 rounded-full bg-white shadow-sm transform transition-transform flex items-center justify-center ${teacher.allowDesktopAttendance
-                                                                ? 'translate-x-5'
-                                                                : 'translate-x-0'
+                                                            ? 'translate-x-5'
+                                                            : 'translate-x-0'
                                                             }`}
                                                     >
                                                         {isBusyRow && (
@@ -1595,11 +1606,19 @@ export function TeacherDesktopAccessCard({
             {/* MODAL KELOLA PERANGKAT HP PER GURU */}
             {selectedTeacherForDevices && (
                 <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
                     role="dialog"
                     aria-modal="true"
+                    onClick={() => {
+                        if (!managingDeviceId && !deviceToDelete) {
+                            setSelectedTeacherForDevices(null);
+                        }
+                    }}
                 >
-                    <div className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-xl overflow-hidden">
+                    <div
+                        className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-xl overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
                         <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-3">
                             <div className="space-y-1">
                                 <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
@@ -1629,8 +1648,9 @@ export function TeacherDesktopAccessCard({
                             </div>
                             <button
                                 type="button"
+                                disabled={Boolean(managingDeviceId)}
                                 onClick={() => setSelectedTeacherForDevices(null)}
-                                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground cursor-pointer shrink-0"
+                                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground cursor-pointer shrink-0 disabled:opacity-50"
                             >
                                 <X size={16} />
                             </button>
@@ -1672,10 +1692,10 @@ export function TeacherDesktopAccessCard({
                                                     )}
                                                     <span
                                                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${dev.status === 'ACTIVE'
-                                                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                                                : dev.status === 'PENDING'
-                                                                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                                                                    : 'bg-red-500/15 text-red-700 dark:text-red-300'
+                                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                                            : dev.status === 'PENDING'
+                                                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                                                                : 'bg-red-500/15 text-red-700 dark:text-red-300'
                                                             }`}
                                                     >
                                                         {dev.status}
@@ -1747,16 +1767,23 @@ export function TeacherDesktopAccessCard({
                                                 <button
                                                     type="button"
                                                     disabled={isBusy}
-                                                    onClick={() =>
-                                                        void handleManageDeviceAction(
-                                                            dev,
-                                                            'DELETE'
-                                                        )
-                                                    }
+                                                    onClick={() => setDeviceToDelete(dev)}
                                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-500/15 hover:bg-red-500/25 text-red-700 dark:text-red-300 border border-red-500/30 cursor-pointer disabled:opacity-50"
-                                                    title="Hapus perangkat agar kuota HP guru ter-reset"
+                                                    title={
+                                                        isEnglish
+                                                            ? 'Delete device to reset teacher phone quota'
+                                                            : 'Hapus perangkat agar kuota HP guru ter-reset'
+                                                    }
                                                 >
-                                                    <Trash2 size={12} /> Reset
+                                                    {isBusy ? (
+                                                        <Loader2
+                                                            size={12}
+                                                            className="animate-spin"
+                                                        />
+                                                    ) : (
+                                                        <Trash2 size={12} />
+                                                    )}{' '}
+                                                    Reset
                                                 </button>
                                             </div>
                                         </div>
@@ -1768,10 +1795,108 @@ export function TeacherDesktopAccessCard({
                         <div className="px-5 py-3 border-t border-border bg-muted/25 flex justify-end">
                             <button
                                 type="button"
+                                disabled={Boolean(managingDeviceId)}
                                 onClick={() => setSelectedTeacherForDevices(null)}
-                                className="px-4 py-1.5 rounded-xl text-xs font-semibold border border-border bg-card hover:bg-muted cursor-pointer"
+                                className="px-4 py-1.5 rounded-xl text-xs font-semibold border border-border bg-card hover:bg-muted cursor-pointer disabled:opacity-50"
                             >
                                 {isEnglish ? 'Close' : 'Tutup'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL KONFIRMASI RESET & HAPUS PERANGKAT HP */}
+            {deviceToDelete && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="confirm-reset-device-title"
+                    className="fixed inset-0 z-60 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+                    onClick={() => {
+                        if (!managingDeviceId) setDeviceToDelete(null);
+                    }}
+                >
+                    <div
+                        className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-start gap-3.5">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                                <Trash2 className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <h3
+                                    id="confirm-reset-device-title"
+                                    className="text-base font-bold text-foreground"
+                                >
+                                    {isEnglish
+                                        ? 'Reset & Delete Registered Device'
+                                        : 'Reset & Hapus Perangkat HP'}
+                                </h3>
+                                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                                    {isEnglish
+                                        ? `Reset and delete "${resolveDeviceDisplayName(deviceToDelete)}" from this teacher's device quota?`
+                                        : `Hapus & reset perangkat "${resolveDeviceDisplayName(deviceToDelete)}" agar kuota HP guru kembali kosong?`}
+                                </p>
+
+                                <div className="mt-3 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-xs space-y-1">
+                                    <div className="font-semibold text-foreground truncate">
+                                        {resolveDeviceDisplayName(deviceToDelete)}
+                                    </div>
+                                    <div className="font-mono text-[11px] text-muted-foreground break-all">
+                                        ID: {deviceToDelete.deviceFingerprint}
+                                    </div>
+                                    <div className="text-[11px] text-muted-foreground">
+                                        IP:{' '}
+                                        <span className="font-mono">
+                                            {deviceToDelete.lastIpAddress || '-'}
+                                        </span>{' '}
+                                        • Status: {deviceToDelete.status}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                disabled={Boolean(managingDeviceId)}
+                                onClick={() => setDeviceToDelete(null)}
+                                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-border bg-card hover:bg-muted text-foreground cursor-pointer disabled:opacity-50"
+                            >
+                                {isEnglish ? 'Cancel' : 'Batal'}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={managingDeviceId === deviceToDelete.id}
+                                onClick={() =>
+                                    void handleManageDeviceAction(
+                                        deviceToDelete,
+                                        'DELETE'
+                                    )
+                                }
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-60"
+                            >
+                                {managingDeviceId === deviceToDelete.id ? (
+                                    <>
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        <span>
+                                            {isEnglish
+                                                ? 'Resetting...'
+                                                : 'Mereset...'}
+                                        </span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span>
+                                            {isEnglish
+                                                ? 'Yes, Reset & Delete'
+                                                : 'Ya, Reset & Hapus'}
+                                        </span>
+                                    </>
+                                )}
                             </button>
                         </div>
                     </div>

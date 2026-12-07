@@ -15,6 +15,7 @@ import {
   Filter,
   LayoutGrid,
   ListChecks,
+  Loader2,
   MapPin,
   MonitorPlay,
   Plus,
@@ -260,7 +261,19 @@ export default function ScheduleDashboardPage({
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [isAutoGenOpen, setIsAutoGenOpen] = useState<boolean>(false);
   const [editingEntry, setEditingEntry] = useState<ScheduleEntryItem | null>(null);
+  const [deletingEntry, setDeletingEntry] = useState<ScheduleEntryItem | null>(null);
   const [modalDefaultDay, setModalDefaultDay] = useState<DayOfWeekNumber>(1);
+
+  useEffect(() => {
+    if (!deletingEntry) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deletingId) {
+        setDeletingEntry(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [deletingEntry, deletingId]);
 
   const formattedTodayDate = useMemo(() => {
     return new Intl.DateTimeFormat(
@@ -321,16 +334,18 @@ export default function ScheduleDashboardPage({
     setIsModalOpen(true);
   };
 
-  const handleConfirmDelete = async (entry: ScheduleEntryItem) => {
-    const promptMsg = t('schedules.confirmDeleteSession', {
-      subject: entry.subjectName,
-      className: entry.className,
-      day: getLocalizedDay(entry.dayOfWeek),
-      start: entry.startTime,
-      end: entry.endTime,
-    });
-    if (!window.confirm(promptMsg)) return;
-    await removeEntry(entry);
+  const handleRequestDelete = (entry: ScheduleEntryItem) => {
+    setDeletingEntry(entry);
+  };
+
+  const handleExecuteDelete = async () => {
+    if (!deletingEntry) return;
+    try {
+      await removeEntry(deletingEntry);
+      setDeletingEntry(null);
+    } catch {
+      // Error ditangani oleh hook useSchedulesData
+    }
   };
 
   if (isLoading && !context) {
@@ -777,19 +792,25 @@ export default function ScheduleDashboardPage({
                                   <button
                                     type="button"
                                     onClick={() => handleOpenEdit(item)}
-                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                                     title={t('schedules.editSessionTitle')}
+                                    aria-label={t('schedules.editSessionTitle')}
                                   >
                                     <Edit3 className="w-4 h-4" />
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => void handleConfirmDelete(item)}
+                                    onClick={() => handleRequestDelete(item)}
                                     disabled={deletingId === item.id}
-                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
+                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-50"
                                     title={t('schedules.deleteSessionTitle')}
+                                    aria-label={t('schedules.deleteSessionTitle')}
                                   >
-                                    <Trash2 className="w-4 h-4" />
+                                    {deletingId === item.id ? (
+                                      <Loader2 className="w-4 h-4 animate-spin text-rose-600" />
+                                    ) : (
+                                      <Trash2 className="w-4 h-4" />
+                                    )}
                                   </button>
                                 </div>
                               </td>
@@ -977,19 +998,25 @@ export default function ScheduleDashboardPage({
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(item)}
-                                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted"
+                                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                                 title={t('schedules.editShort')}
+                                aria-label={t('schedules.editShort')}
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void handleConfirmDelete(item)}
+                                onClick={() => handleRequestDelete(item)}
                                 disabled={deletingId === item.id}
-                                className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                className="p-1 rounded text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-50"
                                 title={t('schedules.deleteShort')}
+                                aria-label={t('schedules.deleteShort')}
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                {deletingId === item.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-600" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
                               </button>
                             </div>
                           )}
@@ -1209,6 +1236,92 @@ export default function ScheduleDashboardPage({
           hasClassesAndSubjects={classes.length > 0 && subjects.length > 0}
           onGenerate={runAutoGenerate}
         />
+      )}
+
+      {/* Modern Delete Confirmation Modal */}
+      {deletingEntry && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-schedule-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!deletingId) setDeletingEntry(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3
+                  id="delete-schedule-modal-title"
+                  className="text-base font-bold text-foreground"
+                >
+                  {isId ? 'Konfirmasi Hapus Jadwal' : 'Confirm Delete Schedule'}
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {t('schedules.confirmDeleteSession', {
+                    subject: deletingEntry.subjectName,
+                    className: deletingEntry.className,
+                    day: getLocalizedDay(deletingEntry.dayOfWeek),
+                    start: deletingEntry.startTime,
+                    end: deletingEntry.endTime,
+                  })}
+                </p>
+
+                <div className="mt-3 rounded-xl border border-border/80 bg-muted/40 px-3 py-2.5 text-xs space-y-1">
+                  <div className="font-semibold text-foreground truncate">
+                    {deletingEntry.subjectName}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+                    <span>{deletingEntry.className}</span>
+                    <span>•</span>
+                    <span>
+                      {getLocalizedDay(deletingEntry.dayOfWeek)},{' '}
+                      {deletingEntry.startTime} - {deletingEntry.endTime}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={Boolean(deletingId)}
+                onClick={() => setDeletingEntry(null)}
+              >
+                {isId ? 'Batal' : 'Cancel'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={deletingId === deletingEntry.id}
+                className="gap-1.5 bg-rose-600 text-white hover:bg-rose-700"
+                onClick={() => void handleExecuteDelete()}
+              >
+                {deletingId === deletingEntry.id ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{isId ? 'Menghapus...' : 'Deleting...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{isId ? 'Ya, Hapus' : 'Yes, Delete'}</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
