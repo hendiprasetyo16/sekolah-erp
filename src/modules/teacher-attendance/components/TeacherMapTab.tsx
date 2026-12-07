@@ -6,7 +6,7 @@
  * Menampilkan:
  * 1. Header fase aktif (Check-In / Check-Out / Selesai / Sedang Izin) & tombol GPS.
  * 2. Banner status & tombol eksekusi presensi terpadu dengan transisi halus
- *    (GPS locking, dalam radius, hari libur, sedang izin, atau selesai).
+ *    (dalam radius, hari libur, sedang izin, atau selesai).
  * 3. Kanvas Peta Leaflet (titik sekolah, lingkaran radius, titik posisi guru),
  *    3 metrik utama (Jarak, Radius, Jam & Batas Waktu), serta Quote Harian.
  * ============================================================================
@@ -32,7 +32,6 @@ import {
     FileCheck2,
     Lock,
     Fingerprint,
-    Loader2,
     Navigation,
 } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -208,14 +207,12 @@ export const TeacherMapTab = memo(function TeacherMapTab({
         if (attendancePhase === 'COMPLETED') return 'completed';
         if (attendancePhase === 'ON_LEAVE') return 'on-leave';
         if (isHolidayLocked) return 'holiday';
-        if (isLocating || distanceMeters === null) return 'locating';
-        if (!isWithinRadius) return null;
+        if (distanceMeters === null || !isWithinRadius) return null;
         return isCheckOutPhase ? 'ready-checkout' : 'ready-checkin';
     }, [
         teacher,
         attendancePhase,
         isHolidayLocked,
-        isLocating,
         distanceMeters,
         isWithinRadius,
         isCheckOutPhase,
@@ -393,24 +390,6 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                         </motion.div>
                     )}
 
-                    {bannerStateKey === 'locating' && (
-                        <motion.button
-                            key="locating"
-                            {...bannerMotionProps}
-                            type="button"
-                            disabled
-                            className="w-full py-3 px-4 rounded-2xl bg-blue-600/15 border border-blue-500/35 text-blue-700 dark:text-blue-200 font-semibold text-xs flex flex-col items-center justify-center gap-0.5 cursor-wait shadow-xs"
-                        >
-                            <div className="flex items-center gap-1.5">
-                                <Loader2 size={16} className="animate-spin shrink-0" />
-                                <span>{t('teacherAttendance.gpsLocking')}</span>
-                            </div>
-                            <span className="text-[10px] font-normal opacity-80">
-                                {t('teacherAttendance.gpsEnsureActive')}
-                            </span>
-                        </motion.button>
-                    )}
-
                     {(bannerStateKey === 'ready-checkin' ||
                         bannerStateKey === 'ready-checkout') && (
                             <motion.button
@@ -418,7 +397,7 @@ export const TeacherMapTab = memo(function TeacherMapTab({
                                 {...bannerMotionProps}
                                 type="button"
                                 onClick={onFingerprintAction}
-                                disabled={isSubmittingAttendance}
+                                disabled={isSubmittingAttendance || isLocating}
                                 className={`w-full py-3 px-4 rounded-2xl font-bold text-white shadow-lg flex flex-col items-center justify-center transition-opacity active:scale-[0.99] cursor-pointer disabled:opacity-60 ${isCheckOutPhase
                                     ? 'bg-linear-to-r from-rose-600 to-red-700 hover:opacity-95'
                                     : 'bg-linear-to-r from-emerald-500 to-teal-600 hover:opacity-95'
