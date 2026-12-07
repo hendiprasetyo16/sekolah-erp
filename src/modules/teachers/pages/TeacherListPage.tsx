@@ -2173,8 +2173,8 @@ export function TeacherListPage() {
       </AnimatePresence>
 
       {/* --- HEADER --- */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+        <div className="shrink-0">
           <h1 className="text-2xl font-bold text-foreground">
             {tr('Data Guru & Pegawai', 'Teachers & Staff Data')}
           </h1>
@@ -2183,14 +2183,14 @@ export function TeacherListPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center sm:justify-end xl:flex-nowrap gap-2">
           {activeMainTab === 'directory' && (
             <>
               {showClearAllButton && (
                 <button
                   type="button"
                   onClick={() => setDeleteModal({ isOpen: true, type: 'all' })}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg border border-red-200 bg-red-50 text-red-600 text-sm font-medium hover:bg-red-100 transition-colors shadow-sm"
+                  className="flex items-center gap-2 px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-red-600 text-xs sm:text-sm font-medium whitespace-nowrap hover:bg-red-100 transition-colors shadow-sm"
                 >
                   <Trash2 size={16} />
                   <span className="hidden sm:inline">{tr('Kosongkan Data', 'Clear All')}</span>
@@ -2202,7 +2202,7 @@ export function TeacherListPage() {
                   <button
                     type="button"
                     onClick={handleDownloadTemplate}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-background text-sm font-medium hover:bg-muted transition-colors shadow-sm"
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-background text-xs sm:text-sm font-medium whitespace-nowrap hover:bg-muted transition-colors shadow-sm"
                   >
                     <FileSpreadsheet size={16} className="text-emerald-600" />
                     <span className="hidden sm:inline">{tr('Template', 'Template')}</span>
@@ -2219,7 +2219,7 @@ export function TeacherListPage() {
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={!activeSchoolId || isParsingExcel || bulkImportMutation.isPending}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-background text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50 shadow-sm"
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-background text-xs sm:text-sm font-medium whitespace-nowrap hover:bg-muted transition-colors disabled:opacity-50 shadow-sm"
                   >
                     {isParsingExcel ? (
                       <Loader2 size={16} className="animate-spin text-emerald-600" />
@@ -2245,7 +2245,7 @@ export function TeacherListPage() {
                       ? tr('Tidak ada data guru untuk diekspor', 'No teacher data to export')
                       : undefined
                   }
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-background text-sm font-medium hover:bg-muted transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-muted/50 disabled:text-muted-foreground disabled:hover:bg-muted/50"
+                  className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-background text-xs sm:text-sm font-medium whitespace-nowrap hover:bg-muted transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-muted/50 disabled:text-muted-foreground disabled:hover:bg-muted/50"
                 >
                   {isExporting ? (
                     <Loader2 size={16} className="animate-spin" />
@@ -2263,7 +2263,7 @@ export function TeacherListPage() {
               {canCreateTeacher && activeSchoolId && (
                 <Link
                   to="/teachers/new"
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 transition-colors shadow-sm"
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs sm:text-sm font-medium whitespace-nowrap hover:bg-emerald-700 transition-colors shadow-sm"
                 >
                   <Plus size={16} />
                   <span>{tr('Tambah Guru', 'Add Teacher')}</span>
